@@ -4,7 +4,7 @@ WedgeTomo is a local Python CLI for tilt-series processing. In a Wedge project y
 
 [Local CPU queue](docs/stages/stage-3/local-master.md) · [Slurm and recovery](docs/stages/stage-3/operator.md) · [Earlier Ubuntu CPU walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Jobs and recovery](docs/jobs.md) · [Project transfer](docs/projects.md) · [Tested scope](evidence/stage-2/A7/qualification.md)
 
-From a Git clone, start with [the smoke test](#try-it-without-backends) below. See the [project summary](SUMMARY.md) for validation results and a guide to the documentation. If you have the separate release archive, use the [Stage 3 Ubuntu quickstart](STAGE_3_UBUNTU_QUICKSTART.md). Queue saved jobs under a private master, disconnect and check results later. Slurm execution is restricted to two disposable test users in an offline Ubuntu guest. Simulated devices only test scheduling. Back up an existing project before enrollment. Earlier CLIs refuse projects enrolled in the new schemas.
+From a Git clone, start with [the smoke test](#try-it-without-backends) below. See the [project summary on GitHub](https://github.com/GoldFlakes611/WedgeTomo/blob/main/SUMMARY.md) for validation results and a guide to the documentation. If you have the separate release archive, use the [Stage 3 Ubuntu quickstart](STAGE_3_UBUNTU_QUICKSTART.md). Queue saved jobs under a private master, disconnect and check results later. Slurm execution is restricted to two disposable test users in an offline Ubuntu guest. Simulated devices only test scheduling. Back up an existing project before enrollment. Earlier CLIs refuse projects enrolled in the new schemas.
 
 ## Try it without backends
 

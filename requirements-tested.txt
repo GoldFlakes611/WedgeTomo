@@ -1,0 +1,10 @@
+# Direct runtime + test pins on CPython 3.12 (amd64) and 3.13 (arm64).
+# Apply as constraints to pip install '.[test]'. See pyproject.toml for ranges.
+numpy==2.5.5
+mrcfile==1.5.4
+Pillow==12.3.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pytest==9.2.0
+mypy==2.5.0
+ruff==0.17.7

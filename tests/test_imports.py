@@ -1,0 +1,718 @@
+"""Raw, measured and external import contracts. Use disposable source copies only."""
+
+import json
+import runpy
+import shutil
+from pathlib import Path
+
+import mrcfile
+import pytest
+from PIL import Image
+
+from wedgetomo import jobs, operations, projects, series, storage
+from wedgetomo.recipes import Resources
+
+
+@pytest.fixture
+def inputs(tmp_path):
+    files = tmp_path / "files"
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/miniature.py"))[
+        "generate"
+    ](files)
+    return files
+
+
+def stage(project, path, kind=None, pins=None, preview=False, save=False, **options):
+    if kind:
+        options["type"] = kind
+    req = operations.definition(
+        project, "import", [str(path)], pins or {}, options, Resources()
+    )
+    return operations.submit(project, req, dry_run=preview, save_only=save)
+
+
+def inventory(project):
+    return {
+        str(f.relative_to(project)): storage.digest(f)
+        for f in project.rglob("*")
+        if f.is_file()
+    }
+
+
+def test_raw_association_and_complete_transfer(project, inputs, tmp_path):
+    source = inventory(inputs)
+    request = stage(project, inputs / "raw", preview=True)
+    assert request["profile"] == "wedge.serialem-mdoc/1" and request["included"] == 4
+    assert (
+        request["metadata"]["frames"] == 8 and request["metadata"]["voltage_kv"] == 200
+    )
+    assert (
+        request["metadata"]["producer_version"] is None
+        and request["metadata"]["dose_records"] == 0
+    )
+    assert not jobs.status(project)
+    saved = stage(
+        project, inputs / "raw/metadata/toy.mrc.mdoc", "acquisition", track_source=True
+    )
+    rid = saved["revision"]
+    raw = series.describe(project, rid)
+    assert raw["kind"] == "acquisition" and raw["metadata"]["ordered_ids"] == [
+        "v04",
+        "v02",
+        "v01",
+        "v03",
+    ]
+    assert [v["nominal_deg"] for v in raw["metadata"]["views"]] == [-23, -23, 2, 49]
+    assert len(raw["artifacts"]) == 7 and raw["metadata"]["applied"] == []
+    assert all(v["pre_exposure_e_A2"] is None for v in raw["metadata"]["views"])
+    assert raw["digests"]["source.mdoc"] == source["raw/metadata/toy.mrc.mdoc"]
+    assert all(
+        raw["digests"][f"movie-{i:04}.tif"] == source[f"raw/frames/v{n:02}.tif"]
+        for i, n in enumerate([4, 2, 1, 3])
+    )
+    linked = stage(
+        project,
+        inputs / "prepared.json",
+        "tilt-series",
+        {"acquisition": saved["folder"]},
+    )
+    data = series.describe(project, linked["revision"])
+    assert data["pins"] == {"acquisition": rid}
+    assert data["metadata"]["raw_revision"] == rid
+    assert data["metadata"]["applied"] == ["gain", "motion"]
+    assert data["metadata"]["ordered_ids"] == raw["metadata"]["ordered_ids"]
+    assert source == inventory(inputs)
+    projects.backup(project, tmp_path / "archive")
+    inputs.rename(tmp_path / "hidden")
+    moved = tmp_path / "dest"
+    status = projects.restore(tmp_path / "archive", moved)
+    assert len(status["external"]) == 6 and all(
+        r["status"] == "missing" for r in status["external"]
+    )
+    assert series.describe(moved, rid) == raw
+    assert series.describe(moved, linked["revision"]) == data
+    select = operations.definition(
+        moved, "exclude", ["2"], {}, {"ids": ["v04"], "reason": "blur"}, Resources()
+    )
+    assert operations.submit(moved, select)["state"] == "succeeded"
+
+
+@pytest.mark.parametrize(
+    "field,replacement",
+    [
+        ("[ZValue = 3]", "[ZValue = 0]"),
+        ("[ZValue = 2]", "[ZValue = 4]"),
+        ("[ZValue = 2]", "[Image = a.tif]"),
+        ("TiltAngle = -23.0", "TiltAngle = nan"),
+        ("TiltAngle = -23.0", "TiltAngle = 93.0"),
+        ("TiltAngle = -23.0", "TiltAngle = 3.0\nTiltAngle = -23.0"),
+        ("RotationAngle = 90.0", "RotationAngle = 92.0"),
+        ("Binning = 1", "Binning = 4"),
+        ("NumSubFrames = 2", "NumSubFrames = 1"),
+        ("v04.tif", "v02.tif"),
+        ("11:05:04", "11:05:02"),
+        ("PixelSpacing = 2.5", "PixelSpacing = 5.0"),
+        ("SerialEM:", "Unknown:"),
+        ("ImageFile = toy.mrc", "ImageFile = wrong.mrc"),
+        ("PriorRecordDose = 0", "PriorRecordDose = 1.7"),
+        ("DataMode = 1", "DataMode = 1\nMontage = 1"),
+        ("ImageSize = 9 7", "ImageSize = 7 9"),
+    ],
+)
+def test_invalid_metadata_rolls_back_before_definition(
+    project, inputs, field, replacement
+):
+    doc = inputs / "raw/metadata/toy.mrc.mdoc"
+    initial = inventory(project)
+    original = doc.read_text()
+    assert field in original
+    doc.write_text(original.replace(field, replacement, 1))
+    with pytest.raises(ValueError):
+        stage(project, inputs / "raw")
+    assert initial == inventory(project)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "missing",
+        "extra",
+        "duplicate",
+        "link",
+        "incomplete",
+        "wrong-mode",
+        "gain",
+        "two-gains",
+        "two-sidecars",
+    ],
+)
+def test_dependency_conflicts_never_change_existing_project(damage, project, inputs):
+    stage(project, inputs / "A")
+    initial = inventory(project)
+    path = inputs / "raw"
+    doc = path / "metadata/toy.mrc.mdoc"
+    gain = path / "gain/gain_ref.mrc"
+    movie = path / "frames/v04.tif"
+    match damage:
+        case "missing":
+            movie.unlink()
+        case "extra":
+            shutil.copyfile(movie, path / "frames/unmapped.tif")
+        case "duplicate":
+            shutil.copyfile(movie, path / "frames/v03.tif")
+        case "link":
+            movie.unlink()
+            movie.symlink_to(path / "frames/v03.tif")
+        case "incomplete":
+            movie.write_bytes(movie.read_bytes()[:118])
+        case "wrong-mode":
+            image = Image.new("RGB", (9, 7))
+            image.save(movie, save_all=True, append_images=[image.copy()])
+        case "gain":
+            with mrcfile.open(gain, "r+") as m:
+                m.data[1, 2] = 0
+        case "two-gains":
+            shutil.copyfile(gain, path / "gain_ref.mrc")
+        case "two-sidecars":
+            shutil.copyfile(doc, path / "metadata/other.mrc.mdoc")
+    with pytest.raises((OSError, ValueError)):
+        stage(project, path)
+    assert initial == inventory(project)
+
+
+def test_frozen_movies_are_verified_again_on_launch(project, inputs):
+    from wedgetomo import runner
+
+    req = stage(project, inputs / "raw", save=True)
+    assert len(req["config"]["parameters"]["dependencies"]) == 5
+    file = inputs / "raw/frames/v03.tif"
+    image = Image.new("L", (9, 7), color=120)
+    image.save(file, save_all=True, append_images=[image.copy()])
+    before = inventory(project)
+    with pytest.raises(ValueError, match="digest"):
+        runner.run(project, 1)
+    assert before == inventory(project)
+    assert not jobs.status(project, 1)["attempts"]
+
+
+def test_missing_sampling_and_missing_gain_are_explicit(project, inputs):
+    doc = inputs / "raw/metadata/toy.mrc.mdoc"
+    doc.write_text(doc.read_text().replace("PixelSpacing = 2.5\n", ""))
+    (inputs / "raw/gain/gain_ref.mrc").unlink()
+    with pytest.raises(ValueError, match="supply --angpix"):
+        stage(project, inputs / "raw")
+    result = stage(project, doc, "acquisition", angpix=3.75)
+    data = series.describe(project, result["revision"])["metadata"]
+    assert "gain reference" in data["unknown"] and data["gain_sha256"] is None
+    assert data["sampling_source"] == "supplied" and data["angpix"] == 3.75
+    assert operations.compatibility(project, "1", "align")["eligibility"] == {
+        "align": "requires prepared projections"
+    }
+    with pytest.raises(ValueError):
+        stage(project, inputs / "raw", angpix=float("nan"))
+
+
+@pytest.mark.parametrize(
+    "field", ["nominal", "id", "order", "movie", "voltage", "gain"]
+)
+def test_measured_wrong_acquisition_link(project, inputs, field):
+    stage(project, inputs / "raw")
+    before = inventory(project)
+    path = inputs / "prepared.json"
+    config = json.loads(path.read_text())
+    a, b = config["views"][:2]
+    match field:
+        case "nominal":
+            a.update(nominal_deg=2, effective_deg=2)
+        case "id":
+            a["id"], b["id"] = b["id"], a["id"]
+        case "order":
+            a["acquisition"], b["acquisition"] = b["acquisition"], a["acquisition"]
+        case "movie":
+            a["movie"], b["movie"] = b["movie"], a["movie"]
+        case "voltage":
+            config["acquisition"]["voltage_kv"] = 230.0
+        case "gain":
+            config["gain"] = {
+                "path": "reference.mrc",
+                "sha256": storage.digest(inputs / "reference.mrc"),
+            }
+    path.write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="MDOC|acquisition"):
+        stage(project, path, "tilt-series", {"acquisition": "1"})
+    assert before == inventory(project)
+
+
+def test_external_xf_and_attached_volume(project, inputs):
+    base = inputs / "aligned"
+    record = base / "series.json"
+    cfg = json.loads(record.read_text())
+    xf = base / "global.xf"
+    xf.write_text("1 0 0 1 0 0\n" * 4)
+    cfg["fit"]["transforms"] = {"path": xf.name, "sha256": storage.digest(xf)}
+    record.write_text(json.dumps(cfg))
+    out = stage(project, base, "alignment")
+    assert out["eligibility"]["extract-volume"] == "available"
+    req = operations.definition(
+        project, "extract-volume", ["1"], {}, {"index": 1}, Resources()
+    )
+    vol = operations.submit(project, req)
+    assert storage.digest(base / "branch1.mrc") == storage.digest(
+        project / vol["folder"] / "attempt-001/outputs/volume.mrc"
+    )
+    initial = inventory(project)
+    cfg["views"][2]["transform"]["shift_px"][0] = 2
+    record.write_text(json.dumps(cfg))
+    with pytest.raises(ValueError, match="XF contradicts"):
+        stage(project, base, "alignment")
+    assert initial == inventory(project)
+
+
+@pytest.mark.parametrize(
+    "offset,pattern,values,error",
+    [
+        (16, "3i", (1, 0, 0), "origin"),
+        (196, "3f", (0.0, 0.0, -1.25), "origin"),
+        (64, "3i", (2, 1, 3), "axes"),
+        (52, "3f", (90.0, 89.9, 90.0), "axes"),
+        (28, "3i", (5, 4, 4), "grid"),
+        (108, "i", (20280,), "MRC2014"),
+        (88, "2i", (1, 1024), "MRC2014"),
+        (40, "3f", (13.0, 10.0, 7.5), "sampling"),
+        (40, "3f", (15.0, 12.0, 9.0), "sampling"),
+        (40, "3f", (12.5, 0.0, 7.5), "sampling"),
+        (40, "3f", (0.0, 0.0, 0.0), "missing sampling"),
+        (1024, "f", (-0.000001,), "mask values"),
+        (1024, "f", (1.0001,), "mask values"),
+        (1024, "f", (float("nan"),), "nonfinite"),
+    ],
+)
+def test_mask_mismatch_never_publishes(project, inputs, offset, pattern, values, error):
+    import struct
+
+    stage(project, inputs / "reference.mrc", "reference")
+    mask = inputs / "mask.mrc"
+    with mask.open("r+b") as stream:
+        stream.seek(offset)
+        stream.write(struct.pack("<" + pattern, *values))
+    original = inventory(inputs)
+    before = inventory(project)
+    with pytest.raises(ValueError, match=error):
+        stage(project, mask, "mask", {"reference": "1"})
+    assert inventory(inputs) == original and inventory(project) == before
+
+
+def test_mask_geometry_values_and_exact_reference(project, inputs):
+    import struct
+
+    import numpy as np
+
+    stage(project, inputs / "reference.mrc", "reference")
+    for name, value_type in (("mask.mrc", "binary"), ("soft.mrc", "soft")):
+        meta = stage(project, inputs / name, "mask", {"reference": "1"}, preview=True)
+        assert meta["metadata"]["values"] == value_type and meta["metadata"]["grid"][
+            "shape_xyz"
+        ] == [5, 4, 3]
+    path = inputs / "mask.mrc"
+    with path.open("r+b") as stream:
+        stream.seek(40)
+        stream.write(struct.pack("<3f", 0, 0, 0))
+    original = storage.digest(path)
+    meta = stage(project, path, "mask", {"reference": "1"}, angpix=2.5)
+    actual = series.describe(project, meta["revision"])
+    assert actual["digests"]["mask.mrc"] == original == storage.digest(path)
+    assert actual["metadata"]["sampling_source"] == "supplied"
+    with pytest.raises(ValueError, match="sampling"):
+        stage(project, inputs / "reference.mrc", "reference", angpix=9)
+    with pytest.raises(ValueError, match="duplicates"):
+        stage(
+            project,
+            inputs / "soft.mrc",
+            "mask",
+            {"reference": stage(project, inputs / "soft.mrc", "reference")["revision"]},
+        )
+    bad = inputs / "swapped.mrc"
+    with mrcfile.new(
+        bad, data=(np.arange(60) % 2).reshape((3, 5, 4)).astype("<f4")
+    ) as m:
+        m.voxel_size = 2.5
+    with pytest.raises(ValueError, match="dimensions"):
+        stage(project, bad, "mask", {"reference": "1"})
+    with pytest.raises(ValueError, match="reference"):
+        stage(project, path, "mask", angpix=2.5)
+    with pytest.raises(ValueError, match="reference"):
+        stage(project, path, "mask", {"reference": "2"}, angpix=2.5)
+
+
+@pytest.mark.parametrize(
+    "fault", ["camera", "partial-camera", "low-prior", "resolution", "aspect"]
+)
+def test_acquisition_contradictions_even_without_title_camera(project, inputs, fault):
+    import re
+
+    raw = inputs / "raw"
+    doc = raw / "metadata/toy.mrc.mdoc"
+    text = doc.read_text()
+    if fault in ("resolution", "aspect"):
+        movie = raw / "frames/v04.tif"
+        a, b = Image.new("L", (9, 7)), Image.new("L", (9, 7), color=15)
+        dpi = (50800000, 50800000 if fault == "resolution" else 101600000)
+        a.save(movie, save_all=True, append_images=[b], dpi=dpi)
+    elif fault == "low-prior":
+        prior = iter(("0.03", "0.01", "0", "0.02"))
+        text = re.sub(
+            "PriorRecordDose = 0", lambda _: "PriorRecordDose = " + next(prior), text
+        )
+        text = text.replace("ExposureDose = 0", "ExposureDose = 2").replace(
+            "FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1"
+        )
+    else:
+        text = text.replace("Binning = 1", "CameraIndex = 2\nBinning = 1")
+        text = text.replace(
+            "CameraIndex = 2", "CameraIndex = 3" if fault == "camera" else "", 1
+        )
+    doc.write_text(text)
+    before = inventory(project)
+    with pytest.raises(ValueError, match="camera|dose|resolution"):
+        stage(project, raw)
+    assert before == inventory(project)
+
+
+def test_consistent_detector_calibration_and_extra_prior_exposure(project, inputs):
+    import re
+
+    raw = inputs / "raw"
+    doc = raw / "metadata/toy.mrc.mdoc"
+    prior = iter(("6.3", "2", "0", "4.3"))
+    text = re.sub(
+        "PriorRecordDose = 0",
+        lambda _: "PriorRecordDose = " + next(prior),
+        doc.read_text(),
+    )
+    text = text.replace("Binning = 1", "CameraIndex = 3\nBinning = 1")
+    doc.write_text(
+        text.replace("ExposureDose = 0", "ExposureDose = 2").replace(
+            "FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1"
+        )
+    )
+    a, b = Image.new("L", (9, 7)), Image.new("L", (9, 7), color=15)
+    a.save(
+        raw / "frames/v04.tif",
+        save_all=True,
+        append_images=[b],
+        dpi=(101600000, 101600000),
+    )
+    result = stage(project, raw)
+    data = series.describe(project, result["revision"])["metadata"]
+    assert [v["pre_exposure_e_A2"] for v in data["views"]] == [6.3, 2, 0, 4.3]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "single-frame",
+        "gain",
+        "gain-flags",
+        "version",
+        "extra",
+        "constant",
+        "stack-version",
+        "stack-extra",
+    ],
+)
+def test_rehashed_measured_dependencies_must_remain_valid(project, inputs, fault):
+    import struct
+
+    stage(project, inputs / "A")
+    before = inventory(project)
+    if fault in ("single-frame", "gain", "gain-flags"):
+        record = inputs / "prepared.json"
+        path = inputs / (
+            "raw/frames/v04.tif" if fault == "single-frame" else "raw/gain/gain_ref.mrc"
+        )
+    else:
+        record = inputs / "aligned/series.json"
+        path = record.parent / (
+            "stack.mrc" if fault.startswith("stack") else "branch0.mrc"
+        )
+    original = storage.digest(path)
+    if fault == "single-frame":
+        Image.new("L", (9, 7), color=17).save(path)
+    elif fault == "gain":
+        shutil.copyfile(inputs / "reference.mrc", path)
+    else:
+        data = bytearray(path.read_bytes())
+        if fault == "constant":
+            data[1024:] = bytes(len(data) - 1024)
+        else:
+            offset = (
+                108
+                if fault.endswith("version")
+                else 156
+                if fault == "gain-flags"
+                else 120
+            )
+            struct.pack_into("<i", data, offset, 20999)
+        path.write_bytes(data)
+    assert original in record.read_text()
+    record.write_text(record.read_text().replace(original, storage.digest(path)))
+    for preview in (True, False):
+        with pytest.raises(
+            ValueError, match="frame count|gain|metadata|version|MRC2014|constant"
+        ):
+            stage(project, record, preview=preview)
+        assert before == inventory(project)
+
+
+@pytest.mark.parametrize("fault", ["view", "prior"])
+def test_raw_pin_cannot_be_bypassed_with_renamed_sidecar(project, inputs, fault):
+    import re
+
+    from wedgetomo import acquisition, measured
+
+    file = inputs / "prepared.json"
+    doc = inputs / "raw/metadata/toy.mrc.mdoc"
+    source = file.read_text()
+    if fault == "prior":
+        old = storage.digest(doc)
+        prior = iter(("6", "2", "0", "4"))
+        text = re.sub(
+            "PriorRecordDose = 0",
+            lambda _: "PriorRecordDose = " + next(prior),
+            doc.read_text(),
+        )
+        doc.write_text(
+            text.replace("ExposureDose = 0", "ExposureDose = 2").replace(
+                "FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1"
+            )
+        )
+        source = source.replace(old, storage.digest(doc))
+    job = stage(project, inputs / "raw")
+    before = inventory(project)
+    renamed = doc.with_suffix(".txt")
+    shutil.copyfile(doc, renamed)
+    data = json.loads(source.replace(doc.name, renamed.name))
+    if fault == "view":
+        a, b = data["views"][:2]
+        a["id"], b["id"] = b["id"], a["id"]
+    else:
+        for row in data["views"]:
+            row.update(
+                pre_exposure_e_A2=row["acquisition"] - 1,
+                dose_evidence=data["acquisition"]["metadata"],
+            )
+    file.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="pinned acquisition"):
+        acquisition.match(
+            measured.read_series(file), series.describe(project, job["revision"])
+        )
+    for preview in (True, False):
+        with pytest.raises(ValueError, match="MDOC"):
+            stage(project, file, "tilt-series", {"acquisition": "1"}, preview=preview)
+        assert inventory(project) == before
+
+
+def test_old_attached_map_stays_readable_but_cannot_be_reused(
+    project, inputs, monkeypatch
+):
+    import struct
+
+    from wedgetomo import maps
+
+    record = inputs / "aligned/series.json"
+    source = record.parent / "branch0.mrc"
+    old = storage.digest(source)
+    with source.open("r+b") as stream:
+        stream.seek(108)
+        stream.write(struct.pack("<i", 20999))
+    record.write_text(record.read_text().replace(old, storage.digest(source)))
+    # Reproduce the earlier read policy for the two historical jobs only.
+    previous = maps.inspect
+    alternate = record.parent / "branch1.mrc"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            maps,
+            "inspect",
+            lambda p, **kw: previous(
+                alternate if storage.digest(p) == storage.digest(source) else p, **kw
+            ),
+        )
+        attached = stage(project, record)
+        request = operations.definition(
+            project, "extract-volume", ["1"], {}, {"index": 0}, Resources()
+        )
+        extracted = operations.submit(project, request)
+    stage(project, inputs / "reference.mrc", "reference")
+    stage(project, inputs / "mask.mrc", "mask", {"reference": "3"})
+    link = operations.definition(
+        project, "link", ["2"], {"reference": "3", "mask": "4"}, {}, Resources()
+    )
+    initial = inventory(project)
+    for job, key in [(attached, "extract-volume"), (extracted, "link")]:
+        assert series.describe(project, job["revision"])["revision"] == job["revision"]
+        assert (
+            "unsupported"
+            in operations.compatibility(project, str(job["job"]), key)["eligibility"][
+                key
+            ]
+        )
+    for req in (request, link):
+        for preview in (True, False):
+            with pytest.raises(ValueError, match="MRC2014"):
+                operations.submit(project, req, dry_run=preview)
+            assert inventory(project) == initial
+    alternate_req = operations.definition(
+        project, "extract-volume", ["1"], {}, {"index": 1}, Resources()
+    )
+    assert operations.submit(project, alternate_req)["state"] == "succeeded"
+
+
+@pytest.mark.parametrize(
+    "priors,accepted",
+    [
+        ([0.5, 2.5, 4.5, 6.5], True),
+        ([0.5, None, 4.5, None], True),
+        ([None, None, None, None], True),
+        ([0.5, 1.5, 2.5, 3.5], False),
+        ([0, None, 2, None], False),
+        ([0, 0, 0, 0], False),
+        ([None, None, 3.8, None], False),
+    ],
+)
+def test_known_exposures_constrain_external_priors(project, inputs, priors, accepted):
+    path = inputs / "raw/metadata/toy.mrc.mdoc"
+    prior = storage.digest(path)
+    text = (
+        path.read_text()
+        .replace("PriorRecordDose = 0\n", "")
+        .replace("ExposureDose = 0", "ExposureDose = 2")
+        .replace("FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1")
+    )
+    path.write_text(text)
+    record = inputs / "prepared.json"
+    evidence = inputs / "dose.json"
+    evidence.write_text(json.dumps(priors))
+    config = json.loads(record.read_text().replace(prior, storage.digest(path)))
+    for view in config["views"]:
+        val = priors[view["acquisition"] - 1]
+        view.update(
+            pre_exposure_e_A2=val,
+            dose_evidence=None
+            if val is None
+            else {"path": evidence.name, "sha256": storage.digest(evidence)},
+        )
+    record.write_text(json.dumps(config))
+    stage(project, inputs / "raw")
+    before = inventory(project)
+    for roles in ({}, {"acquisition": "1"}):
+        if accepted:
+            stage(project, record, "tilt-series", roles, preview=True)
+        else:
+            with pytest.raises(ValueError, match="dose"):
+                stage(project, record, "tilt-series", roles)
+        assert inventory(project) == before
+
+
+def test_preflight_retires_unverified_measured_inputs_without_rewriting_history(
+    project, inputs, monkeypatch
+):
+    from wedgetomo import catalog
+
+    with monkeypatch.context() as old:
+        old.setattr(catalog, "INTAKE", "prior-import-policy")
+        raw = stage(project, inputs / "raw")
+        job = stage(
+            project, inputs / "prepared.json", "tilt-series", {"acquisition": "1"}
+        )
+        selection = operations.definition(
+            project,
+            "exclude",
+            ["2"],
+            {},
+            {"ids": ["v02"], "reason": "prior"},
+            Resources(),
+        )
+        saved = operations.submit(project, selection)
+        history = [series.describe(project, v["revision"]) for v in (raw, job, saved)]
+    initial = inventory(project)
+    for n, old_record in enumerate(history, 1):
+        assert series.describe(project, old_record["revision"]) == old_record
+        assert all(
+            "read-only" in s
+            for s in operations.compatibility(project, str(n), None)[
+                "eligibility"
+            ].values()
+        )
+    with pytest.raises(ValueError, match="historical"):
+        stage(project, inputs / "prepared.json", "tilt-series", {"acquisition": "1"})
+    for n in ("2", "3"):
+        for preview in (False, True):
+            req = operations.definition(
+                project,
+                "exclude",
+                [n],
+                {},
+                {"ids": ["v04"], "reason": "new"},
+                Resources(),
+            )
+            with pytest.raises(ValueError, match="historical"):
+                operations.submit(project, req, dry_run=preview)
+    assert inventory(project) == initial
+    new = stage(
+        project,
+        inputs / "prepared.json",
+        "tilt-series",
+        {"previous": "2"},
+        reason="verify with current importer",
+    )
+    assert (
+        series.describe(project, new["revision"])["pins"]["previous"] == job["revision"]
+    )
+    next_req = operations.definition(
+        project, "exclude", ["4"], {}, {"ids": ["v04"], "reason": "new"}, Resources()
+    )
+    assert operations.submit(project, next_req)["state"] == "succeeded"
+
+
+def test_disqualified_historical_reference_cannot_supply_a_new_mask(
+    project, inputs, monkeypatch
+):
+    import struct
+
+    from wedgetomo import maps
+
+    path = inputs / "reference.mrc"
+    alternate = inputs / "original.mrc"
+    shutil.copyfile(path, alternate)
+    with path.open("r+b") as stream:
+        stream.seek(40)
+        stream.write(struct.pack("<fff", 5 * 2.5000023, 4 * 2.4999979, 3 * 2.5))
+    previous = maps.inspect
+    with monkeypatch.context() as old:
+        old.setattr(
+            maps,
+            "inspect",
+            lambda f, **kw: previous(
+                alternate if storage.digest(f) == storage.digest(path) else f, **kw
+            ),
+        )
+        ref = stage(project, path, "reference", angpix=2.5)
+        linked = stage(project, inputs / "mask.mrc", "mask", {"reference": "1"})
+    before = inventory(project)
+    for job in (ref, linked):
+        assert (
+            "unsupported"
+            in operations.compatibility(project, str(job["job"]), "link")[
+                "eligibility"
+            ]["link"]
+        )
+    for preview in (True, False):
+        with pytest.raises(ValueError, match="anisotropic"):
+            stage(
+                project,
+                inputs / "soft.mrc",
+                "mask",
+                {"reference": "1"},
+                preview=preview,
+            )
+        assert before == inventory(project)

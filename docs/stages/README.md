@@ -1,0 +1,21 @@
+# WedgeTomo development library
+
+[Release status](../../SUMMARY.md#release-status) · [Contribution guide](../../CONTRIBUTING.md) · [Stage 3 Ubuntu quickstart](../../STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 quickstart](../../STAGE_2_UBUNTU_QUICKSTART.md)
+
+| Stage | Scope | Plan | Checklist | Overnight prompt | Results |
+|---|---|---|---|---|---|
+| 3 | Persistent master and Slurm | [Plan](stage-3/STAGE_3_DEVELOPMENT_PLAN.md) | [Checklist](stage-3/STAGE_3_DELIVERABLES.md) | [Prompt](stage-3/STAGE_3_OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-3) · [Operator guide](stage-3/operator.md) |
+| 2 | Measured processing and portable projects | [Plan](stage-2/STAGE_2_DEVELOPMENT_PLAN.md) | [Checklist](stage-2/STAGE_2_DELIVERABLES.md) | [Prompt](stage-2/STAGE_2_OVERNIGHT_PROMPT.md) | [Phase A results](../../SUMMARY.md#stage-2) |
+| 1 | Synthetic CPU proof of concept | [Plan](stage-1/DEVELOPMENT_PLAN.md) | [Checklist](stage-1/DELIVERABLES.md) | [Prompt](stage-1/OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-1) |
+
+Open the documents here to review scope. Only explicit invocation starts an overnight run. Resolve a bare planning filename in its stage directory. Commands use the repository root unless indicated. The [project summary](../../SUMMARY.md) covers all three stages. Full handoffs, morning reports and machine-specific research notes stay in the original workspace. The [Stage 1 quickstart](stage-1/UBUNTU_QUICKSTART.md) applies to that release only.
+
+For Stage 3, see [the local CPU queue](stage-3/local-master.md), [resource requests](stage-3/execution-contracts.md) and [private Slurm lab](stage-3/slurm-lab.md).
+
+## Design and research
+
+- [Original vision](../design/initial_description.md)
+- [Architecture decisions](../design/ARCHITECTURE_DISCUSSIONS.md)
+- [Implementation readiness](../design/IMPLEMENTATION_READINESS.md)
+- [Backend compatibility assessment](../../reverse_engineer/compatibility/README.md)
+- [Backend research](../../reverse_engineer/)

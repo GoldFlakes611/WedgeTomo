@@ -1,0 +1,473 @@
+# WedgeTomo architecture discussions
+
+**Stage as of 2026-12-17** — The user authorized initial planning. [DEVELOPMENT_PLAN.md](../stages/stage-1/DEVELOPMENT_PLAN.md) is awaiting review. No production implementation has been authorized.
+
+## How to read this record
+
+- **Approved** identifies explicit user decisions. **Requirement** identifies a direct user constraint.
+- **Draft** refers to [initial_description.md](initial_description.md), an AI-assisted starting description supplied by the user for refinement. Its details are design inputs unless independently confirmed. **Proposed** identifies recommendations or examples still open to discussion.
+- Research findings inform feasibility and risk. A report's suggested implementation, priority or test is not an approved product decision.
+- Update this record and [project summary](../../SUMMARY.md#release-status) incrementally when a discussion closes, a decision is approved, rejected or changed, a requirement arises, consequential uncertainty changes or the development stage changes. Preserve superseded positions, the evidence or correction that changed them and the resulting implications. Keep the handoff focused on resumption.
+
+## Product vision and scope
+
+The user wants a cryoSPARC-like browser experience for cryo-electron tomography. WedgeTomo (Wedge) primarily orchestrates jobs and owns scientific metadata independently of the software doing the computation. Researchers should be able to deploy jobs from the browser to HPC resources through SLURM. Existing optimized packages do the expensive computation initially. Native algorithms are a longer-term opportunity.
+
+The motivation is the burden of transferring data between tools with incompatible formats, conventions and project state. The user has reverse engineered WarpTools, RELION, AreTomo, IMOD and PyTom Match Pick, and studied nextPYP, Relay and Scipion-tomo. The draft also includes M as an eventual backend. Support for any particular combination depends on scientific compatibility. The user has not claimed that every combination works.
+
+### Scope from the initial description
+
+- **First scientific milestone** — Reconstruct the same prepared tilt series in two different packages from one independently maintained canonical alignment solution. This tests whether two actual consumers can use the same scientific interpretation. Simply launching two executables would leave that question unanswered. The second reconstruction backend is still open.
+- **Initial release direction** — Installable standalone CLI, local execution, independent project metadata, persistent jobs and revisions, prepared tilt-series import, geometry, configuration, validation, reproducible tests and documentation. The draft starts with IMOD alignment and reconstruction and adds qualified cross-backend support. Motion correction is assumed complete. Existing CTF information may be imported as needed. Additional AreTomo3, RELION and Warp capabilities depend on qualification.
+- **Longer horizon** — Microscope movie import, motion correction, CTF estimation, alignment, reconstruction, denoising and filtering, template matching, particle picking and inspection, extraction, subtomogram averaging, classification, particle and imaging geometry refinement, iterative reconstruction and refinement. Sophisticated downstream processing, advanced visualization and new native algorithms are outside the draft first release.
+- **Development philosophy** — Favor incremental scientific demonstrations, practical installation, explicit conventions and reproducibility. Distinguish foundations needed immediately from future capabilities that only need room to grow. The risk is building a large workflow platform before proving one scientifically meaningful handoff. The draft considers broad reverse engineering substantially complete. Address remaining gaps through focused verification when needed.
+
+## Product discovery before the numbered discussions
+
+### What should the researcher see?
+
+A job-centric canvas makes branches and computational dependencies easy to follow but can become crowded. A data-centric explorer makes objects easier to find across runs but gives workflow construction less prominence. A hybrid offers both views at the cost of maintaining coherent navigation and state.
+
+The assistant initially favored a data-centric foundation with a hybrid interface. The user clarified that the entire product goal is a cryoSPARC-like experience for cryo-ET. This establishes the interaction reference. The proposed project manager, workspaces, job cards, typed connections, parameter sidebar, queue, logs, data explorer, metadata inspector and visualization views remain subject to UX design. No exact UI replica or particular widget set was agreed.
+
+### How should software packages appear in the job builder?
+
+| Alternative | Benefit | Cost |
+|---|---|---|
+| Group jobs by software | Familiar package terminology and full native options | Researchers must understand several ecosystems and find equivalent jobs themselves |
+| One generic scientific job with a backend selector | Discoverable by intent and convenient for switching | Risks hiding method differences or implying false equivalence |
+| Group by scientific purpose with distinct implementations | Common inputs where compatible, advanced native parameters and specialized jobs where needed | Requires explicit compatibility rules and more interface work |
+
+The assistant recommended the third approach. The draft favors independent scientific operations, direct integration where practical and a backend choice when supported. Exact job definitions and UI remain open. Native algorithms could eventually use the same application interfaces as external implementations.
+
+### What relationships must the platform represent?
+
+The assistant proposed separating the visible workspace graph, scientific provenance graph and execution graph. A single visible job can create several revisions, spawn many tasks and require retries. Collapsing them simplifies the first implementation but makes scheduler recovery, branching and historical interpretation ambiguous. This conceptual separation is a recommendation. The user explicitly requires projects to own the corresponding records.
+
+A related proposal separates project, workspace, job, scientific dataset and physical artifact. The draft distinguishes physical objects, digital representations and scientific interpretations. One exposure can have an original movie and several processed images with different frames and processing histories. Multiple alignment solutions, CTF fits or reconstructions can coexist. This motivates identity independent of names, paths, row positions and stack indices.
+
+## 01 — Deployment, authority and project independence
+
+**Question** — Who runs WedgeTomo, where does its state live and what survives losing the original installation?
+
+### Deployment alternatives and correction
+
+| Model | Benefits | Costs and constraints |
+|---|---|---|
+| Personal service on HPC | Uses the researcher's existing permissions and nearby storage | Host policies, service lifetime and remote access need consideration |
+| Local service connecting to HPC | Familiar local environment | Remote connectivity, path mapping and data access become harder |
+| Shared laboratory or institutional service | One service to administer and potential shared projects | Accounts, permissions, scheduler identity and isolation add complexity |
+| Shared software with personal instances | Administrators can distribute software while users own their state | Each user still manages an instance and configuration |
+
+The user initially described a lab installing WedgeTomo once. The assistant inferred a shared multi-user server, discussed service accounts versus per-user or lane-specific execution identities and leaned toward centralized PostgreSQL for concurrency. **Superseded interpretation** — The user clarified that the institution can distribute one installation, just as an HPC module might expose RELION. Each researcher starts their own server as at their existing cryoSPARC site. A shared running service and cluster-wide researcher database were never approved. The rationale for favoring central PostgreSQL therefore fell away.
+
+**Approved** — Personal installations first. Independent personal servers, no WedgeTomo user management and no shared authoritative database across researchers. System-wide distribution and environment modules are optional later possibilities. A module could expose the executable independently of starting the service. Actual module behavior has not been verified. Use of the existing Linux and SLURM identity is the expected operating model. Access protection, hosting location, SSH tunneling and server lifecycle details remain open. The original reference to shared memory still needs clarification regarding shared filesystem access and within-node memory.
+
+### Storage alternatives and refinement
+
+| Model | Advantages | Tradeoffs |
+|---|---|---|
+| Standalone project directories only | Natural portability and archival | Less convenient global project discovery and configuration |
+| Central installation database | Unified queries and administration | Couples projects to the installation and complicates recovery |
+| Personal environment plus independent projects | One personal dashboard and portable scientific histories | Requires clear ownership and registration rules |
+
+The user leaned toward the hybrid. A second comparison distinguished **A**, a personal authoritative database with explicit exports, from **B**, self-describing projects with a disposable personal registry. A simplifies cross-project queries but database loss can affect every project and copying a directory may omit history. B needs registration and recovery semantics but lets researchers move projects independently. The assistant recommended B. The user explicitly chose B and made its ownership rule stronger and more precise.
+
+**Approved division of authority**
+
+| Scope | Owns |
+|---|---|
+| Software installation | Application and bundled capabilities, potentially distributed by an administrator |
+| Personal environment | Project registration, preferences, backend configuration, compute lanes and rebuildable indexes only |
+| Individual project | Independent authoritative scientific database, scientific metadata, job IDs, processing history, execution attempts, dataset revisions, parameters, provenance and artifact relationships |
+
+There must never be two independently authoritative copies of scientific metadata. The personal view should show all registered projects and their jobs. Initially a lightweight registry can locate projects for direct queries. Sophisticated cross-project indexing is deferred. A future index must be disposable.
+
+**Recovery expectation** — If the personal database disappears after three years and 30 intact projects remain, a fresh installation should recover each project's scientific history by registering it again. Personal settings may require reconfiguration. Researchers must be able to detach, transfer, archive and restore one project without its former installation. Retaining scientific history cannot recover intentionally removed physical data.
+
+**Approved sequencing** — Start with project-local databases and a lightweight personal registry for the standalone CLI. Logical project ownership must survive changes in physical database placement required by HPC filesystem constraints.
+
+**Proposed only** — SQLite is a candidate for simple personal installations and local project storage. Shared-filesystem locking, concurrency, access from CLI and server, and writer ownership need evaluation. PostgreSQL provides concurrency but introduces administration. A central database with portable exports does not meet the selected authority model. No engine is selected. Earlier examples used ~/.wedge/registry.db, per-project .wedge/project.db and J001 directories. Paths, project descriptors, globally unique internal IDs, registry-local P numbers, workspace numbering, ID collision handling and transfer mechanics are open.
+
+## 02 — Language and application architecture
+
+**Question** — How can WedgeTomo support rigorous scientific development without building an unnecessary compiled runtime?
+
+| Alternative | Advantages | Costs |
+|---|---|---|
+| Python first | Fast iteration, scientific libraries, accessible to researchers, straightforward external tool integration | Requires disciplined typing, runtime checks and profiling |
+| Rust first | Strong compile-time guarantees and native performance | Higher initial integration and contribution costs for this workload |
+| Python plus a custom compiled core immediately | Fast native paths behind accessible APIs | Two toolchains, packaging and interface maintenance before a bottleneck is known |
+
+**Approved** — Python first. TypeScript and React for the browser frontend. Strong typing, explicit scientific models, runtime validation and comprehensive numerical testing. The user emphasized that initial work is metadata, geometry conversion, interoperability, validation and orchestration. Existing optimized tools perform the expensive operations. No Rust-first approach or custom compiled core at this stage. Introduce C++, CUDA or other compiled components through Python interfaces when actual requirements and measurements justify them. This does not permanently exclude any language.
+
+**Proposed** — A modular monolith with shared application services, a scientific core usable without a running server, persistence and execution infrastructure, and backend adapters. Internal Python calls simplify early deployment and testing. Module boundaries still require discipline, and external workers have separate lifetimes. The exact topology is unapproved. The CLI, web API and future programmatic interfaces should share behavior under the draft. A standalone geometry library usable from a notebook was an example.
+
+**Unselected tooling** — NumPy, SciPy, Pydantic, SQLAlchemy, Alembic, Typer, FastAPI, React Flow, TanStack Query, uv, pyproject.toml, Pyright strict mode, Ruff, pytest and Hypothesis were suggested. No minimum Python version, specific library, strict checker configuration or migration strategy is approved. HPC compatibility matters. Distinguish structural schema checks, scientific consistency and numerical accuracy. Explicit types for units, frames, transforms and identities could reduce errors, balanced against excessive wrappers and friction with numerical arrays.
+
+## 03 — Scientific metadata and persistence (open)
+
+**Question** — How should independent project databases represent scientific objects, relationships and complex metadata?
+
+| Alternative | Strengths | Risks |
+|---|---|---|
+| A. Relational first | Referential integrity, transactional changes and efficient filtering | Extensive schemas and migrations, awkward complex numerical structures |
+| B. Document first | Flexible evolving models and convenient serialization | Harder cross-object queries and relationship enforcement, duplication risk |
+| C. Relational foundation plus typed structured records | Queryable identity, revisions and provenance alongside evolving complex and backend-specific models | Must define field ownership, schema versions, query boundaries and validation across representations |
+
+**Approved — Option C, with tables as the default.** The user chose hybrid persistence within each project. Use documents selectively when the metadata would be difficult to store in tables or when a complex workflow's scientific meaning cannot be represented accurately in tabular form. Workflow complexity alone does not require a document. This preserves the relational model's strengths for ordinary data while allowing more expressive representations where needed. The project's single-authority rule applies in either representation.
+
+**Still proposed** — The assistant favors relational fields for frequently queried properties, typed and versioned documents for complex records and potentially separate versioned artifacts for large numerical payloads. The database engine, document format, field placement and query scope remain open. This choice is separate from the approved hybrid deployment model.
+
+### 03.2 — Scientific object accessibility
+
+**Question** — Should researchers query individual exposures, tilt series, tomograms and particles by metadata across the entire project independently of producing jobs, or access them primarily through job input and output datasets?
+
+**User preference** — Job-centric navigation is preferred. The user sees potential benefits in object-centric navigation but has not requested a separate explorer or approved project-wide queries. Job navigation preserves workflow context. Object lookup can reveal related results across branches without manually opening each job.
+
+**Earlier open question** — The assistant initially favored both views, then suggested tracing objects from a job result to related jobs and revisions. Project-wide metadata search could also support discovery but adds interface and query scope. This differs from cross-project indexing. The initial plan proposes inspection through jobs and defers broader search. The user's move to planning superseded the request to decide this now.
+
+## Scientific and operational requirements carried forward from the draft
+
+These details preserve the inputs for later discussions. They do not settle schemas, infrastructure or implementation order.
+
+### Scientific meaning and interoperability
+
+- Preserve series and exposure identity, acquisition chronology, microscope and detector information, calibration, dose history, motion trajectories, CTF estimates and models, nominal and refined angles, tilt axes, global and local alignment, projections, included and excluded views, frames, transformations, dimensions, applied pixel operations, reconstruction history, particle coordinates and orientations, extraction and refinement history.
+- Translate native formats such as STAR, XML, ALN, XF and MDOC through the canonical model. Pairwise converters multiply integration paths. A canonical model can itself lose meaning if reduced to a lowest common denominator. The proposed mitigation is to retain original native evidence and explicitly represent specialized semantics while keeping WedgeTomo authoritative.
+- Classify conversions by whether they preserve meaning, require additional processing, introduce approximation or are unsupported. Do not silently drop information. Account for handedness, axes, rotation conventions, transformation direction, origin, units, sampling, binning, view order, acquisition order, exclusions, CTF and weighting conventions. Distinguish estimated transformations from operations already applied to pixels.
+- Check input and output identity, row membership, completeness, finite values, units, geometry, sampling, artifact integrity, compatibility and provenance. Detect partial, stale and contradictory results. Process exit and file existence alone do not establish validity. The draft calls for synthetic numerical ground truth, real consumer checks and eventually real biological data.
+
+### Jobs, publication and retention
+
+- Draft job behavior includes creating, configuring, connecting, queuing, monitoring, cancelling, clearing, editing, requeuing, cloning, deleting and inspecting history. Project-local J001-style IDs increase monotonically, survive clearing and requeueing and are never reused after deletion. Deletion removes the active workspace entry while retaining appropriate history.
+- Separate permanent job identity, editable configuration, execution attempt and immutable published result. Pin downstream inputs to exact revisions. If J012 is rerun, existing consumers retain their original inputs while new consumers can choose the new result. Replacing previous outputs in place would obscure comparisons and reproducibility.
+- Capture exact inputs, requested and resolved settings, native parameters and commands, software versions, logs and resulting metadata per attempt. Keep inherited scientific values, common processing options, backend-specific options and resource requests distinguishable. The draft calls for typed parameters, units, defaults, descriptions, constraints, enumerations, groups, advanced options, conditional visibility and dependencies shared by interfaces.
+- Separate metadata retention from storage consumption. Track available, missing, intentionally removed, archived and corrupted artifacts. Explain downstream impact and regeneration needs before clearing files. Historical records should survive removal. Policies for dependent jobs, external raw files, archive contents and restoration are open.
+
+### Interfaces, execution and operation
+
+- Draft CLI capabilities include configuration templates, persistent structured configurations, parameter and metadata inspection, validation, execution and job management. Keep it available for scripting, testing and headless use after the browser arrives. Avoid interface-specific scientific behavior.
+- Browser goals include backend selection, dynamic forms, job connections, diagnostics, interactive tilt and volume inspection, motion and CTF plots, alignment review, picking, classification and refinement results. Show intermediate progress where supported. A preview is distinct from a validated downstream result.
+- Draft execution goals include configurable local CPU/GPU and SLURM lanes, resource requests, independent tasks across nodes and GPUs, supported multi-node workloads, cancellation, retry and reconciliation after server restarts. Scientific task IDs outlive scheduler allocations. Workers should not control authoritative metadata. A personal server still needs an appropriate access boundary.
+- Optional future programmatic interfaces and MCP should use the same application rules and permissions. Normal operation must remain independent of AI. Installation should minimize mandatory infrastructure and diagnose missing software, versions and resource configuration. Document conventions, supported operations, limitations, native commands, validation and compatibility.
+
+## Research implications already discussed
+
+The following summarizes previously reviewed material, not a fresh audit or verification of every report. Links point to the full investigations. The scope and limitations in each report matter when selecting integrations.
+
+| Report | Consequence for discussion |
+|---|---|
+| [R1 RELION](../../reverse_engineer/RELION_ALIGNMENT.md) | Separate input ordering, backend exchange, completion, geometry and actual reader interpretation. Alignment evidence alone does not qualify a second reconstruction backend. |
+| [R2 WarpTools](../../SUMMARY.md#warp) | Successful imports can associate the same transforms with different movies. A failed import may overwrite XML. Preserve original state, ordering, exclusions and geometry evidence and check reloaded results. |
+| [R3 AreTomo3](../../reverse_engineer/ARETOMO_ALIGNMENT.md) | The report narrows its initial recommendation to interpreting existing global-only results with verified provenance and matching artifacts. Producer execution, local alignment and automatic downstream use remain outside that evidence. |
+| [R4 IMOD](../../SUMMARY.md#imod) | The report identifies a handoff between alignment and reconstruction. Retain source identities, exclusions and effective geometry, and distinguish already aligned pixels from pending transforms. A failed method should not silently trigger a different one. |
+| [R5 PyTom Match Pick](../../reverse_engineer/PYTOM_MATCH_PICK.md) | Limited synthetic and reader checks show why matching dimensions alone cannot establish identity. Candidate provenance, coordinate frames and target-specific meanings matter for later particle support. |
+| [R6 Relay](../../reverse_engineer/RELAY_ARCHITECTURE.md) | Distinguish job, attempt, submission receipt and later scheduler observations. Ambiguous submission creates duplicate-work risk. Typed ports, shared validation, immutable publication and preview independence are relevant proposals. |
+| [R7 nextPYP](../../reverse_engineer/NEXTPYP_ARCHITECTURE.md) | Scheduler completion, file availability and application visibility can diverge. Live per-series inspection is valuable. Expected membership, child task coverage and missing callbacks complicate recovery. A rebuildable index must not become a second scientific authority. |
+| [R8 Scipion-tomo](../../reverse_engineer/SCIPIONTOMO_METADATA.md) | Separate stable IDs from revisions and native aliases. Repeated angles, row maps, selections, calibration, dose, frames, applied operations and publication evidence motivate explicit relationships. The report's proposed records are candidates, not an adopted schema. |
+
+## Discussion sequence and continuity
+
+The assistant originally proposed eight discussions. The remaining topics below are preserved as a map of design questions. The user's delegation of technical decisions supersedes a sequential series of user consultations. Resolve these topics at the relevant milestones. Discussion 08 has begun.
+
+| Remaining discussion | Topics to resolve |
+|---|---|
+| 03 Scientific metadata and persistence | Query scope, schema and model boundaries, engine, project portability, filesystem and writer constraints |
+| 04 Projects, jobs and provenance | Workspaces, identity, branching, retries, artifact retention and lifecycle |
+| 05 Backend and parameter architecture | Job definition, discovery, isolation, compatibility, parameter schemas and versioning |
+| 06 Execution and HPC | Local processes, SLURM, shared resources, server lifetime, worker authority and recovery |
+| 07 CLI and browser experience | User-facing workflows, inspection, configuration, visualization and shared services |
+| 08 Development roadmap and verification | Actionable milestones, initial backend pair, tests, acceptance evidence, packaging and documentation |
+
+## 08 — Transition to planning and engineering responsibility
+
+**Question** — Is there enough information to plan, and who should resolve outstanding scientific and engineering questions?
+
+The assistant judged the vision, deployment, project ownership, language choices, persistence philosophy, initial scope and existing investigations sufficient for an initial plan. Resolving every choice in advance could reduce some uncertainty but would postpone learning from actual readers and impose technical decisions on the user. Leaving decisions undocumented would make scientific claims hard to reproduce. The user approved planning and delegated technical judgment with explicit verification responsibilities.
+
+**User direction** — The user owns product vision, scientific requirements, desired functionality, usability and long-term goals. The AI takes primary responsibility for engineering and mathematical choices, including scientific data models, schema, geometry, coordinate conventions, persistence and internal architecture. Ask only when a decision materially affects functionality, scientific capabilities, UX, scope, operational requirements or established principles. No user vote is required on a library, convention or data structure within those boundaries.
+
+**Decision method** — Compare realistic alternatives against the same requirements and R1–R8 evidence. Choose the simplest adequate solution. Where reasoning is insufficient, use a focused prototype or comparative test. Verify consequential assumptions reproducibly, seek independent verification where appropriate and document the alternatives, evidence, limits and rationale. Favor measured needs over premature optimization. Future Persistent sessions should carry authorized work to measurable completion, avoid repeated planning and continue independent tasks around concrete blockers.
+
+**Proposed plan, pending approval** — A high-level roadmap surrounds a detailed standalone release. M0 tests the common scientific case early because R1 and R4 do not establish end-to-end cross-package reconstruction. M1 tests installation and project recovery. M2 validates import and geometry. M3 covers jobs and failure recovery. M4 produces an IMOD alignment and reconstruction. M5 requires a second real engine using the same canonical revision. M6 repeats the workflow and tests project transfer. RELION is the preferred candidate to investigate, not a verified route. R4's limited reconstruction evidence motivates a constrained first geometry. M0 reader success cannot substitute for M5 volume checks.
+
+**Next interaction** — Review the existing draft. Preserve the plan when answering questions and summarize requested changes when made. No production work, prototypes or scientific experiments before explicit implementation authorization. Record new decisions and stage transitions here and in the handoff.
+
+## 2026-12-17 · Standalone implementation authorized
+
+The user instructed development to begin overnight under OVERNIGHT_PROMPT.md, superseding the planning hold. M0–M6 only. Started 09:30:51 UTC, handoff target 17:30:51 UTC. Keep evidence and independent reviews per milestone. No change to scientific acceptance or later-stage boundaries.
+
+### M0 and M1 · 2026-12-17
+
+Both real CPU readers are viable on an independent 160² synthetic target. Use tilted full frames in one order, one selected copy of a repeated angle, and per-image STAR for RELION. Offsets convert the pixel-center convention, with no post-fit. See evidence/M0. R4's source fixture directory is absent. Use eight prepared fiducial contours and the direct global Tiltalign solver, with four holdouts. This avoids requiring Java and automatic seeding for a calibration target with supplied annotations. No tracking claim. Native corrections are applied by Newstack only. Retain original files and native controls.
+
+Use Python 3.11+, direct SQLite statements, a path-only personal JSON registry keyed by project UUID and separate immutable project-relative files. SQLite BEGIN IMMEDIATE and a local lock serialize file and database changes. Sealed backups use SQLite backup and digest-checked retained assets. Restore to a new path only. The seal is distinct from the project marker to detect a raw file copy. Disposable attempts and unreferenced crash remnants are outside published history. No shared mount qualification.
+
+### IMOD origin trial before M4
+
+An initial native XF differed from the declared centroid frame by 0.300 pixel at zero tilt, beyond the 0.2 target. No change to bounds. IMOD_5-1-12 flib/tiltalign/tiltalign.cpp:1583–1631 optimizes horizontal coverage and subtracts mean vertical shift even with AxisXShift zero. Lines 650–658 encode the translation in output XYZ. Use the eight fitted fiducials' exported centroid minus (80,80,0) as a native frame origin. Subtract its projection (cx cos θ + cz sin θ, cy) from each XF before resampling once. This uses neither known 3D truth nor reconstructed data. Validate against the independent target. Retain both frames, XY shifts and the native files.
+
+### M2 and M3 · Durable identity and recovery
+
+Each import stores original bytes in the project and projects the manifest into series and exposure records. Join by source revision and exposure ID. Keep section, acquisition and selected order independent. Compare against original metadata and per-plane checksums when reading for use. Optional absolute source audit references are separate from managed copies.
+
+Each job pins an immutable revision. One live attempt per job. Processes inherit a lease file descriptor. Reconciliation requires the lease and cannot launch or salvage. A terminal publication includes the catalog, parent, result, evidence, checksums and log in a single commit. A tombstone precedes clearing a verified primary file. Previous consumers retain their pins. These decisions favor safe rejection and possible leftover bytes over uncertain resubmission or silent replacement.
+
+### Native evidence and the shared revision
+
+Direct Tiltalign, Newstack and Tilt on 5.1.12 accepted global prepared contours. Newstack creates the sole resampled aligned stack. A private copy for Tilt carries an attempt label through its header. Both reconstructions inherit identical ordered plane digests and immutable history. RELION 5.1.1 double reads one float file per view plus explicit STAR offsets and unweighted DC-removed real-space reconstruction. Each engine has its own native frame, contrast and filter. Compare landmarks at sample precision. Never fit volumes after reconstruction. RELION needs HOME for logging even on a CPU run. Supply the attempt directory, preserving the isolated process environment.
+
+Audit found cases where native calibration and correction metadata disagreed with the otherwise correct coordinates. For this profile enforce exact model units and transformations, XYZ headers, IMOD stamp, flags and version (IMOD_5-1-12 include/b3dutil.h:47–52, libiimod/mrcfiles.c:126–131, mrc/ctfphaseflip.cpp:298). Reject a prior CTF correction or a legacy origin interpretation. Source, staged input and catalogued bytes must agree before import can commit. Copy success alone allowed a silent short write to become the new expected digest. Independent reproducers and fixed runs live in evidence/M2 and evidence/M4.
+
+The upstream RELION tag 5.1.1 still defines RELION_SHORT_VERSION as 5.1.0 in src/macros.h. The Bioconda build he832cf0_1 exhibited this at runtime on Ubuntu. Keep the version check. Use the read-only reference's later e7823d2650c1ee752f819f27ab173c1839a05b47 snapshot in a separate build tree.
+
+### Independent density and recovery controls
+
+Per-vector reprojection exposed plausible inconsistencies beyond the aggregate residual. Compare the signed residual of every association against the fitted native point and transform. Check both reported statistics against both sets. Use closed-form checks derived for P1 only to verify all detector pixels and both native outputs, including their edges. The independent NumPy backprojections never generate published volumes. The native process still has to run, produce fresh files and pass the other criteria. See evidence/M4/consistency.md, weighted-plan.md and evidence/M5/signal-plan.md.
+
+Recheck the complete managed file group and database identity after copying, before publishing a seal or restore marker. A single-bit change to a valid SQLite text field evaded integrity_check. A frozen Pydantic object can also hold a mutable dict or contain a Python value whose JSON representation changes type. Validate the exact persisted representation before creating or editing a job. Keep JSON scalar settings interoperable with the future browser.
+
+### Initial copy and directory identities
+
+Compare every row, sequence, schema object and schema version of an SQLite snapshot against the locked original via a fresh read connection. A bit changed before the first destination checksum can alter a valid job parameter undetected. Separate diagnostic stdout and stderr even when no newline terminates the first stream. Reject conflicting native release information.
+
+On the local APFS volume, resolve() preserves aliases in capitalization and Unicode spelling. Compare existing ancestor directories by filesystem identity and reserve each new project directory exclusively before creating its registry. This keeps transfer destinations separate and prevents an archive from being stored under disposable staging. Never remove nonempty directories on a rejected reservation.
+
+### Reconstruction and offline evidence
+
+One changed exposure could disagree with its managed manifest while still generating a syntactically valid STAR row. Recheck the source records against the manifest for prepared inspection, planning, execution and replay. If the manifest is missing or damaged, report unverified metadata on inspection. Refuse scientific processing. The external-source audit is opt-in with a strict Boolean.
+
+An observed RADIAL override, +0.25° offset or SNR change can still yield identical peak locations. Require the actual settings in native output and verify correction declarations, commands and output receipts. Bind successful native transcripts to SHA-256 of exact attempts, snapshots, result metadata and role digests. This catches single-bit changes that leave SQLite structurally sound. Check every saved measurement against the new calculation as described in evidence/M5/lineage.md. Keep comparison independent of current executable availability. The external SHA-256 report still covers the whole sealed example.
+
+### Printed observations and scientific evidence
+
+Tiltalign reports the same residuals by bead, by view and globally at different precisions. A correct volume could coexist with a contradictory mean. Check the rounding intervals of all three groupings, reprojected vectors and individual printed vectors. Require the expected files and exact table membership. Newstack input headers and Tilt summaries and titles must agree with the actual files. The separate post-fit surface recommendation has no effect on these fixed-angle transforms. The [protocol](../../evidence/M4/consistency.md) gives the versioned IMOD references and limits. No density or landmark tolerance changed.
+
+### Ubuntu transfer and distribution boundary
+
+On Ubuntu amd64 Newstack describes an absolute path for canonical.xf, where the Mac build used the relative name. Reject any unrelated file with the same basename. Accept only the relative name or the exact current attempt path. Require the same sampling, cell angles and origin regardless of the displayed sign of zero. Tested in the unprivileged Ubuntu pilot.
+
+Keep the two recorded native paths as historical facts. Reopening a portable comparison calls no tools. Report verification also checks the original inputs, saved program inventory, summary, every limit, sample index and numerical field against the restored records. Package only source and evidence on the explicit release list and a P1 backup whose 59 paths and digests match the supplied example inventory. No registry or backend installations. Keep the review of the exact archive, its outer hash and the report outside the archive to avoid circular hashes.
+
+### Publication transaction and rounded residuals
+
+The original metadata and pixels remain prerequisites for replay even after the alignment is frozen. An M5 fault injector deleted a source file after successful native validation. Checking only the immediate parent before copying would let a fresh, unreplayable revision commit. In the same locked transaction, write provisional rows and terminal status, then verify source, all ancestors, staged receipts, log, attempt, new managed files and metadata using the same checks that protect reopening. Any discrepancy rolls back the successful state and the revision together. Traces and failed working data stay separate from successfully published records. The cooperating-writer contract still applies. Nothing prevents an unrelated process from deleting a file after the transaction.
+
+Residual means at different printed precisions need joint bounds. Use the RMS inequality within each equally sized group and the sum and variance identity for the printed standard scores. Check translation-independent lengths by projecting the stored 3D coordinates and centering per view. This is a validation pass on the same measured solution with no new alignment or transform. See [the derivation](../../evidence/M4/consistency.md).
+
+### Verifying retained native fits on reuse
+
+A prior validator accepted an outlier score inconsistent with its own bead and view. The log checksum then correctly identified the inconsistent report. Both real engines reconstructed accurate locations, so geometry and byte integrity alone could not detect this. Check the identity and length of each reported observation against a joint range of possible moments. Limit the pinned Tiltalign angle conversion to residual projection. The specimen geometry, fitted transform, detector simulation and both engine inputs retain their original conventions. The [interval calculation](../../evidence/M4/consistency.md#joint-intervals-for-individual-scores) includes IMOD source references.
+
+Reapply the current fit checks to retained evidence before using an alignment for a new reconstruction or a common-frame comparison. This allows offline replay after moving a project, even if the original programs and working directories have disappeared. Reject invalid parents without editing the original attempts or changing any consumers. Reproduction (local `evidence/M5/prior-parent-fixed.log`) used a disposable copy that actually passed the older validator. A cancellation after the final child exited already rolled back, but the previous diagnostic described a missing row. The terminal detail now identifies the cancellation.
+
+### Tiltalign cross-validation and complete report tests
+
+The first Ubuntu negative test sometimes failed to find the transform report. Splitting that line across two reads reproduced the same assertion on macOS. Change the fault injector to use the full child output before adapter validation. Keep the captured bytes and live log identical, preserve the command and receipts, and assert exactly one injected report. A second case caps each physical read at eight bytes. These are test-only changes.
+
+A separate Ubuntu repetition trial showed a reason the next command can legitimately be absent. With the original fit.in, Tiltalign occasionally ran 83 leave-out searches after its normal surface report. The strict parser declined to publish those attempts and Newstack was never launched. At IMOD_5-1-12, flib/tiltalign/tiltalign.cpp:109,355–377 reads crossValOption without initializing it when the option is absent. The new adapter writes CrossValidate 0 explicitly. Do not ignore the additional report. A deliberate run of CrossValidate 1 must fail the profile and the next ordinary attempt must succeed. Recognize the exact earlier input file only on replay of sealed single-solve results. This preserves historical IDs and consumers. Require identical aligned samples and transforms on repeated runs within a platform. No new fit, specimen correction or validation exemption.
+
+### Release boundary and independent installations
+
+The Ubuntu trial (local `evidence/M6/repeat-ubuntu-before.log`) refused 9 of 120 alignments before the change. The pinned setting (local `evidence/M6/repeat-ubuntu-fixed.log`) yielded 120 successful alignments and exactly the hashes of the 111 earlier successes. The independent IMOD review (local `evidence/M4/pinned.md`) also observed 120 explicit requests on macOS. Both engines (local `evidence/M5/pinned.md`) recovered an earlier valid alignment and refused to consume a contradictory history even where the reconstructed samples agreed. Continue to check native evidence on reuse. A digest alone cannot catch an error admitted by an older validator.
+
+The transfer unit for the example is a sealed project backup accompanied by the original two input files and three reports. The [source allowlist](../../release-files.txt) and [example digest list](../../evidence/M5/example.sha256) are disjoint. The [packager](../../scripts/package_release.py) constrains the second list to known P1 artifact roles and checks every digest. It writes regular files in sorted order with fixed timestamps and permissions. The archive can be rebuilt without a registry, a running backend or paths in the original working tree. Record subsequent M6 results in the checkout so the object under review remains byte-identical. The checksum is useful for detecting corruption. A trusted transfer channel is still required.
+
+Separate the numerical question from the storage question. A relocated project must preserve the database records, artifact digests and saved positions. A new native run on a different CPU can yield different low-order bits. For the latter, compare the measured detector translations, aligned samples and corresponding landmarks in the same frame, then test the volume change against the independently predicted effect of the detector changes. Cross-platform bounds (local `evidence/M6/README.md#additional-comparison-across-platforms`) use linearity of the fixed operators and keep every original per-volume limit. This check does not license arbitrary geometry or post-reconstruction fitting.
+
+The Ubuntu to Mac (local `evidence/M6/resume.log`) and Mac to Ubuntu (local `evidence/M6/resume-ubuntu.log`) trials each retained the original alignment, attempts and artifacts. A later run of each reader on that alignment kept the same job ID and added its own attempt, executable digest and result. This made it possible to compare all four original and new pairings offline. All 12 landmarks agreed at the sampled centers. For identical aligned pixels the largest change in an IMOD voxel was 0.0000247955, below 0.008. RELION samples agreed exactly in these trials. Keep independent numerical checks for new executions and exact identity checks for historical records. Qualifying a different specimen, geometry, software release or hardware profile requires new evidence.
+
+## 2026-12-17 · Accepted baseline and implementation readiness
+
+The user accepted 0.1.0 as a synthetic CPU proof of concept and reserved further development for a separate decision. The [readiness review](IMPLEMENTATION_READINESS.md) found that project ownership, immutable branches and local job recovery extend beyond P1. The requirements for known truth and IMOD-specific fit replay reach into scientific records and downstream processing. Future changes to defaults or representations must preserve the meaning and sealed bytes of historical records. No change to the architecture, release or scientific scope was authorized.
+
+## 2026-12-18 · Measured TS_1 tilt series
+
+The TS_1 experiment (local `evidence/real-data/10491/README.md`) kept the P1 contract intact and processed the 41 measured views separately. The same image stack and global fit worked with both native engines. Two concrete dependencies for a future profile emerged. Measured patch tracks need residual evidence independent of P1 landmark truth. The IMOD density prediction also needs to account for angular intervals when measured tilts depart from a uniform grid. A matched weighting test (local `evidence/real-data/10491/results/densweight.json`) isolated that effect without changing any measured angle or relaxing a tolerance. The test creates no new project format or release commitment.
+
+## 2026-12-18 · Beginning Stage 2 on the Mac
+
+The user requested the start of Stage 2. The [A0 compatibility assessment](../../reverse_engineer/compatibility/README.md) preserves the distinction between a direct measured experiment and a project job. Its independent replay (local `evidence/stage-2/A0/review.md`) reproduced both volumes from the existing aligned stack. That makes the stack a useful control for testing a later project adapter. No new alignment or biological accuracy follows.
+
+The [measured v1 contract](../measured.md) has its own versioned reader. Removing required truth from the P1 parser would weaken a calibration control and change interpretation of sealed records. The new profile instead separates the estimator, fitted transforms, pixel history and reader-specific evidence. An explicit ordered ledger retains repeated tilts, exclusions and acquisition chronology. The only accepted model is global rigid alignment with fixed tilt angles. Unknown handedness stays unknown. Digest verification of the original JSON matters because a structurally valid record can describe different data. Independent checks of the actual mapped arrays are also needed because an incorrect header or plane can be rehashed.
+
+The measured record is usable without a server or project. Project persistence will need to pin the serialized original and versioned asset roles together. Keep migration separate from historical interpretation and preserve the project as the authority for which inputs each consumer used.
+
+The first profile review (local `evidence/stage-2/A1/review.md`) exposed a gap between authenticating a file and identifying its scientific role. A volume could substitute for a movie with a correct digest. The corrected contract (local `evidence/stage-2/A1/review2.md`) requires distinct content for source movies, detector gain and stack and disallows reuse of those bytes as reconstructed outputs. Distinct output branches may legitimately agree byte for byte. A future catalog needs both content identity and typed relationships.
+
+## 2026-12-18 · Phase A overnight authorization
+
+The user invoked the [Stage 2 overnight prompt](../stages/stage-2/STAGE_2_OVERNIGHT_PROMPT.md) at 04:46:30 UTC. This supersedes the initial foundation-only scope for CPU work through A7, including packaging and isolated Ubuntu CPU verification. Reserve 11:46:30–12:46:30 UTC for delivery. The reviewed A0 and A1 candidates remain the starting point after digest checks. Keep TS_1 original data and native controls local, preserve 0.1.0 and leave all GPU work and workstation deployment for separate authorization.
+
+### Schema 3 and versioned scientific roles
+
+Keep one published revision per successful attempt. Give collections their own revisions and pin independently produced members by ordered role. The previous revision of a collection, a revised source, a changed selection and each branch are explicit edges. A user may expose an already associated volume as its own revision without executing another reconstruction. Keep imports, prior consumers and all exact input pins. This covers the Phase A relationships without inventing a multi-output execution protocol.
+
+The [catalog](../catalog.md) adds tables without rewriting any P1 record. Versioned scientific job definitions are immutable. Changing input membership calls for a new definition. Rerunning a definition produces a distinct attempt. History reads the original metadata and sealed bytes without regenerating a current plan. Eligibility inspects all pinned parents, their files and exact version. New publication faults (local `evidence/stage-2/A2/copy-before.log`) showed that a digest row could outlive the copied file before commit. Repeat the managed-file verification immediately before committing. Retain staging and original outcomes separately.
+
+### Ubuntu CPU build
+
+The old x86_64 distribution's Tilt binary includes dynamic requirements for the CUDA runtime and FFT libraries. Phase A excludes their installation. Use the [IMOD findings](../../SUMMARY.md#imod) tagged IMOD_5-1-12 in a disposable guest build with GPU support explicitly disabled and no GUI targets. Preserve the earlier release evidence. Treat this compiler and numerical route as unverified until the full Linux checks pass.
+
+### Browsing copies and read-only previews
+
+A folder is an index into one project's catalog. A mutable file chosen by name cannot define a scientific connection. Repeated results require an explicit attempt or revision. A projection into an operation directory exposes separate copies, a machine-readable command list and a digest inventory. Links or shared writable inodes would let a manual edit change retained bytes. Accept the extra storage cost, omit copies of bulk input movies and reconstruct the view on restore. The attempt's committed state survives an export failure. [CLI guide](../jobs.md) and replay (local `evidence/stage-2/A3/replay.log`).
+
+Read prior database versions through an in-memory migrated copy during previews. A live open still migrates atomically. The A2 review (local `evidence/stage-2/A2/review.md`) demonstrated that a missing seal can be mistaken for legacy evidence. Restrict that fallback to known original kinds and require complete catalog entries on project inspection and transfer. Verify scientific role sets and snapshots on unpublished attempts as well, including after a crash or cancellation.
+
+### Import dependencies and partial records
+
+The original A3 review (local `evidence/stage-2/A3/review.md`) exposed file reuse across revisions. Saving a consumer of a browsing copy creates a real obligation to protect the selected path. Deriving it again at cleanup time failed with an offline sidecar (local `evidence/stage-2/A3/review2.md`). Freeze the complete source path inventory at definition time, including for a job with zero attempts. Preserve both the exact scientific revision pins and the filesystem obligations on cleanup.
+
+[A4](../imports.md) distinguishes SerialEM's format from its unrecorded application version. Join one exact TIFF inventory against section keys and time order, verify the complete acquisition and any later association. Only the measured profile describes applied corrections. A recorded all-zero dose series cannot justify dose weighting. Keep the supplied gain unmodified pending reader-specific verification. The map association uses a centered numerical grid and an exact mask-to-reference pin. No unrequested coordinate transform, intensity conversion or absolute hand claim follows from import.
+
+### Scientific qualification on reuse
+
+The first three A4 reviews (local `evidence/stage-2/A4/review3.md`) demonstrated that an intact digest can faithfully preserve conflicting data. Do not edit those records on reopen. Pin a measured intake version in the catalog seal. Require the current verification marker for processing and selection. Preserve old imports as historical predecessors so a corrected import can name its source. Check retained map geometry on new use, including a mask's reference. Inspect both on-disk TIFF structure and decoded frames. A grayscale display mode alone cannot distinguish unsigned bytes from signed or packed samples.
+
+### TS_1 as a measured processing profile
+
+Use common measured records between adapters. The checked inputs (local `evidence/stage-2/A5/protocol.md`) restrict native eligibility to a known experimental preparation and the separately imported original global result. A typed fingerprint fixes calibration, source identities, ordering, corrections and native evidence for these two starting points. The new global solution is estimated from the unaligned stack and admitted by its measured model, logs, numeric checks and sealed lineage. There is no post-fit registration. Every other measured v1 import remains available for its separately qualified catalog operations.
+
+Newstack retains the input sampling grid after changing the field of view. Tilt uses a perpendicular native depth axis. Validate these specific native layouts before exporting canonical MRCs. Preserve the original native files and distinguish their digests from the canonical digests. An attempt label on the IMOD staging copy can prove its origin while leaving all samples intact. RELION takes individual float32 planes with no second transform. A defocus-gradient convention required in the disabled-CTF header has no bearing on physical hand. Keep the latter unknown.
+
+### Uncertainty in measured processing reports
+
+The coarse shift challenge (local `evidence/stage-2/A5/replay.log`) established that all later outputs can agree after a substituted intermediate translation. Reconstruct the differences from the printed cumulative shifts with the nominal axis and cosine adjustment before reuse. Check all interior prealigned and final pixels and unambiguous exterior fill. Keep the full same-platform direct comparison for the transition band. The first review (local `evidence/stage-2/A5/review.md`) established that matching file hashes alone also allow impossible native report contents. Require a single fully checked robust fit, all model positions, exact image histories and feasible diagnostic planes. Retain the native advice without applying any of it.
+
+The next independent calculation (local `evidence/stage-2/A5/review2-statistics.log`) distinguished the robust objective, which uses raw weights, from the reported residual mean, which uses their square roots. Supersede the initial raw-weight mean bound. Use signed observations in the physical frame as before, plus [a separate calculation](../../src/wedgetomo/patch_metrics.py) of the pre-robust least-squares optimum, native binary residuals, grouped means, reported outliers and feasible weight assignments. The limits are documented (local `evidence/stage-2/A5/intermediate-evidence.md`). Keep a separate measured processing verification version so that snapshots from an earlier development attempt remain historical. When Newstack reports an absolute transform location, bind the original validated directory to the report and compare it as text after relocation. Never use that path to open an asset on the receiving system.
+
+### CPU-only Ubuntu tools
+
+The earlier vendor package has a dynamic CUDA dependency. Build the required IMOD 5.1.12 programs from the tagged Mercurial export in a disposable directory. The GCC build exposed an uninitialized previous scale in the binary MINX records during the second measured pilot (local `evidence/stage-2/A7/measured-pilot2.log`). Use zero-initialized storage for the newly allocated reference in putimageref. This preserves strict calibration checks and avoids carrying uninitialized bytes. Side-by-side results (local `evidence/stage-2/A7/model2.log`) show unchanged positions, fit and transformations. The local source reference remains pristine. Use RELION 5.1.1 BASE double with the CPU build options in the [new recipe](../../scripts/build_ubuntu_cpu.sh). Commercial hardware, GPU paths and WSL remain outside this verification.
+
+### Joint feasibility of IMOD summaries
+
+The third numerical challenge (local `evidence/stage-2/A5/review3-physics.log`) proved that two individually possible statistics can require different robust weights. A published fit must support both reported values using one set of weights. Add joint upper and lower bounds (local `evidence/stage-2/A5/corrections3.md`) derived from the two equations with conservative rounding and histogram constraints. These are necessary conditions only. The adapter cannot recover the unpublished per-point weights. Keep the numerical density checks independent of the fit summaries. Earlier development marker 3 is read-only for processing.
+
+The versioned reader test (local `evidence/stage-2/A5/review3-alias.log`) showed that the command name on PATH and the resolved file can have different basenames. Keep both identities for an alias. Probe, hash and launch the same resolved file. Offline verification uses the sealed record and checks the exact command, logical identity and executable digest without opening the former installation.
+
+### Render results by command
+
+The first package walkthrough failed after a successful publication (local `evidence/stage-2/A7/mac-pilot.log`). When the newer jobs returned an eligibility field, the terminal mistook them for compatibility queries. The database (local `evidence/stage-2/A7/mac-pilot-ledger.log`) retained the completed attempt. Distinguish commands in presentation code, leave the returned scientific record unchanged and test both default and JSON modes. Check published history before considering a retry after any terminal failure. All three ordinary guide examples (local `evidence/stage-2/A3/display-replay2.log`) now verify their own job counts.
+
+The acquisition preview (local `evidence/stage-2/A3/dose.md`) now distinguishes the count of known exposure doses from the count of known priors. A microscope can record the former while omitting the latter. The original JSON dose_records key counts known priors and remains usable by existing consumers. Explicit names in the preview describe both fields. Stored exposures, priors and scientific qualification remain unchanged.
+
+### WedgeTomo 0.2.0 portability and retained evidence
+
+Keep the [distribution](../../release-files.txt) small and explicit. Pin the accepted synthetic backup as individual file hashes verified against the pristine 0.1.0 distribution, including its original schema. Restore into a private directory, migrate there and compare the normalized history. Run the [new transfer exercise](../../scripts/transfer_demo.py) on a generated copy of that project. The collection pin must survive a second successful selection attempt and a pair of new reader jobs. Retain the earlier history and verify all files with the source images offline.
+
+The two NumPy typing changes (local `evidence/stage-2/A5/numpy.diff`) preserve arithmetic and byte layout on the declared Python range. Use a float64 result annotation on the same angle normalization, and read the public memoryview of the C-contiguous little-endian float32 array for the output receipt. Positive and adversarial checks (local `evidence/stage-2/A5/numpy.md`) cover layouts, negative zero, source integrity and unequal angular intervals. These changes introduce no new metadata field, native algorithm or conversion, so the same verification markers apply.
+
+The first Mac-to-Ubuntu transfer (local `evidence/stage-2/A7/transfer-pilot.log`) retained every SQL row and all 140 managed files before starting a separate reader on the same 41-view alignment with the original paths unavailable. Keep the guest, package-installation inputs, local CPU toolchain, measured raw files, backups and return channel outside releases. Distribute only the source recipe and shell instructions. The CPU build logs and final distribution checksums stay outside the package to avoid circular evidence. The receiving workstation still needs independent hardware and deployment verification.
+
+### Comparing a transfer with a new fit
+
+Use three separate comparisons for portability. A moved project (local `evidence/stage-2/A7/mac-receive.log`) preserves every prior SQL value, ordered identity, role, seal and retained digest exactly. Re-evaluating the same data in another build allows a 10⁻⁹ absolute difference in floating diagnostics. A fresh reconstruction is a distinct job. Even with the same alignment and canonical sampling, the CPU RELION builds produced two one-step float32 differences (local `evidence/stage-2/A7/same-linux-mac-detail.log`) in 12,866,256 values. Both passed the independently predicted intensities. These small arithmetic differences never justify updating a stored digest.
+
+A new native alignment is a separate scientific estimate. In the 41-view run (local `evidence/stage-2/A7/fit-displacements.json`), independent Mac and emulated Ubuntu fits differed by 0.025432° about the global axis. Mapping five preselected detector positions per tilt differed by up to 0.08935 px. The residual tables (local `evidence/stage-2/A7/fit-residuals.csv`) show the corresponding differences in patch agreement. Keep each estimate and validate each downstream operation in the declared frame. To repeat a reconstruction use the pinned solution from the transferred project. No registration, scaling or tolerance changes were introduced to enforce inter-platform agreement.
+
+### Stage 3 · Preview placement independently of device availability
+
+The earlier 19 December 2026 request covered initial Stage 3 development and a separately approved temporary CPU reader build. The [subsequent overnight authorization](#stage-3--isolated-scheduler-qualification) expanded that scope. The [resource planner](../../src/wedgetomo/placement.py) keeps the task, fixed allocation and eligible host capacities separate. Compute single-host feasibility before multiplication by node count. Count GPUs once per task across all ranks. Treat an array as independent allocations with a concurrency ceiling, so even four concurrent elements do not prove distinct hosts. The [execution contracts](../stages/stage-3/execution-contracts.md) document the current schema and recovery boundaries before master changes. Simulated devices apply to planning probes only.
+
+### Stage 3 · Opt-in local ownership and durable admission
+
+Use [one private local master](../stages/stage-3/local-master.md) for one selected project per WEDGE_HOME in S1. Installation authority uses a private home lock and kernel peer credentials over a Unix socket. A lock on the open project directory spans short marker-locked transactions. Each worker thread carries the owning context only within the master process. Native children inherit an attempt lease and receive staged inputs. They do not receive directory authority or write the project DB.
+
+Reserve schema 4 for explicit enrollment. A pre-Stage 3 client already refuses newer schema versions, closing the path around the new lease. Ordinary foreground projects stay compatible with schema 3. Keep the waiting queue and maintenance flag in the project so registration loss or a new master instance cannot erase either. Use the ticket as the future attempt ID and move the ticket to started in the same transaction as inserting the attempt. A stale pending directory cannot be adopted. On restart, reconcile active leases before dispatch. Keep earlier attempt and revision tables intact for single-series local jobs. Independent queues of saved jobs are the first implementation step. Array submissions, selective retries of frozen task sets and verified group termination have separate acceptance gates.
+
+### Protect control files and preserve export outcomes
+
+The first S1 review found an unrelated file overwritten during startup and missing export warnings on a successful managed run. Publish a private versioned address record exclusively before enrollment. Reject unknown files, check for a live socket before stale recovery and compare the original inode and content before cleanup. Clean up only the owned socket. This leaves unrelated directory contents alone.
+
+An attempt can succeed while its browsable copy fails. Preserve the immutable publication and independently record the browsing folder, eligibility and any export warning. A synchronous caller waits for that report. After a crash between commit and reporting, recover the committed result, flag an unconfirmed folder export and never repeat the calculation. Include the existing P1 fixture hashes in the source allowlist so the native probe can validate an isolated checkout.
+
+### Preserve inspection during local processing
+
+Opening an older project can apply migrations. The second S1 review showed that using this same writer path everywhere made a healthy live project look unavailable. Project listing and inspection now fall back to a read-only connection when the master owns the directory lease. The fallback applies only when entering the transaction. Errors during inspection still propagate. Standalone opens retain migration behavior and writes still require authority.
+
+### Stage 3 · Isolated scheduler qualification
+
+The 19 December 2026 06:46:09 UTC instruction to find the HPC overnight prompt and begin implementation authorizes S0–S7 through the [overnight plan](../stages/stage-3/STAGE_3_OVERNIGHT_PROMPT.md). Resume from the independently reviewed S1 snapshot. The original Ubuntu disk is unavailable. Use a new disposable copy of the verified Ubuntu Noble amd64 image, two emulated CPU slots and guest-local storage. Keep the host, private projects and earlier releases unchanged. Simulated GRES can demonstrate scheduler allocation only. Actual CUDA, institutional networking, parallel filesystems and S8 remain outside this run.
+
+### Stage 3 · The scheduler's allocation unit matters
+
+The [isolated lab](../stages/stage-3/slurm-lab.md) uses multiple compute daemons on one kernel. Use distinct slurmd names, ports, spools, PID files and logs. The guest has only a loopback interface. An additional documentation-range /32 on that interface lets glibc resolve IPv4 addresses without adding an external route. Slurm 23.11.4 rejected plain placeholder files for device identification. Mode 000 aliases of the guest null device let the GRES plugin assign integer slots. Record SLURMD_NODENAME and SLURM_STEP_GPUS. The hostname substitution in an output pattern referred to the common physical host and merged the two step logs. Keep one path per task.
+
+In direct experiments on the same package, adding name and user filters to a targeted scancel removed the other pending elements sharing one scheduler record. A bare element cancellation left the other elements running but accounting still listed the selected pending element. Holding the exact element first gave it its own Slurm job record and accounting then confirmed that element as cancelled. See local evidence/stage-3/S3/probe-{client,plain,split}.log. Verify owner, cluster, submission name, comment, time, receipt and exact element against live records. Materialize a pending element with a targeted hold and recheck identity before scancel. Do not send the name-filtered form. Verify terminal records independently. Never treat an array root, step ID, acknowledgement or disappearance from the queue as a terminal receipt for a different element.
+
+### Stage 3 · An array index is a lookup
+
+An enrolled project opts into schema 5 when it first accepts a batch or applies a job reset. Schema 4 remains sufficient for the standalone local master. Keep each existing project job, definition, attempt number, input revision and native transcript. A batch adds an ordered, immutable series list. Each submission records its own zero-based map, UID, absolute staging path, correlation token and requested resources. Series IDs carry the association across selective retries. Preserve the actual arguments, launch digest, receipt and timestamped observations separately. No Slurm process opens the project database.
+
+The first real array on 19 December 2026 returned the literal string `(null)` as SLURM_CLUSTER_NAME. Independently, scontrol and sacct both returned wtlab. The worker accepts this specific placeholder only after checking the guest identity and protected Slurm configuration. Preserve the literal value as evidence. A named srun step also replaces the inherited SLURM_JOB_NAME. Its name is the attempt token. The master still checks allocation ownership, step, node, resources, file identity and timing before publication. If accounting supplies a duplicate or ambiguous record during an array split, wait for another observation. Record an explicit controller rejection separately from a lost receipt. Never repeat a submission based on a missing ID.
+
+### Stage 3 · Local termination and usable partial work
+
+Each command runs in a new session under a small, lease-holding parent. That parent keeps the leader waitable until the group is empty. It alone may signal the group. An interrupted coordinator can request a stop without reading a PID and acting on it. Retain TERM, escalation and verified exit times. A missing terminal record keeps an owned attempt unresolved. This is limited to the qualified local engines and probes. Arbitrary daemonization is outside their contract.
+
+A frozen selection pins successful output revisions and records missing, failed and excluded series separately. The checksum consumer actually reads a private copy of a selected primary artifact. It can detect changed bytes without adding a new scientific operation. Snapshot pins block revision cleanup. Whole-job reset starts a new generation at the same job number. Keep immutable history and revision-level clear as distinct operations. A single project transaction changes which attempt is current, so a crash cannot leave the old result half removed.
+
+### Stage 3 · Observe the controller separately from accounting
+
+The paired cancellation and receipt-loss trial on 19 December 2026 revealed two rows for array element 270_0 in Slurm 23.11.4. Its live record ran under raw ID 272. Accounting also expanded the unallocated root record 270 into pending rows for both 270_0 and 270_1. Treating the overlap as an unconditional conflict kept the cancellation blocked until 270_0 finished. The candidate correctly quarantined that late product but missed the opportunity to terminate the work.
+
+Retain both observations. Only recognize this pattern when another pending sibling still shares the root ID, the expanded row has no allocation or timestamps for execution, the active record has a distinct numeric raw ID, and a unique live row agrees on identity, submission time, start and node. Reconfirm that exact raw ID in scontrol immediately before cancellation. Conflicting terminal rows still cannot authorize publication. Every received scheduler identity is verified against the immutable submission. Report mismatched fields to the operator. The diagnostic trace (local `evidence/stage-3/S4/g-pair1-detailed.log`) and independent recovery runs stay outside the release.
+
+Separate work awaiting validation from live reservations in batch status. At one point the 100-member exercise had five tasks in the running category, including validation after release. Report distinct observed Slurm allocations and count validation separately. A fixed allocation can contain multiple steps. Preserve task-level progress and disclose the age of observations.
+
+### Stage 3 · Recheck the project at the point of change
+
+An operator can disconnect a master while its work continues independently. During that interval a prior successful attempt might still have a removable output. On 19 December a disposable test showed that revision cleanup could remove that primary after an unconfirmed cancellation of the next attempt. Keep the preview available. Require the producing job to be idle in the transaction that applies cleanup. Store archive state before unlink. A backup respects a committed retention change even if a crash left bytes on disk.
+
+A retry plan can become stale before the master receives it. Direct service tests found that a changed account broke the site identity checked on reopen. They also reproduced a lost retained result between preview and reservation. Recheck the original site, ordered bindings, compatible scientific definitions, attempt identities and every retained product in the reservation transaction. A changed resource request is allowed only for the exact remaining set. Revalidate mutable Python lists even when the containing model is frozen.
+
+### Stage 3 · Validate selection before changing a job
+
+Python dictionary keys and equality treat `True`, `1.0` and `1` as equal. The CLI accepted only integer job numbers, while a direct batch cancellation or snapshot call could select job 1 unintentionally. The batch services now apply the existing positive job-number check before grouping, pinning or recording a cancellation. Only an explicit empty list selects all successful members. Only `None` omits a retry identity or resource override. Empty strings and other false values cannot silently create a new calculation. Live preview requires a real boolean so that a string such as `"false"` cannot initiate a scheduler query.
+
+Two distinct questions arise after a selected Kill. The immediate response counts selected targets still awaiting confirmation. An independent batch poll counts every task with an unverified outcome, including unaffected siblings. Keep both answers and document their scopes. In both researcher runs, a first terminal state with five outcomes meant four successes and one cancellation. A one-task retry completed the missing coverage.
+
+### Stage 3 · Keep scheduler history separate from local capability
+
+A local reset and a first batch both create schema 5. The Zeta reviewer reproduced a misleading cluster name after a local reset and after moving that project to a new registry. All four scheduler tables were empty. Cluster identity now requires an eligible lab account or an actual saved submission. An imported scheduler project keeps its history while an ineligible account reports the lane disabled. Controller availability requires a live observation. Schema migration alone establishes none of these facts.
+
+### Stage 3 · Verify both the pinned revision and its working copy
+
+On 19 December the independent S3 reviewer removed a probe input after preview and reservation. Job 853 reached the scheduler because the ordinary probe did not read its declared input during staging. The publication check quarantined the result. The reviewer then paused after checksum staging and removed either the original or the private copy. Both 863 and 864 reached Slurm, wasting an allocation even though neither result could publish.
+
+A validated preview and a saved invocation represent earlier observations. Before the first authorized scheduler call, verify the complete inherited revision data against the attempt snapshot. Also verify the sealed manifest, private working directories, actual input inventory, planned executable and free space. Apply the same checks to saved preparations after a pause. Share the inventory and executable checks with the worker. Keep the worker startup and publication checks because a file can still change after dispatch. Perform file checks before the short transaction authorizing the send. Once a send might have happened, keep the original token and reconcile its outcome. An input problem must never turn uncertainty into permission to submit a second time.
+
+### Stage 3 · Invalidate a check across pause and resume
+
+On 19 December the independent S3 reviewer observed scheduler job 1039 after moving a staged file during a confirmed pause. At the time of the move, only the prepared call existed. Validation had read the staged copy before the move, and an immediate resume left the final Boolean flag identical to uninterrupted dispatch. The worker failed and nothing published. A saved preparation, a valid digest at an earlier instant and an enabled flag at commit were insufficient.
+
+The scheduler now observes SQLite `PRAGMA data_version` on a single read-only autocommit connection before checking inputs and again under the coordinated writer transaction. A project commit during validation, including pause and resume, discards the observation and defers the call to a fresh cycle. Treat a transitory negative check the same way. This keeps the writer transaction short and leaves the command loop responsive. The conservative choice can require another check after an unrelated project write. It needs no migration, persistent counter or change to scientific identities. After a possible send only reconciliation is allowed. Worker and publication checks still protect against filesystem changes outside coordinated maintenance.
+
+### Stage 3 · Reconcile each completed step after a stopped allocation
+
+On 19 December an independent cancellation test delayed only the active worker’s response to its own stop marker. Another step had already exited successfully. Slurm kept that step as COMPLETED and cancelled the allocation. Wedge had fetched step history only for successful allocations and misreported both tasks as stopped. An independent replay confirmed the loss. Ordinary cooperative cancellation had hidden the failure because its parent finished normally.
+
+For a fixed allocation that started and then stopped, use the allocation to prove release and identify the enclosing job. Query named step accounting separately, keeping both records. Check the step ID, attempt, timestamps, resources, staged digests, launch and completion receipts and original pinned inputs before publishing. A missing step with local evidence, conflicting step IDs or incomplete terminal times keeps that member unresolved. Verify the other members independently. An allocation cancelled before any start needs no synthetic step receipt. A verified completion before the durable request remains usable. Later results stay quarantined. This corrects recovery of fixed allocations without changing submission identity, resource requests, array semantics or the schema.
+
+### Stage 3 · Confirm a cooperative stop during allocation teardown
+
+On 19 December a second delayed-listener trial showed a separate race. Slurm 23.11.4 recorded allocation 1116 cancelled at 11:58:58 UTC and step 1116.0 failed at 11:58:59 with exit 1:0. The worker had stopped its child with SIGTERM in response to the exact cancellation marker. Slurm stopped the batch process before it could record the return from `srun`. The other step had finished before cancellation and its result remained valid.
+
+For that specific stop, verify the worker start against both records and its end against the named step. Require a terminal cancelled parent, exact task and step identity, resource agreement, the persisted request and matching marker, and the worker's cancellation exit. Only this cancellation path can proceed without a local return receipt. Reject contradictory receipts. The exception cannot publish any result. Preserve both levels of Slurm accounting, the worker and the verified disposition. Replay evidence (local `evidence/stage-3/S4/README.md#cancellation-during-step-teardown`).
+
+### Stage 3 · Check every fixed step before resolving it
+
+The next independent review on 19 December replayed records from real Slurm allocation 1347. With a COMPLETED parent and one cooperative cancellation, missing step times, reversed times or duplicate step IDs could cause immediate acceptance of both outcomes. An operator could retry before checking the contradictory evidence.
+
+Keep every numbered accounting row until the master compares names, displayed IDs and raw IDs. Resolve each member only when all three are unique, the two IDs agree on this non-array allocation, the step is terminal and its interval is consistent with its parent. Check successful and cooperatively stopped workers against their own step times. A terminated allocation can close while a worker is exiting. The exception for that case still requires independent stop evidence. Hold ambiguous members for recheck, block conflicting reset or retry and preserve an independently verified sibling. A confirmed record with an invalid product stays quarantined. Failure and replay (local `evidence/stage-3/S4/README.md#step-identity-and-timing-after-a-completed-allocation`).
+
+### Stage 3 · Reconcile the allocation summary with step accounting
+
+On 19 December 2026 the independent Xi trial (local `evidence/stage-3/S4/review-xi/parent-live.log`) replayed two readings of real Slurm allocation 1311 in the same poll. Its first accounting query returned a completed allocation. A second query returned the steps under an allocation that was running again, had different raw identity, or lacked a valid end time. Wedge used the first summary with the later steps, released both tasks and allowed retry. Repeated failures of the second query also kept resetting the miss counter.
+
+For a started fixed allocation, compare all returned allocation fields across both observations before resolving any member. Validate raw identity and the submit, start and end interval. Even a legitimate update to the accounting signal or cancellation actor should settle on a later check. A contradictory or unavailable second observation holds all remaining members and counts as a miss. Only a complete poll resets the counter. A queued allocation withdrawn before launch has no steps. Accept that case only without a start, assigned node, execution resources or worker files.
+
+Once the allocation agrees, keep every step row until checking for duplicate names and IDs. Require the correct cluster, account, terminal interval and exit record. Slurm may omit step owner, UID or partition in the qualified version. When present those fields must agree with the allocation. A defective step holds only the affected member. Keep successful siblings available. Neither recovery path submits another job.

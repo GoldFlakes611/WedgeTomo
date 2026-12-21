@@ -1,0 +1,3 @@
+# Extended density check for P1
+
+Keep the predeclared float32 RELION absolute gate of 0.00002, relative 0. Apply the same check to **all 1,638,400 samples**, including outer columns. Project into each usable view, omit rays with x outside [0,160), clamp the right interpolation neighbor to 159, and divide the sum by the number of contributing views. No extra scaling or fitted offset. See e7823d2650c1ee752f819f27ab173c1839a05b47 src/jaz/tomography/projection/real_backprojection.h:155–197 and src/jaz/image/interpolation.h:164–187. No edge taper in this invocation. Require a plausible isolated corruption near the margin to fail even if global statistics and landmarks pass. The original interior test remains a subset.

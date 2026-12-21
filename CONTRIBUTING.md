@@ -1,0 +1,27 @@
+# Working on WedgeTomo
+
+Start with the [project summary](SUMMARY.md#release-status), [contributor guidance](AGENTS.md) and [development library](docs/stages/README.md). Use a branch for each change. Include the behavior, how you checked it and any missing coverage in the pull request.
+
+## Local checks
+
+Use the [README environment](README.md#try-it-without-backends). From the repository root, run the same portable checks as [GitHub Actions](.github/workflows/checks.yml).
+
+```bash
+python -m pip check
+ruff check src scripts tests
+ruff format --check src scripts tests
+python -m mypy
+python -m pytest -q -rs
+D=$(mktemp -d)
+WEDGE_HOME="$D/personal" python scripts/demo.py "$D/smoke" --smoke
+```
+
+The portable suite skips native integrations. With the appropriate tools on PATH, use `WEDGE_INTEGRATION=imod python -m pytest -q` for IMOD or `WEDGE_INTEGRATION=1 python -m pytest -q` for both engines. See the [CPU guide](docs/ubuntu-cpu.md). CI does not replace independent milestone review.
+
+## Research records and releases
+
+Only selected calibration and qualification files are in Git. Entries labeled local in historical documents refer to the research workspace. Full review logs, measured data, processed projects, native dependencies and third-party checkouts stay outside version control. Existing reports describe the tested versions at the time. Never treat a missing local record as a pass.
+
+Keep project data outside this checkout. Check `git status --short` and `git diff --cached --stat` before committing. Never commit private data, credentials or VM images. Do not force-add release files without reviewing their contents.
+
+The Git checkout and the portable source archive serve different purposes. The release script reads [the explicit file list](release-files.txt) and requires the checksum-pinned synthetic example from a verified release. Use a fresh output directory and the extracted example, for example `python scripts/package_release.py --example /path/to/wedgetomo-0.2.0/example --output "$D/rebuilt"`. Preserve published checksums and verify a new candidate separately.

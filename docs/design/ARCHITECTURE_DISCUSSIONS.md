@@ -488,3 +488,7 @@ The researcher wants to select providers for individual operations, compare comp
 ### Proposed details for review
 
 Use versioned typed numerical blocks alongside SQLite. Measure a typical budget near 1 MB per series and stress-test 500 generated series before setting limits. Treat unverified transfers separately from demonstrated incompatibilities. Keep partial conversions out of automatic dispatch until consent rules are decided. The GPU qualification target depends on each installed operation, particularly for RELION. The local classification smoke test does not qualify tomogram reconstruction.
+
+### Confirmed · Job-level WedgeTomo Metadata (.wmd)
+
+Use a standalone SQLite snapshot per published scientific job revision. The central project database remains authoritative for scientific records, selection and lineage. Immutable snapshots let researchers transfer a single job without copying unrelated project history. Include required numerical models and use lossless compression where beneficial. Keep movies, images and volumes external. Provide CLI inspection, validation and JSON export. Stage 4 G1 establishes the contract and Stage 5 qualifies compatibility, portability and scale.

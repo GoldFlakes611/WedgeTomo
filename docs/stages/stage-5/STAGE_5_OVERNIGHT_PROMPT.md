@@ -6,8 +6,10 @@
 
 1. Confirm repository root, branch, HEAD and working tree. Read the [release summary](../../../SUMMARY.md), [development library](../README.md), [architecture record](../../design/ARCHITECTURE_DISCUSSIONS.md), evidence and HANDOFF.md if present. Preserve unrelated edits.
 2. Record invocation, scope, start, time zone, requested target and review cutoff in HANDOFF.md. If no deadline was supplied, use milestone completion as the target. Resume against the original target. Time limits never waive acceptance checks.
-3. Verify the Stage 4 G8 evidence and archive first. If missing, record the dependency and limit work to independent inventory and fixture preparation. Reconcile this draft with Stage 4 results before freezing H0. Complete the native option and transfer inventories, advanced model coverage, measured qualification and scale tests.
+3. Verify the Stage 4 G8 evidence and archive first. If missing, record the dependency and limit work to independent inventory and fixture preparation. Reconcile this plan with Stage 4 results before freezing H0. Complete the native option and transfer inventories, advanced model coverage, measured qualification and scale tests.
 4. Follow H0–H7 dependencies. Begin with the earliest unmet criterion, continue independent work around blockers and update the handoff with commands, candidate IDs, evidence and next steps. Record consequential decisions and reasons in the architecture record.
+
+Qualify .wmd backward compatibility in H1, cross-project portability in H2 and snapshot storage and read performance in H6. Keep the project database authoritative and published snapshots immutable.
 
 ## Execution boundaries
 

@@ -2,7 +2,7 @@
 
 ## GPU integration and interoperable tomogram construction
 
-**Draft for review · 22 December 2026 · No implementation started**
+**Ready for implementation · 22 December 2026 · No implementation started**
 
 [Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
 
@@ -53,7 +53,16 @@ Extend the [project catalog](../../catalog.md) and existing revision, role and a
 
 Keep searchable fields in project-local SQLite. Store compact typed arrays in versioned binary blocks where useful, with shape, axis labels, dtype, byte order, compression, checksum and bounded decoding. Prefer native mathematical coefficients over sampled dense fields when equivalent. Share unchanged blocks across revisions. Keep movies, images, volumes and bulky evidence as managed or tracked assets outside the metadata payload. Define portable relative references and explicit missing-asset states. Document the wire format with independent reader examples that need no backend installation.
 
-Measure SQLite plus all required blocks, indexes and revision overhead separately from image and evidence bytes. Proposed planning target is about 1 MB per series for a typical workflow. Measure fixed costs and worst cases too. Never meet a size target by discarding model parameters, reducing precision silently or moving essential metadata into the excluded evidence category.
+Measure the central database and all .wmd snapshots separately and together. Count SQLite plus all required blocks, indexes and revision overhead separately from image and evidence bytes. Proposed planning target is about 1 MB per series for a typical workflow. Measure fixed costs and worst cases too. Never meet a size target by discarding model parameters, reducing precision silently or moving essential metadata into the excluded evidence category.
+
+### WedgeTomo Metadata (.wmd)
+
+The existing project database is the sole authority. Publish one immutable SQLite .wmd file per published scientific job revision. A revision can cover many series. Use a revision-specific location under the job, for example `Alignment/job003/revisions/<revision-id>/job003.wmd`. Preserve earlier snapshots across retries, selections and relocation. Failed attempts publish none. For partial batches include only validated results and identify missing members explicitly.
+
+- Define a standalone, versioned subset of the canonical schema shared with the project. Include source project, job, revision and attempt identities, operation, effective parameters, build identities, pinned inputs, outputs, view ledger, relevant upstream scientific context, models, corrections and provenance. Include the required typed numerical blocks with lossless compression where beneficial. Exclude unrelated history, machine secrets and image data. Reference assets by portable locator and digest.
+- Generate from frozen canonical records in staging. Close SQLite with all data in one file, verify schema, integrity and semantic agreement, then record the snapshot digest and location in the project publication record. Reconcile interrupted publication before exposing results or retrying. Never ingest edits automatically or overwrite a published snapshot.
+- Provide `wedge metadata inspect FILE`, `wedge metadata validate FILE` and `wedge metadata export FILE --json`. Open read-only without a project or backend. Document typed array export and distinguish internal consistency, verified external digest and asset availability. A standalone file cannot authenticate itself.
+- Support explicit cross-project import as new validated records with retained source identities. Resolve collisions without overwrites. Permit inspection with missing assets and require verified inputs before downstream processing. Treat imported databases and paths as untrusted. Bound decoding and reject incompatible versions.
 
 ## 4. Service and compatibility contract
 
@@ -90,6 +99,7 @@ All gates include the [common checks](STAGE_4_DELIVERABLES.md#common-checks). De
 
 ### G1 · Canonical metadata and persistence · requires G0
 
+- Publish and independently read a .wmd snapshot from a multi-series alignment. Check CLI inspection, JSON equivalence, corruption detection and explicit import into an unrelated project. Simulate interruption, partial success and retry. Verify original bytes and project authority remain intact.
 - Implement section 3, document extensions and unsupported versions. Migrate copies of prior projects transactionally. Verify crash rollback, read-only preview, backup, relocation, missing assets, corrupt blocks and old-client behavior. Preserve all old identities.
 - Round-trip one global model and one small nonuniform local model through an independent reader. Evaluate off-grid points, boundaries and inverse direction where defined. Query one series without inflating unrelated arrays. Mutate preserved native copies and demonstrate unchanged canonical values with explicit evidence warnings.
 

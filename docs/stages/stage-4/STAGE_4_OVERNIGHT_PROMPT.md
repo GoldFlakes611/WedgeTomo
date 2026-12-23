@@ -15,6 +15,8 @@ On invocation you are authorized to download, build, install and test missing or
 
 Before proceeding with work that needs a tool, run a representative operation through its intended launcher and verify the output and any required GPU activity. Save reproducible build and test evidence. Fix failures and retest. If still blocked, document the cause and continue unrelated work.
 
+Implement the section 3 .wmd contract in G1. Publish one immutable SQLite snapshot per published scientific job revision from the authoritative project database. Verify standalone CLI access, cross-project import and recovery before sign-off.
+
 ## Execution boundaries
 
 Work locally on isolated fixtures and disposable copies. Preserve reference sources and native files. Use package-specific launchers. Respect the user's authorization for installations and data access. Do not change host settings, publish, push, modify Git authentication or use personal GitHub credentials. Use local branches, test before committing and preserve history.

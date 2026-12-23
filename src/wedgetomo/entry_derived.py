@@ -4,6 +4,7 @@ import hashlib
 import math
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import (
@@ -18,7 +19,7 @@ from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
-from .projections import Stack, image
+from .projections import Stack, image, rigid_plane
 from .storage import Record, encode
 
 
@@ -254,6 +255,25 @@ def integrated(
     return image_steps.integration_history(gain, acq, factor)
 
 
+def _restore_input(
+    root: Path, member: s.Member, available: set[str], stack: Stack
+) -> tilt_statistics.Stats | None:
+    shape = (*stack.frame.xy, len(stack.views))
+    if stack.asset.path in available:
+        return tilt_statistics.summarize(stack.planes(root), shape)[0]
+    if not member.stack or member.resources()[member.stack].path not in available:
+        return None
+    original = Stack.from_member(member, aligned=False)
+
+    def selected() -> Iterator[pixelio.Plane]:
+        for view, plane in zip(original.views, original.planes(root), strict=True):
+            if not view.transform or view.transform.target != stack.frame:
+                raise ValueError("missing transform for reconstruction input")
+            yield rigid_plane(plane, view.transform)
+
+    return tilt_statistics.summarize(selected(), shape)[0]
+
+
 def perpendicular(
     root: Path, member: s.Member, available: set[str], measurements: Record | None
 ) -> None:
@@ -261,7 +281,7 @@ def perpendicular(
     from . import tilt_control, tilt_job
 
     files = member.resources()
-    if not member.volume or not member.aligned:
+    if not member.volume or not member.aligned or not member.density:
         raise ValueError("missing derived volume")
     volume = member.volume
     stack = Stack.from_member(member, aligned=True)
@@ -273,7 +293,6 @@ def perpendicular(
     tilt_job.check_geometry(cfg)
     require(
         volume.asset == tilt_job.VOLUME
-        and member.density is not None
         and volume.producer in ("tilt", "tilt-gpu")
         and volume.algorithm == "linear filtered backprojection"
         and volume.weighting == "unweighted"
@@ -334,6 +353,15 @@ def perpendicular(
             with snapshot.open_asset(root, asset) as stream:
                 return pixelio.read_at(stream, 0, 1024)
 
+        selected_stats = None
+        if inputs.path not in available:
+            selected_stats = _restore_input(root, member, available, stack)
+        raw_stats = None
+        if native.path not in available and result.path in available:
+            with snapshot.open_asset(root, result) as canonical_map:
+                raw_stats = tilt_statistics.from_canonical(
+                    canonical_map, volume.shape_xyz
+                )
         tilt_control.check_log(
             text.decode("utf8"),
             width,
@@ -343,6 +371,8 @@ def perpendicular(
             angles=cfg.angles,
             pitch=cfg.frame.angpix,
             headers=(read_header(inputs), read_header(native)),
+            recovered=(selected_stats, raw_stats),
+            extrema=(member.density.minimum, member.density.maximum),
         )
     # Even a partial transfer must agree on every available generated file.
     # With no native map the canonical volume still has a physical prediction.

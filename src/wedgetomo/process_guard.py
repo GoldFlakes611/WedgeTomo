@@ -1,6 +1,7 @@
 """Lease-holding parent of a single local process group. No project database access."""
 
 import ctypes
+import fcntl
 import json
 import os
 import re
@@ -9,6 +10,8 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -57,11 +60,28 @@ def event(work: Path, step: int, kind: str, **values: object) -> None:
         os.close(fd)
 
 
-def request_stop(work: Path) -> None:
+@contextmanager
+def control_lock(work: Path) -> Iterator[Path]:
+    """Serialize stop requests with the final installation of a GPU drain."""
+    folder = controls(work)
+    fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        event(work, 0, "stop")
-    except FileExistsError:
-        pass
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield folder
+    finally:
+        os.close(fd)
+
+
+def request_stop(work: Path) -> None:
+    with control_lock(work) as folder:
+        # Cancellation remains a durable job decision even after all native
+        # work is over. A drained attempt has no process left to stop.
+        if (folder / "gpu-clean").exists():
+            return
+        try:
+            event(work, 0, "stop")
+        except FileExistsError:
+            pass
 
 
 def records(work: Path) -> list[Event]:

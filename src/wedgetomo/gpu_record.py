@@ -291,7 +291,7 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
             gpu or direct or cuda_events.REPORT in files or cuda_events.TRACE in files
         ):
             continue
-        if not member.volume or not gpu:
+        if not member.volume or not member.density or not gpu:
             raise ValueError("GPU evidence lacks matching physical producer")
         names = (cuda_events.REPORT, cuda_events.TRACE, "tilt.log")
         require(all(name in files for name in names), "missing GPU evidence bindings")
@@ -320,6 +320,7 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
             gpu=True,
             angles=angles,
             pitch=stack.frame.angpix,
+            extrema=(member.density.minimum, member.density.maximum),
         )
         with snapshot.open_asset(root, report) as stream:
             raw = stream.read(snapshot.MAX_DOCS + 1)

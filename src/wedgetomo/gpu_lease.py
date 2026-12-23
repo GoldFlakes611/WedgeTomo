@@ -176,6 +176,40 @@ class Lease:
             "GPU claim belongs to another attempt",
         )
         events = process_guard.verify(self.work)
+        while True:
+            drained = self._drain(events)
+            with process_guard.control_lock(self.work) as folder:
+                # Cancellation can arrive after verified exit, even between
+                # clean samples. Discard the samples and settle the device
+                # outside the control lock if a stop won that race.
+                latest = process_guard.verify(self.work)
+                if latest != events:
+                    require(
+                        [r for r in latest if r["event"] != "stop"] == events
+                        and len(latest) == len(events) + 1,
+                        "GPU supervision changed during cleanup",
+                    )
+                    events = latest
+                    continue
+                atomic(
+                    folder / "gpu-drain",
+                    encode(
+                        dict(
+                            device=self.board.record(),
+                            final=drained[-1].record(),
+                            clear=[u.record() for u in drained],
+                            events=events,
+                        )
+                    ),
+                )
+                atomic(_proof(self.work), expected)
+                break
+        if present:
+            require(_matches(pending, expected), "GPU claim changed during cleanup")
+            pending.unlink()
+            sync_dir(pending.parent)
+
+    def _drain(self, events: list[process_guard.Event]) -> list[device.Usage]:
         require(self.monitor.identity() == self.board, "GPU changed during cleanup")
         require(
             all(
@@ -218,23 +252,7 @@ class Lease:
                     "GPU compute processes remain, reconciliation required"
                 )
             time.sleep(0.05)
-        folder = process_guard.controls(self.work)
-        atomic(
-            folder / "gpu-drain",
-            encode(
-                dict(
-                    device=self.board.record(),
-                    final=drained[-1].record(),
-                    clear=[u.record() for u in drained],
-                    events=events,
-                )
-            ),
-        )
-        atomic(_proof(self.work), expected)
-        if present:
-            require(_matches(pending, expected), "GPU claim changed during cleanup")
-            pending.unlink()
-            sync_dir(pending.parent)
+        return drained
 
 
 _active: ContextVar[Lease | None] = ContextVar("local_device_lease", default=None)

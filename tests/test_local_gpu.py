@@ -626,9 +626,9 @@ def test_p1_memory_and_serial_kernel_schedule():
     )
     assert cfg.regions() == ("edge", "fast", "edge")
     fft = [
-        "_Z15regular_fft_r2cILj176E3E",
+        "_Z15regular_fft_r2cILj176E3EPTIJLj11ELj16EEELj4ELj20EL9padding_t6EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t0Ejf21HostConfigPlaceholderEv18kernel_arguments_tIT7_E",
         tilt_layout.FILTER,
-        "_Z15regular_fft_c2rILj176E3E",
+        "_Z15regular_fft_c2rILj176E3EPTIJLj11ELj16EEELj4ELj20EL9padding_t6EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t0Ejf21HostConfigPlaceholderEv18kernel_arguments_tIT7_E",
     ]
     bp = [tilt_layout.EDGE, tilt_layout.FAST, tilt_layout.EDGE]
     names = fft * 160 + bp * 160
@@ -640,15 +640,20 @@ def test_p1_memory_and_serial_kernel_schedule():
         (1, 1, 65536),
         (2, 1, 22072),
         (3, 1, 22072),
+        (4, 1, 6811504),
         (1940, 2, 65536),
         (1941, 2, 22072),
         (1942, 2, 22072),
+        (1943, 2, 6811504),
     ]
     cfg.check_trace(memory, times(names)[::-1])
     for altered in (
         [(t, op, 1) for t, op, n in memory],
         [(t, op, n - 4) for t, op, n in memory],
         sorted(memory + [(5, 2, 22072), (15, 1, 22072)]),
+        memory[:4] + [(1940, 2, 22072), (1941, 2, 65536)] + memory[6:],
+        [(t, op, 131072 if n == 65536 else n) for t, op, n in memory],
+        memory[:-1],
     ):
         with pytest.raises(ValueError, match="allocations"):
             cfg.check_trace(altered, times(names))
@@ -658,6 +663,10 @@ def test_p1_memory_and_serial_kernel_schedule():
         bp * 160 + fft * 160,
         fft * 160 + [tilt_layout.FAST, tilt_layout.EDGE, tilt_layout.EDGE] * 160,
         [s.replace("Lj176E", "Lj128E") for s in names],
+        [s.replace("jf21", "jd21") for s in names],
+        [s.replace("Lj11E", "Lj10E") for s in names],
+        [s.split("3EPTI")[0] for s in names],
+        [s + "extra" if "regular_fft" in s else s for s in names],
         [s.replace("r2c", "c2r") for s in names],
         names[1:],
     ):
@@ -672,23 +681,97 @@ def test_p1_memory_and_serial_kernel_schedule():
 def test_imod_packed_fft_order_and_factorization():
     cfg = tilt_layout.Layout(512, 48, 32, (-45.0, 0.0, 45.0))
     stages = [
-        "_Z18regular_fft_factorILj2E",
-        "_Z18regular_fft_factorILj11E",
-        "_Z16prime_fft_factorILj13E",
+        "_Z18regular_fft_factorILj2E3EPTIJLj2EEELj256ELj0EL9padding_t6EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t1Ejf21HostConfigPlaceholderEv18kernel_arguments_tIT7_E",
+        "_Z18regular_fft_factorILj11E3EPTIJLj11EEELj64ELj0EL9padding_t14EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t1Ejf21HostConfigPlaceholderEv18kernel_arguments_tIT7_E",
+        "_Z16prime_fft_factorILj13E3EPTIJLj2EEELj32ELj0ELj1EL9padding_t14EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t1EjfEv18kernel_arguments_tIT8_E",
     ]
     plan = [
-        "packR2C_kernel",
+        "_Z14kernel_wrapperIjXadL_Z19packR2C_kernel_implIjfEvR14RealComplex_stIT_ES2_EEEvS3_",
         *stages,
-        "postprocess_kernel",
+        "_Z18postprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args_tIT0_E",
         tilt_layout.FILTER,
-        "preprocess_kernel",
+        "_Z17preprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args_tIT0_E",
         *stages,
-        "repackC2C_kernel",
+        "_Z14kernel_wrapperIjXadL_Z21repackC2C_kernel_implIjfEvR14RealComplex_stIT_ES2_EEEvS3_",
     ]
     names = plan * 48 + [tilt_layout.FAST, tilt_layout.EDGE] * 48
-    memory = [(1, 1, 65536), (2, 1, 6888), (3, 1, 6888)]
+    memory = [
+        (1, 1, 65536),
+        (2, 1, 6888),
+        (3, 1, 6888),
+        (4, 1, 6811504),
+        (5, 1, 6888),
+        (6, 1, 6888),
+        (1500, 2, 65536),
+        (1501, 2, 6888),
+        (1502, 2, 6888),
+        (1503, 2, 6888),
+        (1504, 2, 6888),
+        (1505, 2, 6811504),
+    ]
     kernels = [(10 + 2 * i, 11 + 2 * i, s) for i, s in enumerate(names)]
     cfg.check_trace(memory, kernels)
     changed = [(a, b, s.replace("Lj13E", "Lj7E")) for a, b, s in kernels]
     with pytest.raises(ValueError, match="transform sizes"):
         cfg.check_trace(memory, changed)
+    for old, new in (("Ijf", "Ijd"), ("Ifj", "Idj"), ("Ejf", "Ejd"), ("IT8_E", "")):
+        with pytest.raises(ValueError):
+            cfg.check_trace(
+                memory, [(a, b, s.replace(old, new)) for a, b, s in kernels]
+            )
+
+
+@pytest.mark.parametrize("position", [1, 2, 3])
+def test_stop_during_clearance_discards_early_samples(
+    tmp_path, monitored, monkeypatch, position
+):
+    import json
+
+    work = directory(tmp_path, "during")
+    with gpu_lease.reserve(work, 1536, 2048) as owner:
+        owner.start()
+        process_guard.event(work, 1, "starting", guardian=19, device=UUID)
+        process_guard.event(work, 1, "owned", leader=21)
+        process_guard.event(work, 1, "verified", leader=21, exit=0, empty=True)
+        end = process_guard.verify(work)[-1]["time_ns"]
+        now = end + 80_000_000
+        count = 0
+
+        def wait(seconds):
+            nonlocal now
+            now += round(seconds * 1e9)
+
+        def sample():
+            nonlocal count
+            count += 1
+            if count == position:
+                process_guard.request_stop(work)
+            return replace(USAGE, time_ns=now)
+
+        monkeypatch.setattr(gpu_lease.time, "time_ns", lambda: now)
+        monkeypatch.setattr(gpu_lease.time, "sleep", wait)
+        monkeypatch.setattr(owner.monitor, "sample", sample)
+        owner.complete()
+        drain = json.loads((process_guard.controls(work) / "gpu-drain").read_bytes())
+        assert drain["events"] == process_guard.verify(work)
+        assert drain["events"][-1]["event"] == "stop"
+        assert count == 6 and len(drain["clear"]) == 3
+        assert drain["clear"][0]["time_ns"] - end >= 15_000_000_000
+        gpu_lease.verify(work, UUID)
+
+
+def test_cancel_after_gpu_clearance_keeps_final_event_record(tmp_path, monitored):
+    import json
+
+    work = directory(tmp_path, "after")
+    with gpu_lease.reserve(work, 1536, 2048) as owner:
+        owner.start()
+        process_guard.event(work, 1, "starting", guardian=19, device=UUID)
+        process_guard.event(work, 1, "owned", leader=21)
+        process_guard.event(work, 1, "verified", leader=21, exit=0, empty=True)
+        owner.complete()
+        process_guard.request_stop(work)
+        drain = json.loads((process_guard.controls(work) / "gpu-drain").read_bytes())
+        assert drain["events"] == process_guard.verify(work)
+        assert drain["events"][-1]["event"] == "verified"
+        gpu_lease.verify(work, UUID)

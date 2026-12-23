@@ -28,6 +28,7 @@ from wedgetomo import (
     services,
     storage,
     tilt_control,
+    tilt_statistics,
     transfer,
 )
 from wedgetomo.execution import Execution
@@ -154,6 +155,32 @@ def test_same_selection_native_gpu_and_cpu_control(project, tmp_path, kind):
     assert report["cuda"]["device_allocation_peak_bytes"] > 0
     assert storage.digest(paths["kernels.cuda.gz"]) == report["trace_sha256"]
     log = paths["tilt.log"].read_text()
+    with paths["reconstruction.mrc"].open("rb") as xyz:
+        observed = tilt_statistics.from_canonical(xyz, (160, 160, 64))
+    with mrcfile.open(paths["tilt-input.mrc"]) as selected:
+        source_stats = tuple(
+            float(selected.header[k]) for k in ("dmin", "dmax", "dmean")
+        )
+    with mrcfile.open(paths["tilt-raw.mrc"]) as raw:
+        assert observed == tuple(
+            float(raw.header[k]) for k in ("dmin", "dmax", "dmean")
+        )
+    recovered = dict(
+        gpu=True,
+        angles=tuple(map(float, range(-60, 61, 4))),
+        pitch=10,
+        recovered=(source_stats, observed),
+        extrema=observed[:2],
+    )
+    tilt_control.check_log(log, 160, 160, 64, **recovered)
+    for change in (
+        log.replace(f"{observed[0]:.5g}", "-9876.5"),
+        log.replace(f"{source_stats[0]:.5g}", "-8765.4"),
+        re.sub(r"use SCALE to add [^,]+,", "use SCALE to add 500000.000,", log),
+    ):
+        assert change != log
+        with pytest.raises(ValueError):
+            tilt_control.check_log(change, 160, 160, 64, **recovered)
     for old, new in (
         (
             "Using GPU",
@@ -174,9 +201,7 @@ def test_same_selection_native_gpu_and_cpu_control(project, tmp_path, kind):
                 160,
                 160,
                 64,
-                gpu=True,
-                angles=tuple(map(float, range(-60, 61, 4))),
-                pitch=10,
+                **recovered,
             )
     from copy import deepcopy
 
@@ -356,12 +381,13 @@ def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
         "no-device": "unexpected IMOD mode",
     }[issue] in t.detail, t.detail
     work = runner.directory(project, t.attempt)
-    assert process_guard.verify(work)[-1]["empty"]
+    records = process_guard.verify(work)
+    (end,) = (row for row in records if row["event"] == "verified")
+    assert end["empty"]
     assert (process_guard.controls(work) / "gpu-clean").is_file()
+    drain = json.loads((process_guard.controls(work) / "gpu-drain").read_bytes())
+    assert drain["events"] == records
     if issue in ("memory", "loss"):
-        records = process_guard.verify(work)
-        end = next(row for row in records if row["event"] == "verified")
-        drain = json.loads((process_guard.controls(work) / "gpu-drain").read_bytes())
         assert drain["clear"][0]["time_ns"] - end["time_ns"] >= 15_000_000_000
     wait_for_board()
 

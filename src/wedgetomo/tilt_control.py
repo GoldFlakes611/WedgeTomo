@@ -34,6 +34,11 @@ def check_log(
     angles: tuple[float, ...],
     pitch: float,
     headers: tuple[bytes | None, bytes | None] = (None, None),
+    recovered: tuple[tilt_statistics.Stats | None, tilt_statistics.Stats | None] = (
+        None,
+        None,
+    ),
+    extrema: tuple[float, float] | None = None,
 ) -> None:
     """Match the complete IMOD 5.1.12 log for this fixed mode, in order."""
     lines = iter(" ".join(line.split()) for line in text.splitlines() if line.strip())
@@ -44,13 +49,7 @@ def check_log(
             "unexpected IMOD mode or incomplete reconstruction",
         )
 
-    def pattern(expression: str) -> None:
-        require(
-            re.fullmatch(expression, next(lines, "")),
-            "unexpected IMOD diagnostic or conflicting output",
-        )
-
-    def report(shape: tuple[int, int, int], header: bytes | None) -> None:
+    def report(shape: tuple[int, int, int], index: int) -> None:
         # libiimod/unit_header.c:357-361 prints four and five significant
         # figures, respectively. Read the actual floats, not rounded JSON.
         fields = next(lines, "").split()
@@ -62,10 +61,30 @@ def check_log(
             and all(math.isclose(float(v), pitch, rel_tol=5.01e-4) for v in fields[6:]),
             "IMOD log disagrees with dimensions or sampling",
         )
+        header = headers[index]
         prefix = "Mode: 2 Min, max, mean: "
         if header is None:
-            scalar = r"-?\d+(?:\.\d+)?(?:e[+-]\d+)?"
-            pattern(re.escape(prefix) + " ".join([scalar] * 3))
+            line = next(lines, "")
+            terms = line.removeprefix(prefix).split()
+            require(
+                line.startswith(prefix) and len(terms) == 3, "missing IMOD statistics"
+            )
+            low, high, mean = map(float, terms)
+            known = recovered[index]
+            require(
+                all(
+                    math.isfinite(v) and text == f"{v:.5g}"
+                    for v, text in zip((low, high, mean), terms, strict=True)
+                )
+                and low <= mean <= high
+                and (known is None or terms == [f"{v:.5g}" for v in known])
+                and (
+                    index == 0
+                    or extrema is None
+                    or terms[:2] == [f"{v:.5g}" for v in extrema]
+                ),
+                "inconsistent IMOD image statistics",
+            )
             return
         require(
             len(header) == 1024 and struct.unpack_from("<4i", header) == (*shape, 2),
@@ -84,13 +103,15 @@ def check_log(
         )
         stats = struct.unpack_from("<3f", header, 76)
         require(
-            all(map(math.isfinite, stats)) and stats[0] <= stats[2] <= stats[1],
+            all(map(math.isfinite, stats))
+            and stats[0] <= stats[2] <= stats[1]
+            and (index == 0 or extrema is None or stats[:2] == extrema),
             "inconsistent IMOD image statistics",
         )
         exact(prefix + " ".join(f"{value:.5g}" for value in stats))
 
     exact("Input projection file:: tilt-input.mrc")
-    report((width, height, len(angles)), headers[0])
+    report((width, height, len(angles)), 0)
     exact("Output map is sectioned perpendicular to the tilt axis")
     exact("Data mode of output file is 2")
     exact("Global alpha tilt of 0.0 will be applied")
@@ -113,7 +134,7 @@ def check_log(
     for message in Layout(width, height, depth, angles).messages(gpu):
         exact(message)
     exact("Final reconstruction file: tilt-raw.mrc")
-    report((width, depth, height), headers[1])
+    report((width, depth, height), 1)
     label = next(lines, "")
     native = headers[1]
     require(
@@ -126,21 +147,21 @@ def check_log(
         ),
         "IMOD report differs from reconstruction label",
     )
+    if native is not None:
+        extrema = struct.unpack_from("<2f", native, 76)
+    elif recovered[1] is not None:
+        extrema = recovered[1][:2]
+    if extrema is None:
+        raise ValueError("IMOD scaling requires reconstruction extrema")
+    low, high = extrema
     for limits, start, span in (
         ("bytes (10-245)", 10, 235),
         ("-15000 to 15000", -15000, 30000),
     ):
         prefix = f"To scale output to {limits}, use SCALE to add "
-        if native is None:
-            pattern(
-                re.escape(prefix)
-                + r"-?\d+\.\d{3}, and scale by \d+(?:\.\d+)?(?:e[+-]\d+)?"
-            )
-            continue
         # tilt.cpp:799,849–857 computes these recommendations from the
         # extrema before dividing by view count. Both stores are floats.
         n = len(angles)
-        low, high = struct.unpack_from("<2f", native, 76)
         scale = np.float32(1 / n)
         lo = np.float32(low) / scale
         difference = float(np.float32(high) / scale - lo)

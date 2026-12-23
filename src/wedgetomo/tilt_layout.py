@@ -118,18 +118,6 @@ class Layout:
         # gpubp.cu:299–325,466–479. The first pitched slice and both FFT
         # buffers are set up before filtering. A CUDA array for the texture
         # need not appear in the memory activity records on this driver.
-        setup = [size for time, op, size in memory if time <= first and op == 1]
-        require(
-            len(setup) >= 3
-            and setup[0] >= 4 * self.output
-            and setup[0] % (4 * self.depth) == 0
-            and setup[1:3] == [4 * self.plane] * 2
-            and not any(
-                time < last and op == 2 and size in setup[:3]
-                for time, op, size in memory
-            ),
-            "CUDA allocations disagree with IMOD output slice or filter buffers",
-        )
         # All filters in a load run before the corresponding backprojections.
         # cuFFT may split one transform into several kernels. The same plan
         # and filter must be used once for every slice.
@@ -143,6 +131,7 @@ class Layout:
         require(3 <= stride <= 128, "unexpected CUDA transform sequence")
         transform = names[:stride]
         _transforms(transform, fft_width(self.width))
+        self._allocations(memory, first, last, transform)
         backproject = [EDGE if item == "edge" else FAST for item in self.regions()]
         require(
             len(names) == (len(backproject) + stride) * self.height,
@@ -158,10 +147,88 @@ class Layout:
             )
             index = end
 
+    def _allocations(
+        self,
+        memory: list[tuple[int, int, int]],
+        first: int,
+        last: int,
+        transform: list[str],
+    ) -> None:
+        # The qualified RTX 2080 driver returns rows pitched to 512 bytes.
+        # gpuDone (gpubp.cu:612–636) releases the pitched slice first,
+        # then the two Fourier buffers, then the forward and inverse plans.
+        row = 512 * ((self.width * 4 + 511) // 512)
+        data = [row * self.depth, 4 * self.plane, 4 * self.plane]
+        work: list[int] = []
+        if len(transform) > 3:
+            # Each packed cuFFT plan needs a workspace. Factored stages
+            # use the padded line, otherwise the packed complex line.
+            floats = self.plane
+            if "_factor" not in transform[1]:
+                floats -= 2 * len(self.angles)
+            work = [4 * floats] * 2
+        # The cuFFT module allocation is specific to the pinned runtime.
+        module = [6_811_504]
+        setup = data + module + work
+        cleanup = data + work + module
+        require(
+            len(memory) == len(setup) + len(cleanup)
+            and [(op, size) for _, op, size in memory]
+            == [(1, n) for n in setup] + [(2, n) for n in cleanup]
+            and all(a[0] < b[0] for a, b in zip(memory, memory[1:], strict=False))
+            and memory[len(setup) - 1][0] <= first
+            and memory[len(setup)][0] >= last,
+            "CUDA allocations disagree with IMOD slice, filter or plan lifetime",
+        )
+
 
 FILTER = "_Z9filterFFTPfS_iif"
 EDGE = "_Z10bpNoXtTestPfiyiiiiiififfff"
 FAST = "_Z10bpNoXtFastPfiyiiiiififff"
+
+
+# Complete, single-precision Itanium names emitted by the qualified cuFFT.
+# Prefix checks cannot distinguish double precision or a truncated symbol.
+_PACK = "_Z14kernel_wrapperIjXadL_Z19packR2C_kernel_implIjfEvR14RealComplex_stIT_ES2_EEEvS3_"
+_UNPACK = "_Z14kernel_wrapperIjXadL_Z21repackC2C_kernel_implIjfEvR14RealComplex_stIT_ES2_EEEvS3_"
+_POST = "_Z18postprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args_tIT0_E"
+_PRE = "_Z17preprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args_tIT0_E"
+_FFT = re.compile(
+    r"_Z(15regular_fft_r2c|15regular_fft_c2r|11regular_fft|10vector_fft|18regular_fft_factor|16prime_fft_factor)"
+    r"ILj([1-9][0-9]*)E3EPTIJ((?:Lj[1-9][0-9]*E)+)EELj([1-9][0-9]*)ELj([0-9]+)E(Lj1E)?"
+    r"L9padding_t(6|14)EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t([01])Ejf"
+    r"(21HostConfigPlaceholder)?Ev18kernel_arguments_tIT([78])_E"
+)
+
+
+def _stage(symbol: str) -> tuple[str, int]:
+    match = _FFT.fullmatch(symbol)
+    if not match:
+        raise ValueError("unexpected CUDA transform kernel or precision")
+    kind, n, digits, threads, gap, extra, _, layout, placeholder, arg = match.groups()
+    count = int(n)
+    factors = [int(k) for k in re.findall(r"Lj([0-9]+)E", digits)]
+    prime = kind == "16prime_fft_factor"
+    vector = kind == "10vector_fft"
+    staged = kind.endswith("_factor")
+    require(
+        (layout == "1") == staged
+        and bool(extra) == prime
+        and bool(placeholder) != prime
+        and (arg == "8") == prime
+        and int(threads) <= 1024
+        and int(gap) <= 1024
+        and all(v > 1 for v in factors)
+        and (
+            (count == 13 and factors == [2])
+            if prime
+            else (len(factors) == 1 and count % factors[0] == 0)
+            if vector
+            else math.prod(factors) == count
+        ),
+        "CUDA transform sizes or plan arguments disagree",
+    )
+    return kind, count
 
 
 def _transforms(names: list[str], width: int) -> None:
@@ -171,27 +238,28 @@ def _transforms(names: list[str], width: int) -> None:
     if len(names) == 3:
         require(
             pivot == 1
-            and re.match(rf"_Z[0-9]+\w+_fft_r2cILj{width}E", names[0])
-            and re.match(rf"_Z[0-9]+\w+_fft_c2rILj{width}E", names[2]),
+            and _stage(names[0]) == ("15regular_fft_r2c", width)
+            and _stage(names[2]) == ("15regular_fft_c2r", width)
+            and names[0].replace("_r2c", "_c2r") == names[2],
             "CUDA transform direction or width disagrees with padded projections",
         )
         return
     require(
         3 <= pivot <= len(names) - 4
-        and "packR2C_kernel" in names[0]
-        and "postprocess_kernel" in names[pivot - 1]
-        and "preprocess_kernel" in names[pivot + 1]
-        and "repackC2C_kernel" in names[-1],
-        "unexpected CUDA transform boundaries",
+        and names[0] == _PACK
+        and names[pivot - 1] == _POST
+        and names[pivot + 1] == _PRE
+        and names[-1] == _UNPACK
+        and names[1 : pivot - 1] == names[pivot + 2 : -1],
+        "unexpected CUDA transform boundaries or mismatched plans",
     )
-    for part in (names[1 : pivot - 1], names[pivot + 2 : -1]):
-        factors = []
-        for item in part:
-            match = re.match(r"_Z[0-9]+\w+_fft(?:_factor)?ILj([0-9]+)E", item)
-            if not match:
-                raise ValueError("unexpected CUDA transform kernel")
-            factors.append(int(match[1]))
-        require(
-            math.prod(factors) == width // 2,
-            "CUDA transform sizes disagree with padded projections",
-        )
+    stages = [_stage(name) for name in names[1 : pivot - 1]]
+    require(
+        math.prod(n for _, n in stages) == width // 2
+        and (
+            stages[0][0] in ("11regular_fft", "10vector_fft")
+            if len(stages) == 1
+            else all(kind.endswith("_factor") for kind, _ in stages)
+        ),
+        "CUDA transform sizes disagree with padded projections",
+    )

@@ -77,6 +77,51 @@ def calibration(root: Path, m: s.Member) -> tuple[s.MovieAcquisition, pixelio.Sc
     return acq, scale
 
 
+def separate_views(m: s.Member) -> tuple[s.Exposure, ...]:
+    """The assembly source has a distinct pixel binding for each recorded view."""
+    files = m.resources()
+    require(
+        m.stage == "views"
+        and "stack.mrc" not in files
+        and m.views
+        and all(
+            v.image
+            and v.plane_sha256
+            and files[v.image].kind == "view"
+            and files[v.image].branch == "unweighted"
+            for v in m.views
+        ),
+        "expected separate views with unweighted image identities",
+    )
+    return view_order(m)
+
+
+def fitted_source(m: s.Member) -> Stack:
+    """Check the fixed transform prerequisites without requiring local pixel access."""
+    require(
+        m.stage == "fitted"
+        and m.stack
+        and not m.aligned
+        and "aligned.mrc" not in m.resources(),
+        "require an unapplied fit and the original stack",
+    )
+    src = Stack.from_member(m, aligned=False)
+    require(
+        all(
+            v.transform
+            and not v.transform.local
+            and v.projection_A
+            and v.transform.source.angpix == v.transform.target.angpix
+            for v in src.views
+        ),
+        "expected equal-pitch global rigid transforms with fixed tilt geometry",
+    )
+    first = src.views[0].transform
+    assert first
+    pixelio.bounds(first.target.xy, len(src.views))
+    return src
+
+
 def available(root: Path, m: s.Member, key: str, p: Record) -> tuple[s.Build, ...]:
     """Verify the physical profile and selected section-to-view links."""
     files = m.resources()
@@ -99,34 +144,11 @@ def available(root: Path, m: s.Member, key: str, p: Record) -> tuple[s.Build, ..
         )
         return intake.readers(acq.encoding)
     if key == ASSEMBLE:
-        require(
-            m.stage == "views" and "stack.mrc" not in files, "expected separate views"
-        )
-        for v in view_order(m):
+        for v in separate_views(m):
             image(root, m, v)
         return ()
     if key == RESAMPLE:
-        require(
-            m.stage == "fitted"
-            and m.stack
-            and not m.aligned
-            and "aligned.mrc" not in files,
-            "require an unapplied fit and the original stack",
-        )
-        src = Stack.from_member(m, aligned=False)
-        require(
-            all(
-                v.transform
-                and not v.transform.local
-                and v.projection_A
-                and v.transform.source.angpix == v.transform.target.angpix
-                for v in src.views
-            ),
-            "expected equal-pitch global rigid transforms with fixed tilt geometry",
-        )
-        first = src.views[0].transform
-        assert first
-        pixelio.bounds(first.target.xy, len(src.views))
+        src = fitted_source(m)
         for plane in src.planes(root):
             require(plane.size, "missing original projection")
         return ()

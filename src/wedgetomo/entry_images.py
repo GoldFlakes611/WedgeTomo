@@ -18,6 +18,8 @@ TABLES = {"wedge.coordinates", "wedge.rigid-table"}
 
 
 def _roles(operation: str, m: s.Member) -> set[str]:
+    from . import image_steps
+
     if operation == "wedge.integrate":
         expected = tuple(f"sum-{i:04}.mrc" for i in range(len(m.views)))
         require(
@@ -27,14 +29,41 @@ def _roles(operation: str, m: s.Member) -> set[str]:
         return set(expected)
     if operation == "wedge.stack":
         require(
-            m.stack_ids == m.included and m.stack == "stack.mrc",
+            m.stage == "unaligned"
+            and m.stack_ids == m.included
+            and m.stack == "stack.mrc"
+            and m.views
+            and all(v.image and v.plane_sha256 for v in m.views),
             "assembled stack does not match selected view order",
+        )
+        image_steps.separate_views(
+            image_steps._member(
+                m,
+                stage="views",
+                stack=None,
+                stack_ids=(),
+                assets=tuple(a for a in m.assets if a.role != m.stack),
+            )
         )
         return {"stack.mrc"}
     if operation == "wedge.resample":
         require(
-            m.aligned_ids == m.included and m.aligned == "aligned.mrc",
+            m.stage == "fitted"
+            and m.stack
+            and m.aligned_ids == m.included
+            and m.aligned == "aligned.mrc"
+            and m.history
+            and m.history[-1] == image_steps.resampling_history(),
             "applied stack does not match selected view order",
+        )
+        image_steps.fitted_source(
+            image_steps._member(
+                m,
+                aligned=None,
+                aligned_ids=(),
+                history=m.history[:-1],
+                assets=tuple(a for a in m.assets if a.role != m.aligned),
+            )
         )
         return {"aligned.mrc"}
     require(
@@ -63,7 +92,7 @@ def arguments(execution: s.Execution) -> Record:
 
 def _execution(execution: s.Execution, m: s.Member) -> None:
     """Recover v1 settings from the request and outputs without opening a producer."""
-    from . import processing, profiles
+    from . import image_steps, processing, profiles
     from .entry_contract import SEALS, readers
 
     operation = execution.operation
@@ -164,20 +193,12 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
                 and m.frame
                 and m.frame.angpix == factor * m.acquisition.sampling.angpix
                 and m.frame.xy == tuple(n // factor for n in m.acquisition.detector_xy)
-                and m.history[:2]
-                == (
-                    s.Treatment(
-                        operation="gain",
-                        state="applied",
-                        model=m.gain.operation,
-                        evidence=m.gain.asset,
-                    ),
-                    s.Treatment(
-                        operation="integrate",
-                        state="applied",
-                        model="static frame sum",
-                        evidence=m.acquisition.metadata,
-                    ),
+                and tuple(map(snapshot.canonical, m.history))
+                == tuple(
+                    map(
+                        snapshot.canonical,
+                        image_steps.integration_history(m.gain, m.acquisition, factor),
+                    )
                 ),
                 "image settings disagree with movie calibration",
             )

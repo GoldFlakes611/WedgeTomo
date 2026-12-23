@@ -389,7 +389,76 @@ def test_gathered_record_disallows_unreported_change_of_interpolation(
     for rid in (result.tasks[0].revision, result.publication):
         file = _copy(project, rid, tmp_path)
         _rewrite(file, change, new_receipt=True)
-        _reject(dest, file, project, portable=False)
+        # The direct operation contains enough information to reject the
+        # altered kernel before reading assets. A set still uses the source.
+        _reject(dest, file, project, portable=rid == result.tasks[0].revision)
+
+
+@pytest.mark.parametrize(
+    "kind,operation,historical,role",
+    [
+        ("views", "wedge.stack", "unaligned", "stack.mrc"),
+        ("fitted", "wedge.resample", "resampled", "aligned.mrc"),
+    ],
+)
+def test_individual_operation_preserves_its_actual_input_boundary(
+    project, tmp_path, kind, operation, historical, role
+):
+    """Identical output samples cannot turn external preparation into a new operation."""
+    import mrcfile
+    from entry_fixtures import asset, sha
+    from test_image_steps import load, request
+
+    before, after = tmp_path / "source", tmp_path / "retained"
+    spec = document(before, kind)
+    rows = spec["source"]["views"]
+    rows[2].update(exclusion=None, tilt_deg=18.0)
+    start = publish(project, write(before, spec))
+    q = request(start, operation)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    task = result.tasks[0].revision
+    produced = load(project, task).resources()[role]
+    old = document(after, historical)
+    path = after / "external.mrc"
+    shutil.copyfile(project / produced.path, path)
+    with mrcfile.open(path) as f:
+        old["source"].update(
+            views=rows,
+            xy=list(f.data.shape[1:][::-1]),
+            file=asset(path),
+            planes=[
+                dict(view=v["id"], sha256=sha(p.tobytes()))
+                for v, p in zip(rows, f.data, strict=True)
+            ],
+        )
+    stored = publish(project, write(after, old))
+    archived = load(project, stored)
+    assert archived.resources()[role].sha256 == produced.sha256
+    assert not services.preview(project, request(stored, operation)).eligible
+    receiver = tmp_path / "legitimate"
+    storage.initialize(receiver, "Control")
+    for rid in (stored, task):
+        assert (
+            transfer.ingest(receiver, _copy(project, rid, tmp_path), assets=project)[
+                "state"
+            ]
+            == "succeeded"
+        )
+
+    def substitute(row, engine, meta, assets, replace):
+        row.update(archived.model_dump(mode="json"))
+        for a in row["assets"]:
+            if a["role"] == role:
+                a["path"] = produced.path
+
+    bad = _copy(project, task, tmp_path)
+    _rebind(project, bad, substitute)
+    target = tmp_path / "refusal"
+    storage.initialize(target, "Reject")
+    with pytest.raises(ValueError, match="stack does not match selected view order"):
+        snapshot.read(bad)
+    _reject(target, bad, project)
 
 
 def test_eer_counts_are_committed_independently_of_the_snapshot(project, tmp_path):

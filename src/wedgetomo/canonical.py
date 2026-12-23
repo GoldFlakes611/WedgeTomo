@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, maps, metadata
+from . import catalog, maps, mdoc, metadata, readers
 from . import science as s
 from .execution import Payload
 from .fields import Block, Detector, Mapping, projection
@@ -103,6 +103,8 @@ def _execution(operation: str, plan: Record) -> s.Execution:
     for index, args in enumerate(plan.get("commands", ())):
         stdins = plan.get("stdin", [])
         stdin = stdins[index] if index < len(stdins) else None
+        if stdin is None and "-StandardInput" in args:
+            stdin = {"tiltalign": "fit.in", "tilt": "tilt.in"}.get(Path(args[0]).name)
         commands.append(
             s.Command(
                 program=Path(args[0]).name,
@@ -231,6 +233,15 @@ def _calibration(
         aligned_ids=tuple(transforms),
         projection_ids=tuple(transforms),
         tracks=(tracks,),
+        fit=s.Fit(
+            model="translation",
+            axis_deg=original["axis_deg"],
+            method="global fiducial translation",
+            producer="tiltalign",
+            tracks="tracks.fid",
+            transforms="canonical.xf",
+            diagnostics="fit.resid",
+        ),
         optics=s.Optics(
             voltage_kV=op["voltage_kV"],
             cs_mm=op["cs_mm"],
@@ -258,6 +269,36 @@ def _calibration(
                 method="tiltalign",
                 population="included fiducial observations",
             ),
+            s.Metric(
+                name="max_translation_error_px",
+                value=m["max_translation_error_px"],
+                unit="px",
+                population="included views",
+                count=len(transforms),
+                method="Maximum component error against P1 translations",
+                limit=0.2,
+                worst=(m["worst_translation_uid"],),
+            ),
+            s.Metric(
+                name="max_spot_error_px",
+                value=m["max_spot_error_px"],
+                unit="px",
+                population="projected P1 landmarks",
+                count=12 * len(transforms),
+                method="Maximum component error of projected extrema",
+                limit=0.8,
+                worst=tuple(m["worst_spot"]),
+            ),
+            s.Metric(
+                name="max_density_error",
+                value=m["max_density_error"],
+                unit="density",
+                population="aligned pixels",
+                count=160 * 160 * len(transforms),
+                method="Maximum absolute error against zero-padded integer shift",
+                limit=0.004,
+                worst=(m["worst_density_uid"],),
+            ),
         ),
         gaps=("P1 prepared pixels lack movie trajectories",),
     )
@@ -270,12 +311,18 @@ def _measured(
     aligned = "alignment" in m["applied"]
     raw = m["source_profile"] == "wedge.serialem-mdoc/1"
     acq = m["acquisition"]
-    frame = Detector(
-        name="detector" if raw else "prepared",
-        xy=tuple(m["prepared_xy"] if "prepared_xy" in m else m["stack_xy"]),
-        angpix=m["angpix"],
-    )
     target = Detector(name="aligned", xy=tuple(m["stack_xy"]), angpix=m["angpix"])
+    unknown_grid = aligned and "prepared_xy" not in m
+    unlocated: list[s.Unlocated] = []
+    frame = (
+        target
+        if unknown_grid
+        else Detector(
+            name="detector" if raw else "prepared",
+            xy=tuple(m["prepared_xy"] if "prepared_xy" in m else m["stack_xy"]),
+            angpix=m["angpix"],
+        )
+    )
     views = []
     ranks = _ranks([v.get("effective_deg", v["nominal_deg"]) for v in m["views"]])
     resources = {a.role: a for a in outputs}
@@ -425,11 +472,11 @@ def _measured(
         angle = v.get("effective_deg", v["nominal_deg"])
         transform = None
         if v.get("transform"):
-            transform = Mapping(
-                source=frame,
-                target=target,
-                rigid=Transform.model_validate_json(encode(v["transform"])),
-            )
+            rigid = Transform.model_validate_json(encode(v["transform"]))
+            if unknown_grid:
+                unlocated.append(s.Unlocated(view=v["id"], rigid=rigid))
+            else:
+                transform = Mapping(source=frame, target=target, rigid=rigid)
         focus = None
         if ctf := v.get("ctf"):
             focus = s.Focus(
@@ -454,7 +501,11 @@ def _measured(
                 plane_sha256=v.get("plane_sha256"),
                 prior_e_A2=v.get("pre_exposure_e_A2"),
                 dose_e_A2=v.get("exposure_e_A2"),
-                frames=s.Frames(movie=movie, count=v["frames"]),
+                frames=s.Frames(
+                    movie=movie,
+                    count=v["frames"],
+                    uniform_e_A2=v.get("frame_dose_e_A2"),
+                ),
                 source_label=v.get("filename")
                 if raw
                 else Path(v["movie"]["path"]).name,
@@ -462,15 +513,19 @@ def _measured(
                 dose_evidence=(
                     lookup(v["dose_evidence"])
                     if v.get("dose_evidence")
-                    else "source.mdoc"
-                    if raw and v.get("exposure_e_A2") is not None
+                    else meta
+                    if v.get("exposure_e_A2") is not None
                     else None
                 ),
                 reported_defocus_A=v["readout_defocus_um"] * 10000
                 if v.get("readout_defocus_um") is not None
-                else None,
+                else v.get("reported_defocus_A"),
                 transform=transform,
-                transform_state="known" if transform else "absent",
+                transform_state="unknown"
+                if unknown_grid
+                else "known"
+                if transform
+                else "absent",
                 projection_A=projection(angle) if fit else None,
                 focus=focus,
             )
@@ -482,9 +537,9 @@ def _measured(
             specimen_hand=(m.get("physical_hand") or {}).get("result", "unknown"),
         )
     )
-    if aligned and "prepared_xy" not in m:
+    if unknown_grid:
         gaps.append(
-            "historical source dimensions unverified, map only in the reported detector grid"
+            "historical source grid unknown, original coordinates cannot be evaluated"
         )
     if "gain" in m["applied"] or "gain.mrc" in resources:
         gaps.append("imported gain orientation unknown")
@@ -497,6 +552,7 @@ def _measured(
         else ("resampled" if aligned else "fitted" if fit else "unaligned"),
         acquisition=acquisition,
         fit=fit,
+        unlocated=tuple(unlocated),
         metrics=tuple(metrics),
         hand_evidence=hands,
         associated=associated,
@@ -514,6 +570,120 @@ def _measured(
         gaps=tuple(gaps),
     )
     return Payload((member,), {})
+
+
+def _quality(m: Record) -> tuple[s.Metric, ...]:
+    results: list[s.Metric] = []
+    if measured := m.get("measurements"):
+        n = len(measured["positions_A"])
+        population = "P1 dark landmarks"
+        results.extend(
+            (
+                s.Metric(
+                    name="max_distance_A",
+                    value=measured["max_distance_A"],
+                    unit="Å",
+                    population=population,
+                    count=n,
+                    method="Maximum Euclidean distance to expected landmark",
+                    worst=(measured["worst"],),
+                ),
+                s.Metric(
+                    name="min_contrast",
+                    value=measured["min_contrast"],
+                    unit="standard deviations",
+                    population=population,
+                    count=n,
+                    method="Minimum mean minus minimum over standard deviation in 11³ box",
+                ),
+            )
+        )
+        for axis, value, worst in zip(
+            "xyz", measured["max_axes_A"], measured["worst_axes"], strict=True
+        ):
+            results.append(
+                s.Metric(
+                    name=f"max_{axis}_A",
+                    value=value,
+                    unit="Å",
+                    population=population,
+                    count=n,
+                    method="Maximum absolute axis error",
+                    worst=(worst,),
+                )
+            )
+        if signal := measured.get("signal"):
+            results.append(
+                s.Metric(
+                    name="max_abs_error",
+                    value=signal["max_abs_error"],
+                    unit="density",
+                    population="P1 reconstructed voxels",
+                    count=signal["samples"],
+                    method=f"Independent {measured['engine']} backprojection in ZYX order",
+                    limit=signal["limit"],
+                    worst=tuple(signal["zyx"]),
+                )
+            )
+    if (report := m.get("validation")) and "max_abs" in report:
+        for key in ("max_abs", "rms", "exceedances"):
+            results.append(
+                s.Metric(
+                    name=key,
+                    value=report[key],
+                    unit="voxels" if key == "exceedances" else "density",
+                    population="measured reconstructed voxels",
+                    count=report["samples"],
+                    method=f"Independent {report['engine']} density in ZYX order",
+                    limit=report["screen"] if key == "max_abs" else None,
+                    worst=tuple(report["worst_zyx"]) if key == "max_abs" else (),
+                )
+            )
+    return tuple(results)
+
+
+def _filter(
+    kind: str, m: Record, outputs: tuple[s.Resource, ...]
+) -> tuple[Record, tuple[s.Treatment, ...]]:
+    detail = dict(m.get("volume", m))
+    if kind == "imod":
+        detail.update(producer="tilt", weighting="interval-weighted backprojection")
+    elif kind == "relion":
+        detail.update(
+            producer="relion_tomo_reconstruct_tomogram",
+            weighting="unweighted",
+            filter="per-image DC removal",
+        )
+    control = next((a for a in outputs if a.role == "tilt.in"), None)
+    if control:
+        from .measured_readers import TILT
+
+        if control.sha256 in {fingerprint(readers.TILT), fingerprint(TILT)}:
+            detail["filter"] = "RADIAL .35 .035, FalloffIsTrueSigma 1"
+            return detail, (
+                s.Treatment(
+                    operation="filter",
+                    state="applied",
+                    branch="volume",
+                    model="IMOD radial ramp with Gaussian falloff",
+                    evidence="tilt.in",
+                    settings=(
+                        s.Setting(name="cutoff", value=0.35, unit="cycles/px"),
+                        s.Setting(name="sigma", value=0.035, unit="cycles/px"),
+                        s.Setting(name="FalloffIsTrueSigma", value=1),
+                    ),
+                ),
+            )
+    if kind == "relion":
+        return detail, (
+            s.Treatment(
+                operation="filter",
+                state="applied",
+                branch="volume",
+                model="per-image DC removal",
+            ),
+        )
+    return detail, ()
 
 
 def _volume(
@@ -537,7 +707,7 @@ def _volume(
         origin = tuple(grid.get("origin_A", [0.0, 0.0, 0.0]))
         if "center_xyz_px" in m:
             origin = tuple(-a * pitch for a in m["center_xyz_px"])
-    detail = m.get("volume", m)
+    detail, corrections = _filter(kind, m, outputs)
     volume = s.Volume.model_validate(
         dict(
             asset="volume.mrc",
@@ -549,6 +719,9 @@ def _volume(
             weighting=detail.get("weighting"),
             algorithm=detail.get("algorithm"),
             filter=detail.get("filter"),
+            landmarks_A=tuple(
+                tuple(p) for p in m.get("measurements", {}).get("positions_A", ())
+            ),
             included=prior.included if prior else (),
             parents=(detail["stack_sha256"],)
             if "stack_sha256" in detail
@@ -562,11 +735,13 @@ def _volume(
         )
     )
     if prior:
-        files = tuple(a for a in outputs if a.role == "volume.mrc")
+        files = tuple(a for a in outputs if a.role in ("volume.mrc", "tilt.in"))
         member = s.Member.model_validate(
             {
                 **prior.model_dump(),
                 "stage": "volume",
+                "metrics": (*prior.metrics, *_quality(m)),
+                "history": (*prior.history, *corrections),
                 "volume": volume,
                 "associated": (),
                 "gaps": tuple(
@@ -595,6 +770,75 @@ def _density(m: Record) -> maps.Density | None:
     return maps.Density.model_validate_json(
         encode({k: m[k] for k in maps.Density.model_fields})
     )
+
+
+def _acquisition_context(
+    root: Path, db: sqlite3.Connection, rid: str, m: Record, parent: Snapshot | None
+) -> None:
+    """Carry original dose, readouts and time by checked view identity, never by angle."""
+    if parent:
+        upstream = parent.members[m["series_id"]]
+        files = upstream.resources()
+        original = {v.id: v for v in upstream.views}
+        for v in m["views"]:
+            view = original[v["id"]]
+            frames = view.frames
+            require(
+                frames
+                and frames.count == v["frames"]
+                and files[frames.movie].sha256 == v["movie"]["sha256"]
+                and view.section == v["section"]
+                and view.acquisition == v["acquisition"]
+                and view.nominal_deg == v["nominal_deg"],
+                "inconsistent linked acquisition",
+            )
+            assert frames
+            v.update(
+                exposure_e_A2=view.dose_e_A2,
+                frame_dose_e_A2=frames.uniform_e_A2,
+                acquired_local=view.acquired_local,
+                reported_defocus_A=view.reported_defocus_A,
+            )
+        return
+    raw = m["source_profile"] == "wedge.serialem-mdoc/1"
+    if raw:
+        name = m["series_id"] + ".mrc.mdoc"
+        role = "source.mdoc"
+        pitch = m["angpix"]
+    else:
+        acq = m["acquisition"]
+        source = acq["metadata"]["path"]
+        name = Path(source).name
+        if not name.lower().endswith(".mdoc"):
+            return
+        role = m["assets"][source]
+        pitch = acq["sampling"]["angpix"]
+    row = one(db, "SELECT * FROM artifacts WHERE revision=? AND role=?", rid, role)
+    if availability(root, row) != "available":
+        m.setdefault("unknown", []).append(
+            "original MDOC not available for frame dose readback"
+        )
+        return
+    sidecar = mdoc.read(location(root, row), pitch, recorded_name=name)
+    require(
+        availability(root, row) == "available" and sidecar.series_id == m["series_id"],
+        "changed MDOC during readback",
+    )
+    for v, movie in zip(m["views"], sidecar.movies, strict=True):
+        require(
+            v["id"] == movie.id
+            and v["section"] == movie.section
+            and v["frames"] == movie.frames
+            and v["acquisition"] == movie.acquisition
+            and v["nominal_deg"] == movie.nominal_deg,
+            "source exposure identity mismatch",
+        )
+        v.update(
+            exposure_e_A2=movie.exposure_e_A2,
+            frame_dose_e_A2=movie.frame_dose_e_A2,
+            acquired_local=movie.acquired_local,
+            readout_defocus_um=movie.readout_defocus_um,
+        )
 
 
 def _legacy(
@@ -635,8 +879,8 @@ def _legacy(
         )
         return Payload((updated,), dict(data.blocks))
     if kind in catalog.MEASURED:
-        # The legacy catalogue omitted two evidence roles. Resolve them only
-        # from the exact immutable record, retaining the original plan schema.
+        # Older catalogues omitted the original image grid and evidence roles.
+        # Recover them only from a pinned record or its authoritative parent.
         if kind in ("tilt-series", "measured-alignment"):
             row = one(
                 db,
@@ -650,10 +894,26 @@ def _legacy(
                     and series.stack.sha256 == m["stack_sha256"],
                     "measured evidence disagrees with project",
                 )
+                require(
+                    tuple(m.get("prepared_xy", series.prepared_xy))
+                    == series.prepared_xy,
+                    "prepared grid disagrees with evidence",
+                )
+                m["prepared_xy"] = list(series.prepared_xy)
                 for key, ref in (("gain", series.gain), ("motion", series.motion)):
                     if ref is not None:
                         m[key] = ref.model_dump(mode="json")
         prepared = metadata.load(db, pins["series"]) if "series" in pins else None
+        if prepared and "prepared_xy" not in m:
+            parent_series = prepared.members[m["series_id"]]
+            if parent_series.frame and parent_series.stack:
+                m["prepared_xy"] = list(parent_series.frame.xy)
+        raw_parent = (
+            metadata.load(db, pins["acquisition"])
+            if "acquisition" in pins
+            else prepared
+        )
+        _acquisition_context(root, db, rid, m, raw_parent)
         return _measured(m, outputs, prepared)
     require(
         kind in ("reference", "mask", "association"),

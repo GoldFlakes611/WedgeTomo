@@ -36,6 +36,7 @@ class Movie(Record):
     exposure_e_A2: Positive | None
     pre_exposure_e_A2: Annotated[float, Field(ge=0)] | None
     readout_defocus_um: float | None
+    frame_dose_e_A2: Positive | None = None
 
 
 class Metadata(Record):
@@ -142,7 +143,9 @@ def check_dose(observations: Iterable[tuple[int, float | None, float | None]]) -
             require(math.isfinite(accumulated), "invalid accumulated MDOC dose")
 
 
-def read(path: Path, angpix: float | None = None) -> Metadata:
+def read(
+    path: Path, angpix: float | None = None, *, recorded_name: str | None = None
+) -> Metadata:
     header, titles, rows = _blocks(path)
     require(
         len(titles) == 2
@@ -166,7 +169,7 @@ def read(path: Path, angpix: float | None = None) -> Metadata:
     )
     image = _required(header, "ImageFile")
     require(
-        path.name == image + ".mdoc"
+        (recorded_name or path.name) == image + ".mdoc"
         and image.lower().endswith(".mrc")
         and PureWindowsPath(image).name == image,
         "ImageFile and MDOC filename disagree",
@@ -234,6 +237,9 @@ def read(path: Path, angpix: float | None = None) -> Metadata:
                 frames=frames,
                 nominal_deg=tilt,
                 exposure_e_A2=dose,
+                frame_dose_e_A2=float(row["FrameDosesAndNumber"].split()[0])
+                if dose is not None and "FrameDosesAndNumber" in row
+                else None,
                 pre_exposure_e_A2=prior,
                 readout_defocus_um=float(row["Defocus"]) if "Defocus" in row else None,
             )

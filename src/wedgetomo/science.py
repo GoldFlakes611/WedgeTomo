@@ -7,10 +7,11 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
+from . import mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
-from .measured import Angle, Asset, Name, Pair, Positive, Record, Sha, Size
+from .measured import Angle, Asset, Name, Pair, Positive, Record, Sha, Size, Transform
 
 Identity = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Index0 = Annotated[int, Field(ge=0, lt=2**31)]
@@ -202,6 +203,7 @@ class Frames(Record):
     count: Dimension
     group_size: Dimension = 1
     dose_e_A2: tuple[Nonnegative, ...] | None = None
+    uniform_e_A2: Nonnegative | None = None
     grouping: Literal["keep-tail"] = "keep-tail"
 
     @property
@@ -223,7 +225,18 @@ class Frames(Record):
             self.dose_e_A2 is None or len(self.dose_e_A2) == self.groups,
             "incomplete frame dose history",
         )
+        require(
+            self.dose_e_A2 is None or self.uniform_e_A2 is None, "ambiguous frame dose"
+        )
         return self
+
+    def group_dose(self, index: int) -> float | None:
+        start, end = self.group(index)
+        if self.dose_e_A2 is not None:
+            return self.dose_e_A2[index]
+        if self.uniform_e_A2 is not None:
+            return self.uniform_e_A2 * (end - start)
+        return None
 
 
 class Gain(Record):
@@ -330,6 +343,32 @@ class Metric(Record):
     count: Size
     method: Name
     uncertainty: Nonnegative | None = None
+    limit: float | None = None
+    worst: tuple[str | int, ...] = ()
+
+    @model_validator(mode="after")
+    def magnitude(self) -> Self:
+        if self.name in (
+            "mean residual",
+            "max_distance_A",
+            "max_translation_error_px",
+            "max_spot_error_px",
+            "max_density_error",
+            "max_abs_error",
+            "max_abs",
+            "max_x_A",
+            "max_y_A",
+            "max_z_A",
+            "rms",
+            "exceedances",
+        ):
+            require(self.value >= 0, "negative norm, count or error magnitude")
+        if self.name == "exceedances":
+            require(
+                self.value.is_integer() and self.value <= self.count,
+                "invalid exceedance count",
+            )
+        return self
 
 
 class Tracks(Record):
@@ -423,6 +462,16 @@ class Exposure(Record):
                 ),
                 "projection disagrees with single-axis tilt",
             )
+        if self.frames and self.frames.uniform_e_A2 is not None:
+            require(
+                self.dose_e_A2 is not None
+                and math.isclose(
+                    self.frames.uniform_e_A2 * self.frames.count,
+                    self.dose_e_A2,
+                    rel_tol=1e-5,
+                ),
+                "uniform frame dose disagrees with exposure",
+            )
         if self.frames and self.frames.dose_e_A2 is not None:
             require(
                 self.dose_e_A2 is not None
@@ -447,6 +496,7 @@ class Volume(Record):
     filter: Name | None
     producer: Name | None = None
     weighting: Name | None = None
+    landmarks_A: tuple[Point, ...] = ()
     included: tuple[Name, ...]
     parents: tuple[Sha, ...]
     halves: tuple[Name, Name] | None = None
@@ -474,6 +524,14 @@ class Volume(Record):
         return result[0], result[1], result[2]
 
 
+class Unlocated(Record):
+    """Reported coefficients whose original pixel grid is unavailable."""
+
+    view: Name
+    rigid: Transform
+    reason: Literal["unknown-source-grid"] = "unknown-source-grid"
+
+
 class Member(Record):
     """One isolated series, or one explicitly unlinked map or legacy record."""
 
@@ -494,6 +552,7 @@ class Member(Record):
     frame: Detector | None = None
     acquisition: Acquisition | None = None
     fit: Fit | None = None
+    unlocated: tuple[Unlocated, ...] = ()
     hand_evidence: tuple[HandEvidence, ...] = ()
     density: Density | None = None
     window: Window | None = None
@@ -570,6 +629,23 @@ class Member(Record):
                 paths.setdefault(file.path, file.sha256) == file.sha256,
                 "conflicting asset identity",
             )
+        unlocated = {t.view: t.rigid for t in self.unlocated}
+        if self.unlocated:
+            require(
+                self.aligned
+                and not self.stack
+                and not self.window
+                and self.frame
+                and self.stage in ("resampled", "volume")
+                and self.fit
+                and self.gaps
+                and len(unlocated) == len(self.unlocated) == len(self.views)
+                and all(
+                    v.id in unlocated and v.transform_state == "unknown"
+                    for v in self.views
+                ),
+                "unknown source grid requires complete reported coefficients and aligned pixels",
+            )
         if self.acquisition:
             acq = self.acquisition
             require(
@@ -583,6 +659,16 @@ class Member(Record):
                     sampling.evidence is None or sampling.evidence in files,
                     "missing sampling evidence",
                 )
+            for step in self.history:
+                if step.state == "applied" and step.operation == "bin":
+                    factor = next(
+                        (item.value for item in step.settings if item.name == "factor"),
+                        None,
+                    )
+                    require(
+                        type(factor) in (float, int) and factor == acq.binning,
+                        "applied bin factor differs from acquisition",
+                    )
             if self.window:
                 require(
                     self.window.detector.xy == acq.detector_xy
@@ -590,7 +676,11 @@ class Member(Record):
                     and self.window.binning == acq.binning,
                     "window differs from acquisition",
                 )
-            elif self.frame and "resample" not in self.applied("unweighted"):
+            elif (
+                self.frame
+                and not unlocated
+                and "resample" not in self.applied("unweighted")
+            ):
                 require(
                     all(
                         math.isclose(n, out * acq.binning, rel_tol=1e-6)
@@ -598,7 +688,7 @@ class Member(Record):
                     ),
                     "detector size differs without an explicit window",
                 )
-            elif self.frame:
+            elif self.frame and not unlocated:
                 require(
                     acq.prepared.origin in ("derived", "override")
                     and all(
@@ -618,7 +708,10 @@ class Member(Record):
                     "inconsistent acquisition binning",
                 )
         if self.fit:
-            require(any(v.transform for v in self.views), "fit lacks transforms")
+            require(
+                unlocated or any(v.transform for v in self.views),
+                "fit lacks transforms",
+            )
             if self.fit.model == "global-rigid-fixed-tilts":
                 theta = math.radians(-self.fit.axis_deg)
                 c, sn = math.cos(theta), math.sin(theta)
@@ -626,16 +719,22 @@ class Member(Record):
                     require(
                         v.nominal_deg == v.effective_deg, "fixed tilt angle changed"
                     )
-                    require(
-                        v.exclusion or v.transform, "missing transform for fitted view"
-                    )
-                    if v.transform:
+                    rigid = v.transform.rigid if v.transform else unlocated.get(v.id)
+                    require(v.exclusion or rigid, "missing transform for fitted view")
+                    if rigid:
                         require(
-                            v.transform.local is None
+                            (
+                                v.transform is None
+                                or (
+                                    v.transform.local is None
+                                    and v.transform.source.angpix
+                                    == v.transform.target.angpix
+                                )
+                            )
                             and all(
                                 abs(x - y) <= 2e-6
                                 for x, y in zip(
-                                    v.transform.rigid.matrix,
+                                    rigid.matrix,
                                     (c, -sn, sn, c),
                                     strict=True,
                                 )
@@ -800,6 +899,16 @@ class Member(Record):
         )
         _unique(tuple(v.asset for v in self.associated), "associated volume")
         for volume in self.associated:
+            if self.fit and self.fit.model == "global-rigid-fixed-tilts":
+                target = next(
+                    (v.transform.target for v in self.views if v.transform), self.frame
+                )
+                require(
+                    target
+                    and volume.shape_xyz[:2] == target.xy
+                    and volume.voxel_A == (target.angpix,) * 3,
+                    "measured associated volume grid mismatch",
+                )
             require(
                 self.aligned is not None
                 and files[self.aligned].sha256 in volume.parents,
@@ -817,6 +926,10 @@ class Member(Record):
             )
             if self.views:
                 primary = self.aligned or self.stack
+                require(
+                    primary or all(v.image for v in self.views if not v.exclusion),
+                    "missing projection pixels for linked volume",
+                )
                 expected = (
                     {files[primary].sha256}
                     if primary
@@ -840,11 +953,23 @@ class Member(Record):
                     not self.stack and not self.aligned and not self.tracks,
                     "cannot infer projections from volume",
                 )
+        if self.density:
+            kinds = {item.kind for item in self.assets}
+            require(
+                (
+                    "mask" in kinds
+                    if self.density.values != "density"
+                    else ("reference" in kinds or "volume" in kinds)
+                ),
+                "density and asset kind disagree",
+            )
         if self.density and self.volume:
             grid = self.density.grid
             require(
                 self.volume.shape_xyz == grid.shape_xyz
-                and self.volume.voxel_A == (grid.angpix,) * 3,
+                and self.volume.voxel_A == (grid.angpix,) * 3
+                and self.volume.origin_A == grid.origin_A
+                and self.volume.axes_crs == (1, 2, 3),
                 "density and volume grid disagree",
             )
         if self.stage == "context":
@@ -875,15 +1000,9 @@ class Member(Record):
             )
             acquired = sorted(self.views, key=lambda v: v.acquisition or 0)
             _unique(tuple(str(v.acquisition) for v in acquired), "acquisition order")
-            minimum = 0.0
-            for current in acquired:
-                if current.prior_e_A2 is not None:
-                    require(
-                        current.prior_e_A2 + max(1e-6, 1e-6 * minimum) >= minimum,
-                        "decreasing or omitted exposure",
-                    )
-                    minimum = current.prior_e_A2
-                minimum += current.dose_e_A2 or 0.0
+            mdoc.check_dose(
+                (v.acquisition or 0, v.prior_e_A2, v.dose_e_A2) for v in acquired
+            )
         for view in self.views:
             if view.image is not None:
                 require(

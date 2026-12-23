@@ -291,3 +291,54 @@ def test_applied_weighted_alignment_needs_corresponding_pixels():
     )
     with pytest.raises(ValueError, match="weighted"):
         s.Member.model_validate(data)
+
+
+def test_mask_density_range():
+    from wedgetomo.maps import Density, Grid
+
+    valid = Density(
+        mrc_version=20141,
+        grid=Grid(shape_xyz=(9, 7, 4), angpix=2.5),
+        values="binary",
+        minimum=0,
+        maximum=1,
+        sampling_source="header",
+    )
+    for bad in (
+        {"minimum": 2.0, "maximum": -1.0},
+        {"maximum": 1.25},
+        {"minimum": 0.1},
+        {"maximum": 2.5, "values": "soft"},
+    ):
+        with pytest.raises(ValueError):
+            Density.model_validate({**valid.model_dump(), **bad})
+
+
+def test_linked_volume_requires_all_included_view_parents():
+    member, _ = fitted()
+    data = member.model_dump()
+    one, two = resource("first", "view"), resource("second", "view")
+    data.update(
+        stage="volume",
+        stack=None,
+        stack_ids=(),
+        assets=(*member.assets[1:], one, two, resource("map", "volume")),
+        volume=dict(
+            asset="map",
+            shape_xyz=(65, 64, 32),
+            voxel_A=(2.5,) * 3,
+            origin_A=None,
+            algorithm=None,
+            filter=None,
+            included=member.included,
+            parents=(one.sha256,),
+        ),
+    )
+    data["views"][0]["image"] = one.role
+    with pytest.raises(ValueError, match="missing projection pixels"):
+        s.Member.model_validate(data)
+    data["views"][1]["image"] = two.role
+    with pytest.raises(ValueError, match="input projection pixels"):
+        s.Member.model_validate(data)
+    data["volume"]["parents"] = (one.sha256, two.sha256)
+    s.Member.model_validate(data)

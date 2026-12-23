@@ -779,6 +779,10 @@ def test_unapplied_fit_and_binned_detector(project, inputs):
         == data["stack"]["sha256"]
     )
 
+    member["history"][0]["settings"][0]["value"] = 3
+    with pytest.raises(ValueError, match="bin factor"):
+        science.Member.model_validate_json(json.dumps(member))
+    member["history"][0]["settings"][0]["value"] = 2
     member["fit"]["axis_deg"] = 90.0
     with pytest.raises(ValueError, match="fit axis"):
         science.Member.model_validate_json(json.dumps(member))
@@ -795,3 +799,113 @@ def test_unapplied_fit_and_binned_detector(project, inputs):
         science.Member.model_validate_json(json.dumps(member))
     member["acquisition"]["detector_xy"] = [18, 14]
     science.Member.model_validate_json(json.dumps(member))
+
+
+def test_historical_aligned_grid_comes_from_verified_manifest(project, inputs):
+    import hashlib
+
+    import numpy as np
+
+    from wedgetomo import canonical
+
+    folder = inputs / "aligned"
+    file = folder / "series.json"
+    record = json.loads(file.read_text())
+    generate = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "scripts/miniature.py")
+    )
+    with mrcfile.open(folder / "stack.mrc") as image:
+        data = np.pad(image.data, ((0, 0), (1, 1), (1, 1)))
+    record.update(
+        volumes=[],
+        stack_xy=[11, 9],
+        stack=generate["write"](folder, "padded.mrc", data, stack=True),
+    )
+    for view, plane in zip(record["views"], data, strict=True):
+        view["plane_sha256"] = hashlib.sha256(plane.tobytes()).hexdigest()
+    file.write_text(json.dumps(record))
+    rev = stage(project, folder, "alignment")["revision"]
+    original = series.describe(project, rev)["metadata"]
+    original.pop("prepared_xy")
+
+    def convert():
+        with storage.transaction(project, reading=True) as db:
+            result = canonical._legacy(
+                project,
+                db,
+                rev,
+                "measured-alignment",
+                json.loads(json.dumps(original)),
+                {},
+                canonical.artifacts(db, rev),
+            )
+        return result.members[0]
+
+    member = convert()
+    assert member.frame.xy == (9, 7)
+    assert member.views[0].transform.target.xy == (11, 9)
+    assert member.views[0].transform.forward(3, 4) == (4, 5)
+    (project / "objects" / rev / "record.json").write_text("changed")
+    unknown = convert()
+    assert unknown.frame.xy == (11, 9)
+    assert unknown.unlocated[0].rigid == member.views[0].transform.rigid
+    assert (
+        unknown.views[0].transform is None
+        and unknown.views[0].transform_state == "unknown"
+    )
+    assert any("cannot be evaluated" in gap for gap in unknown.gaps)
+
+
+def test_measured_quality_and_grid_must_agree(project, inputs):
+    rev = stage(project, inputs / "aligned", "alignment")["revision"]
+    member = metadata.inspect(project, rev)["members"]["A"]
+    member["metrics"][0]["value"] = -5.0
+    with pytest.raises(ValueError, match="negative norm"):
+        science.Member.model_validate_json(json.dumps(member))
+    member["metrics"][0]["value"] = 0.0
+    member["associated"][0].update(shape_xyz=[57, 43, 4], voxel_A=[25.0] * 3)
+    with pytest.raises(ValueError, match="associated volume grid"):
+        science.Member.model_validate_json(json.dumps(member))
+
+
+def test_rounded_dose_and_original_readouts_follow_pinned_acquisition(project, inputs):
+    import re
+
+    path = inputs / "raw/metadata/toy.mrc.mdoc"
+    before = storage.digest(path)
+    priors = [0.0, 1.99999, 4.0, 6.0]
+    raw = (
+        path.read_text()
+        .replace("ExposureDose = 0", "ExposureDose = 2")
+        .replace("FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1")
+    )
+    parts = raw.split("[ZValue = ")
+    for i, item in enumerate(parts[1:], 1):
+        rank = int(re.search(r"v0([1-4])\.tif", item)[1])
+        parts[i] = item.replace(
+            "PriorRecordDose = 0", f"PriorRecordDose = {priors[rank - 1]}"
+        )
+    path.write_text("[ZValue = ".join(parts))
+    prepared = inputs / "prepared.json"
+    cfg = json.loads(prepared.read_text().replace(before, storage.digest(path)))
+    for view in cfg["views"]:
+        view["pre_exposure_e_A2"] = priors[view["acquisition"] - 1]
+        view["dose_evidence"] = cfg["acquisition"]["metadata"]
+    prepared.write_text(json.dumps(cfg))
+    acq = stage(project, path, "acquisition")
+    linked = stage(project, prepared, "tilt-series", {"acquisition": acq["folder"]})
+    standalone = stage(project, prepared, "tilt-series")
+    for job in (acq, linked, standalone):
+        member = metadata.inspect(project, job["revision"])["members"]["toy"]
+        check = science.Member.model_validate_json(json.dumps(member))
+        assert [
+            v.prior_e_A2 for v in sorted(check.views, key=lambda x: x.acquisition)
+        ] == priors
+        assert all(
+            v.frames.group_dose(1) == 1 and v.dose_e_A2 == 2 and v.acquired_local
+            for v in check.views
+        )
+        for view in member["views"]:
+            view["prior_e_A2"] = [1000, 1001.9995, 1004, 1006][view["acquisition"] - 1]
+        with pytest.raises(ValueError, match="prior dose"):
+            science.Member.model_validate_json(json.dumps(member))

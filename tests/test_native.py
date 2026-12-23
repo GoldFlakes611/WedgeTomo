@@ -12,7 +12,7 @@ import mrcfile
 import numpy as np
 import pytest
 
-from wedgetomo import alignment, jobs, native, runner, series, storage
+from wedgetomo import alignment, jobs, metadata, native, runner, series, storage
 from wedgetomo.alignment import Solution
 from wedgetomo.comparison import compare
 from wedgetomo.execution import Execution
@@ -195,8 +195,33 @@ def test_pair_and_lineage(project, aligned):
     assert len(report["ordered_ids"]) == 31
     assert report["relion"]["signal"]["max_abs_error"] <= 2e-5
     assert report["imod"]["signal"]["max_abs_error"] <= 0.004
-    for engine in ["imod", "relion"]:
+    fit = metadata.inspect(project, aligned)
+    assert fit["header"]["provenance"]["execution"]["commands"][1]["stdin"] == "fit.in"
+    for engine, rid in (("imod", a), ("relion", b)):
         assert report[engine]["signal"]["samples"] == 1638400
+        value = metadata.inspect(project, rid)
+        member = value["members"]["P1"]
+        metrics = {m["name"]: m for m in member["metrics"]}
+        assert (
+            metrics["max_distance_A"]["count"] == metrics["min_contrast"]["count"] == 12
+        )
+        assert metrics["max_abs_error"]["count"] == 1638400
+        assert (
+            metrics["max_abs_error"]["value"]
+            == report[engine]["signal"]["max_abs_error"]
+        )
+        assert metrics["max_distance_A"]["value"] == report[engine]["max_distance_A"]
+        assert metrics["min_contrast"]["value"] == report[engine]["min_contrast"]
+        assert member["volume"]["landmarks_A"] == report[engine]["positions_A"]
+        if engine == "imod":
+            assert (
+                value["header"]["provenance"]["execution"]["commands"][0]["stdin"]
+                == "tilt.in"
+            )
+            assert member["volume"]["filter"] == "RADIAL .35 .035, FalloffIsTrueSigma 1"
+            assert member["history"][-1]["evidence"] == "tilt.in"
+        else:
+            assert member["volume"]["weighting"] == "unweighted"
     assert len(jobs.status(project, 1)["attempts"]) == 1
     other = ok(project, 1)
     again = ok(project, job(project, "imod", other))

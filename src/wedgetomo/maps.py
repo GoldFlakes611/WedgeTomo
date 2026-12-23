@@ -3,10 +3,11 @@
 import math
 import struct
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import mrcfile
 import numpy as np
+from pydantic import model_validator
 
 from .geometry import require
 from .measured import Positive, Record, Size
@@ -27,6 +28,23 @@ class Density(Record):
     minimum: float
     maximum: float
     sampling_source: Literal["header", "supplied"]
+
+    @model_validator(mode="after")
+    def bounds(self) -> Self:
+        require(
+            self.mrc_version in (20140, 20141) and min(self.grid.shape_xyz) > 1,
+            "expected MRC2014 density grid",
+        )
+        require(self.minimum < self.maximum, "density range must be increasing")
+        if self.values != "density":
+            require(
+                0 <= self.minimum and self.maximum <= 1, "mask values must be in [0,1]"
+            )
+        if self.values == "binary":
+            require(
+                self.minimum == 0 and self.maximum == 1, "binary mask must span 0 and 1"
+            )
+        return self
 
 
 def inspect(path: Path, *, mask: bool, angpix: float | None = None) -> Density:

@@ -79,6 +79,7 @@ class Execution:
     receipts: dict[str, tuple[int, int, int, str]] = field(default_factory=dict)
 
     captured: bytearray = field(default_factory=bytearray)
+    validated_output: str | None = None
 
     def log_text(self) -> str:
         return self.captured.decode(errors="replace")

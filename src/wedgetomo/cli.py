@@ -12,6 +12,7 @@ from . import (
     __version__,
     batch_cli,
     diagnostics,
+    intake_cli,
     job_cli,
     master_cli,
     metadata_cli,
@@ -48,6 +49,11 @@ def parser() -> argparse.ArgumentParser:
         "--measured",
         action="store_true",
         help="include the measured IMOD patch tracking programs",
+    )
+    intake_cli.add(
+        commands.add_parser(
+            "intake", help="import exposure ledgers and verified detector pixels"
+        )
     )
     science_cli.add(
         commands.add_parser(
@@ -133,6 +139,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "intake":
+        return intake_cli.dispatch(a)
     if a.command == "science":
         return science_cli.dispatch(a)
     if a.command == "metadata":
@@ -194,7 +202,7 @@ def main() -> int:
         result = dispatch(args)
         print(terminal.render(args, result))
         if (
-            args.command == "science"
+            args.command in ("science", "intake")
             and args.action in ("execute", "resume", "retry", "reconcile")
             and isinstance(result, dict)
             and result.get("state") in {"failed", "partial", "cancelled"}

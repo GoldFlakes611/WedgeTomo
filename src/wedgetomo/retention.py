@@ -55,7 +55,9 @@ def _source_users(
         }
     )
     users = set()
-    for job, config in db.execute("SELECT id,config FROM jobs WHERE kind='import'"):
+    for job, config in db.execute(
+        "SELECT id,config FROM jobs WHERE kind IN ('import','intake')"
+    ):
         parameters = json.loads(config)["parameters"]
         if parameters.get("source_files"):
             if any(used(file) for file in parameters["source_files"].values()):

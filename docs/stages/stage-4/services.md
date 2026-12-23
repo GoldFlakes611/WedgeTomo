@@ -1,6 +1,6 @@
 # Choosing and running an operation
 
-Use the [matrix](matrix.md) to find an operation. Its row describes the maximum qualified scope for one build. Preview evaluates the actual members, inputs and settings. The current development profiles cover coordinates, rigid export and exclusion. Native processing remains subject to the workstation and scientific qualification gates. The older CPU jobs remain available with their original input restrictions.
+Use the [matrix](matrix.md) to find an operation. Its row describes the maximum qualified scope for one build. Preview evaluates the actual members, inputs and settings. See [entry points](intake.md) for movie integration, stack assembly, resampling and fixed CPU reconstruction. The service also supports coordinate evaluation, rigid export and exclusion. Native processing remains subject to the workstation and scientific qualification gates. The older CPU jobs remain available with their original input restrictions.
 
 ## Try the two-series example
 

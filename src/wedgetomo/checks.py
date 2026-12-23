@@ -656,6 +656,18 @@ def evaluate(
                 values={"role": role, "state": state},
                 evidence=member.resources()[role].sha256,
             )
+    if profile.operation in ("integrate", "stack", "resample"):
+        from . import image_steps
+
+        image_steps.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
+    if profile.key == "imod.tilt":
+        from . import tilt_job
+
+        tilt_job.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
     status = combine(x.status for x in test.findings)
     report = dict(
         series=member.series,

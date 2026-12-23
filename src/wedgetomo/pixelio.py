@@ -1,0 +1,386 @@
+"""Bounded detector and projection I/O. All planes are stored as [row, column]."""
+
+import hashlib
+import math
+import os
+import struct
+from collections.abc import Iterable, Iterator
+from importlib import import_module
+from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING, BinaryIO, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+from .geometry import require
+
+if TYPE_CHECKING:
+    from .science import Gain
+
+Plane = NDArray[np.float32] | NDArray[np.uint16]
+Float = NDArray[np.float32]
+Scale = NDArray[np.float64]
+XY = tuple[int, int]
+MAX_PIXELS = 8192 * 8192
+MAX_PLANES = 4096
+TIFF = "2026.12.12"
+CODECS = "2026.11.11"
+
+
+def library(name: Literal["imagecodecs", "tifffile"]) -> ModuleType:
+    version = CODECS if name == "imagecodecs" else TIFF
+    try:
+        module = import_module(name)
+    except (ImportError, OSError) as exc:
+        raise ValueError(
+            f"Install the detectors extra with {name} {version} on Python 3.12+"
+        ) from exc
+    require(
+        module.__version__ == version, f"unsupported {name} version, require {version}"
+    )
+    return module
+
+
+def bounds(xy: XY, planes: int) -> None:
+    require(
+        1 < min(xy) <= max(xy) <= 16384
+        and math.prod(xy) <= MAX_PIXELS
+        and 0 < planes <= MAX_PLANES,
+        "unsupported detector dimensions or frame count",
+    )
+
+
+def plane_sha256(pixels: NDArray[np.generic]) -> str:
+    """Digest over unmodified stored samples in contiguous little-endian row order."""
+    return hashlib.sha256(np.ascontiguousarray(pixels).view(np.uint8)).hexdigest()
+
+
+def read_at(source: BinaryIO, start: int, size: int) -> bytes:
+    source.seek(start)
+    block = source.read(size)
+    require(len(block) == size, "truncated pixel file")
+    return block
+
+
+def _pitch(xy: XY, angpix: float, header: bytes) -> None:
+    mx, my, mz = struct.unpack_from("<3i", header, 28)
+    cell = struct.unpack_from("<3f", header, 40)
+    require(
+        (mx, my, mz) == (*xy, 1)
+        and all(
+            math.isclose(c / n, angpix, rel_tol=1e-6)
+            for c, n in zip(cell, (mx, my, mz), strict=True)
+        ),
+        "unexpected MRC sampling or grid",
+    )
+
+
+def mrc_header(
+    source: BinaryIO, xy: XY, count: int, angpix: float, *, mode: int = 2
+) -> None:
+    """Image stack profile, no volume, in-file normalization or extended header."""
+    bounds(xy, count)
+    require(mode in (2, 6), "unsupported MRC mode")
+    header = read_at(source, 0, 1024)
+    require(
+        struct.unpack_from("<4i", header) == (*xy, count, mode)
+        and header[208:212] == b"MAP "
+        and header[212:216] in (b"DD\0\0", b"DA\0\0")
+        and struct.unpack_from("<i", header, 108)[0] in (20140, 20141)
+        and struct.unpack_from("<ii", header, 88) == (0, 0)
+        and not any(header[96:108] + header[112:196])
+        and os.fstat(source.fileno()).st_size
+        == 1024 + math.prod(xy) * count * (4 if mode == 2 else 2),
+        "expected exact little-endian unextended MRC2014 image stack, check frame count, mode and length",
+    )
+    require(
+        struct.unpack_from("<3i", header, 64) == (1, 2, 3)
+        and struct.unpack_from("<3f", header, 52) == (90, 90, 90)
+        and struct.unpack_from("<3i", header, 16) == (0, 0, 0)
+        and struct.unpack_from("<3f", header, 196) == (0, 0, 0),
+        "unsupported MRC axes or origin",
+    )
+    _pitch(xy, angpix, header)
+
+
+def mrc_planes(
+    source: BinaryIO, xy: XY, count: int, angpix: float, *, mode: int = 2
+) -> Iterator[Plane]:
+    mrc_header(source, xy, count, angpix, mode=mode)
+    dtype = np.dtype("<f4" if mode == 2 else "<u2")
+    size = math.prod(xy) * dtype.itemsize
+    for i in range(count):
+        plane = np.frombuffer(
+            read_at(source, 1024 + i * size, size), dtype=dtype
+        ).reshape(xy[::-1])
+        require(np.isfinite(plane).all(), "nonfinite MRC plane")
+        yield plane
+
+
+def write_stack(
+    target: Path,
+    xy: XY,
+    count: int,
+    angpix: float,
+    planes: Iterable[Plane],
+    *,
+    mode: int = 2,
+    volume: bool = False,
+    origin_A: tuple[float, float, float] | None = None,
+    verify: bool = False,
+) -> tuple[str, ...]:
+    """Write a deterministic stack in one pass, including streaming statistics."""
+    bounds(xy, count)
+    require(
+        mode in (2, 6) and math.isfinite(angpix) and angpix > 0, "invalid output grid"
+    )
+    require(not volume or (mode == 2 and count > 1), "invalid volume type")
+    dtype = np.dtype("<f4" if mode == 2 else "<u2")
+    grid = (*xy, count if volume else 1)
+    h = bytearray(1024)
+    struct.pack_into("<4i", h, 0, *xy, count, mode)
+    struct.pack_into("<3i", h, 28, *grid)
+    struct.pack_into("<3f", h, 40, *(n * angpix for n in grid))
+    struct.pack_into("<3f", h, 52, 90, 90, 90)
+    struct.pack_into("<3i", h, 64, 1, 2, 3)
+    struct.pack_into("<i", h, 88, int(volume))
+    if origin_A is not None:
+        require(
+            volume and all(math.isfinite(v) for v in origin_A),
+            "expected a finite volume origin",
+        )
+        struct.pack_into("<3f", h, 196, *origin_A)
+    struct.pack_into("<i", h, 108, 20141)
+    h[208:216] = b"MAP DD\0\0"
+    hashes = []
+    low, high, total, squares = math.inf, -math.inf, 0.0, 0.0
+    with target.open("rb" if verify else "xb") as out:
+        if verify:
+            out.seek(len(h))
+        else:
+            out.write(h)
+        for i, plane in enumerate(planes):
+            require(
+                i < count and plane.shape == xy[::-1] and plane.dtype == dtype,
+                "unexpected output plane",
+            )
+            require(np.isfinite(plane).all(), "nonfinite output detector data")
+            low = min(low, float(np.min(plane)))
+            high = max(high, float(np.max(plane)))
+            total += float(plane.sum(dtype=np.float64))
+            squares += float(np.einsum("ij,ij->", plane, plane, dtype=np.float64))
+            ordered = np.ascontiguousarray(plane)
+            hashes.append(plane_sha256(ordered))
+            view = memoryview(ordered).cast("B")
+            if verify:
+                for offset in range(0, len(view), 1048576):
+                    part = view[offset : offset + 1048576]
+                    require(
+                        out.read(len(part)) == part,
+                        "staged pixel data disagree with replay",
+                    )
+            else:
+                out.write(view)
+        require(len(hashes) == count, "incomplete stack")
+        n = math.prod(xy) * count
+        struct.pack_into("<3f", h, 76, low, high, total / n)
+        struct.pack_into(
+            "<f", h, 216, math.sqrt(max(0.0, squares / n - (total / n) ** 2))
+        )
+        if verify:
+            require(not out.read(1), "trailing image samples")
+            out.seek(0)
+            require(out.read(len(h)) == h, "staged MRC header disagrees with replay")
+        else:
+            out.seek(0)
+            out.write(h)
+    return tuple(hashes)
+
+
+def _end_code(encoded: bytes) -> bytes:
+    """Handle a TIFF writer ending at the 11 to 12 bit LZW transition.
+
+    After the initial clear and 254 symbols, the next 512 symbols are
+    10-bit and 1024 are 11-bit. An 11-bit EOI at that exact transition
+    can be interpreted as a data code by a reader switching to 12 bits.
+    Verify the original framing and widen just that EOI for the decoder.
+    """
+    runs = ((255, 9), (512, 10), (1024, 11))
+    symbols = sum(n * width for n, width in runs)
+    padding = (-(symbols + 11)) % 8
+    if len(encoded) * 8 != symbols + 11 + padding:
+        return encoded
+    word = int.from_bytes(encoded, "big")
+    if word & ((1 << (11 + padding)) - 1) != 257 << padding:
+        return encoded
+    pos = len(encoded) * 8
+    for n, width in runs:
+        for _ in range(n):
+            first = pos == len(encoded) * 8
+            pos -= width
+            code = (word >> pos) & ((1 << width) - 1)
+            if (first and code != 256) or (not first and code in (256, 257)):
+                return encoded
+    revised = (((word >> pos) << 12) | 257) << (padding - 1)
+    return revised.to_bytes(len(encoded), "big")
+
+
+def tiff_planes(source: BinaryIO, xy: XY, count: int) -> Iterator[Plane]:
+    """Little-endian TIFF or BigTIFF, unsigned 16-bit grayscale, LZW strips."""
+    bounds(xy, count)
+    tf = library("tifffile")
+    ic = library("imagecodecs")
+    require(ic.LZW.available, "unavailable LZW codec")
+    size = os.fstat(source.fileno()).st_size
+    header = read_at(source, 0, 8)
+    big = header == b"II+\0\x08\0\0\0"
+    require(big or header[:4] == b"II*\0", "expected little-endian TIFF or BigTIFF")
+    source.seek(0)
+    previous = 16 if big else 8
+    try:
+        with tf.TiffFile(source, name="movie.tif") as t:
+            require(
+                len(t.pages) == count and t.is_bigtiff == big,
+                "TIFF frame count disagrees with exposure",
+            )
+            offsets = [page.offset for page in t.pages]
+            expected = int.from_bytes(
+                read_at(source, 8 if big else 4, 8 if big else 4), "little"
+            )
+            require(
+                offsets[0] == expected and len(set(offsets)) == count,
+                "invalid TIFF directory chain",
+            )
+            for i, page in enumerate(t.pages):
+                require(
+                    page.index == i
+                    and page.shape == xy[::-1]
+                    and page.dtype == np.dtype("<u2")
+                    and page.compression == 5
+                    and page.photometric == 1
+                    and page.samplesperpixel == 1
+                    and not page.is_tiled
+                    and not page.subifds
+                    and page.predictor in (1, 2)
+                    and page.tags.valueof(274, 1) == 1
+                    and page.tags.valueof(266, 1) == 1
+                    and page.tags.valueof(254, 0) == 0
+                    and not page.extrasamples,
+                    "unsupported TIFF frame layout, orientation or compression",
+                )
+                # Verify the end of the IFD chain even if a general reader
+                # would tolerate a missing directory or duplicate tag.
+                nbytes, width, word = (8, 20, 8) if big else (2, 12, 4)
+                tags = int.from_bytes(read_at(source, page.offset, nbytes), "little")
+                require(
+                    tags == len(set(page.tags.keys())) and 0 < tags <= 256,
+                    "invalid TIFF tag table",
+                )
+                link = int.from_bytes(
+                    read_at(source, page.offset + nbytes + width * tags, word), "little"
+                )
+                require(
+                    link == (offsets[i + 1] if i + 1 < count else 0),
+                    "invalid next TIFF frame",
+                )
+                rows = int(page.rowsperstrip)
+                require(
+                    rows >= 1
+                    and len(page.dataoffsets)
+                    == len(page.databytecounts)
+                    == (xy[1] + rows - 1) // rows,
+                    "incomplete TIFF strips",
+                )
+                plane = np.empty(xy[::-1], dtype="<u2")
+                for j, (start, n) in enumerate(
+                    zip(page.dataoffsets, page.databytecounts, strict=True)
+                ):
+                    first = j * rows
+                    end = min(first + rows, xy[1])
+                    expected_bytes = 2 * xy[0] * (end - first)
+                    require(
+                        start >= previous
+                        and 0 < n <= 2 * expected_bytes + 4096
+                        and start + n <= size,
+                        "overlapping or truncated TIFF strip",
+                    )
+                    previous = start + n
+                    encoded = read_at(source, start, n)
+                    # A decoder may pad a short strip or stop after filling its
+                    # destination. Check the clear and end codes as well as the
+                    # exact returned length, with space for an excess sample.
+                    tail = int.from_bytes(encoded[-3:], "big")
+                    padding = (tail & -tail).bit_length() - 1
+                    require(
+                        int.from_bytes(encoded[:2], "big") >> 7 == 256
+                        and 0 <= padding <= 8
+                        and (tail >> padding) & 511 == 257,
+                        "malformed LZW strip boundary",
+                    )
+                    decoded = ic.lzw_decode(_end_code(encoded), out=expected_bytes + 2)
+                    require(
+                        len(decoded) == expected_bytes,
+                        "short or excess decoded TIFF strip",
+                    )
+                    plane[first:end] = np.frombuffer(decoded, dtype="<u2").reshape(
+                        -1, xy[0]
+                    )
+                if page.predictor == 2:
+                    np.cumsum(plane, axis=1, dtype=np.uint16, out=plane)
+                yield plane
+    except (
+        TypeError,
+        IndexError,
+        RuntimeError,
+        KeyError,
+        OSError,
+        struct.error,
+        OverflowError,
+    ) as exc:
+        raise ValueError("invalid TIFF stream") from exc
+
+
+def gain_map(pixels: Plane, xy: XY, gain: "Gain") -> NDArray[np.float64]:
+    adjusted = pixels.T if gain.transpose else pixels
+    require(adjusted.shape == xy[::-1], "gain orientation does not match detector")
+    require(
+        np.isfinite(adjusted).all() and float(np.min(adjusted)) > 0,
+        "gain requires positive finite samples",
+    )
+    if gain.flip_x:
+        adjusted = adjusted[:, ::-1]
+    if gain.flip_y:
+        adjusted = adjusted[::-1, :]
+    scale = adjusted.astype(np.float64)
+    return scale if gain.operation == "multiply" else np.reciprocal(scale)
+
+
+def integrate(
+    planes: Iterable[Plane], scale: NDArray[np.float64], count: int, binning: int
+) -> Float:
+    """Static, gain-calibrated integration. No motion, dose weighting or implicit crop."""
+    h, w = scale.shape
+    require(
+        1 <= binning <= 8 and w % binning == h % binning == 0,
+        "binning must exactly tile the detector",
+    )
+    total = np.zeros_like(scale)
+    used = 0
+    for image in planes:
+        require(
+            image.shape == scale.shape and used < count,
+            "movie dimensions or count disagree with gain",
+        )
+        total += image * scale
+        used += 1
+    require(used == count and used > 0, "missing movie frames")
+    if binning > 1:
+        total = total.reshape(h // binning, binning, w // binning, binning).sum(
+            axis=(1, 3), dtype=np.float64
+        )
+    require(
+        np.isfinite(total).all() and np.abs(total).max() <= np.finfo(np.float32).max,
+        "overflow in calibrated sum",
+    )
+    return total.astype("<f4")

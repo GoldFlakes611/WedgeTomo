@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from . import bundle, calibration, intake_contract, mdoc
+from . import bundle, calibration, falcon, intake_contract, mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
@@ -152,6 +152,17 @@ class Acquisition(Record):
     prepared: Sampling
     metadata: Name
     nominal_axis_deg: Rotation | None
+
+
+class MovieAcquisition(Acquisition):
+    encoding: Literal["mrc2014-f32", "tiff-lzw-u16"]
+    sampling_note: Name
+    oriented_gain_sha256: Sha | None
+
+
+class FalconAcquisition(Acquisition):
+    readout: falcon.Readout
+    sampling_note: Name
 
 
 class Fit(Record):
@@ -317,6 +328,7 @@ class Focus(Record):
 class Treatment(Record):
     operation: Literal[
         "gain",
+        "integrate",
         "motion",
         "dose",
         "ctf",
@@ -567,7 +579,7 @@ class Member(Record):
     assets: tuple[Resource, ...]
     views: tuple[Exposure, ...] = Field(default=(), max_length=100000)
     frame: Detector | None = None
-    acquisition: Acquisition | None = None
+    acquisition: FalconAcquisition | MovieAcquisition | Acquisition | None = None
     fit: Fit | None = None
     p1_reference_A: tuple[Point, ...] = ()
     unlocated: tuple[Unlocated, ...] = ()
@@ -727,6 +739,65 @@ class Member(Record):
                         rel_tol=1e-6,
                     ),
                     "inconsistent acquisition binning",
+                )
+        if isinstance(self.acquisition, FalconAcquisition):
+            run = self.acquisition
+            data = run.readout
+            require(
+                self.stage == "context"
+                and not self.views
+                and not self.stack
+                and not self.aligned
+                and not self.volume
+                and not self.history
+                and not self.fit
+                and not self.gain
+                and not self.window
+                and self.axis_deg is None
+                and run.nominal_axis_deg is None
+                and run.binning == 1
+                and run.profile is None
+                and not run.serialem
+                and run.prepared == run.sampling
+                and run.sampling.angpix == data.pitch_A
+                and run.detector_xy == falcon.XY
+                and self.frame
+                and self.frame.xy == falcon.XY
+                and data.movie in files
+                and files[data.movie].kind == "movie"
+                and files[data.movie].branch == "original"
+                and data.histogram in files
+                and files[data.histogram].kind == "stack"
+                and files[data.histogram].branch == "original"
+                and files[data.histogram].size
+                == 1024 + len(data.groups) * falcon.PIXELS * 2
+                and files[data.movie].sha256 != files[data.histogram].sha256,
+                "EER is a detector histogram without tilt geometry or gain correction",
+            )
+        if isinstance(self.acquisition, MovieAcquisition):
+            run_movie = self.acquisition
+            require(
+                run_movie.profile is None
+                and not run_movie.serialem
+                and self.views
+                and self.axis_deg == run_movie.nominal_axis_deg
+                and (run_movie.oriented_gain_sha256 is not None)
+                == (self.gain is not None)
+                and all(
+                    v.frames
+                    and v.frames.movie in files
+                    and files[v.frames.movie].kind == "movie"
+                    for v in self.views
+                ),
+                "movie calibration or pixel links are incomplete",
+            )
+            if self.stage == "movies":
+                require(
+                    not self.history
+                    and run_movie.binning == 1
+                    and not self.window
+                    and run_movie.prepared == run_movie.sampling,
+                    "unexpected preprocessing on stored raw movies",
                 )
         if self.fit:
             require(

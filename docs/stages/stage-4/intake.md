@@ -1,0 +1,61 @@
+# Start from existing pixels
+
+Choose a stage deliberately. WedgeTomo does not infer whether an MRC file is a movie, a set of projections or a reconstructed volume from its extension or dimensions. Every input has a UTF-8 **wedge.intake/1** document. The original ledger, original files, checksums, published products and later processing steps stay linked. A project upgrade is required for new scientific results. Follow the [backup and migration guide](metadata.md) first.
+
+## Reproduce the examples
+
+Use a new output directory, CPython 3.12 on the qualified Ubuntu host and the tested constraints. The example's default run needs only the main package. The detector extra supplies TIFF and EER decoding. Native CPU reconstruction requires the [qualified IMOD installation](baseline.md) with IMOD_DIR set. The optional CPU proof below also uses the earlier RELION CPU engine.
+
+~~~bash
+python -m pip install -c requirements-tested.txt '.[detectors]'
+python -m pip check
+python scripts/stage4/intake_demo.py /tmp/entries --detectors
+python scripts/demo.py /tmp/proof
+python scripts/stage4/intake_demo.py /tmp/complete --cpu-proof /tmp/proof --detectors
+~~~
+
+The second intake example also reconstructs a controlled 31-view calibration twice. A padded detector grid with independently specified integer displacements and its already aligned counterpart must produce identical selected projections and tomograms. Check **summary.json**, the saved requests, **tilt-fitted-metadata.json** and **tilt-resampled-metadata.json**. Each path locates all twelve landmarks and checks the hand of four withheld points without registration. The calibration contains synthetic data. Neither command needs experimental images. The CLI example stores a sibling backup and reopens both types of volume after relocation.
+
+## Publish one acquisition
+
+Generate the machine-readable specification and inspect the examples under **assets/**. The following uses an independent project and the movie example created above.
+
+~~~bash
+wedge intake schema > /tmp/wedge-intake-schema.json
+wedge project create /tmp/my-project
+FILE=/tmp/entries/assets/mrc/mrc.json
+wedge intake preview /tmp/my-project "$FILE" > /tmp/intake-preview.json
+TOKEN=$(python -c 'import json; print(json.load(open("/tmp/intake-preview.json"))["receipt"])')
+wedge intake execute /tmp/my-project "$FILE" --expect "$TOKEN" > /tmp/intake-result.json
+wedge metadata project /tmp/my-project
+~~~
+
+Files have a relative **path** and a lowercase hexadecimal SHA-256 over the complete file. The base directory defaults to the document's parent. Supply **--assets DIR** to both commands to select a separate base. Preview reads the ledger, checksums, installation and image layout without creating a job. The receipt binds these inputs and project identity. **--save** on execute creates a job for later execution. WedgeTomo stages private copies. Changes in sources or dependencies invalidate the plan. EER frame decoding and the detector histogram checks complete during execution. A failed attempt publishes no image or snapshot.
+
+Python uses **wedgetomo.intake.preview(project, file, assets=...)** and **intake.ingest(project, file, expected=..., assets=..., save=False)** with pathlib paths. Supply the returned revision to a new [processing request](services.md). Every downstream task uses its own pinned revision. The JSON in **/tmp/entries/mrc-integrate.json** pins the example project, so replace its revision when working in another project.
+
+## Conventions and profiles
+
+Set **format**, **series** and **source**. Each series source has the physical pixel pitch in Å, its basis in **sampling_note**, the nominal acquisition axis, optics, XY dimensions and a view ledger. A view has a unique ID, zero-based stored section and one-based acquisition rank. Use a dense permutation starting at one. Give the measured tilt in degrees, optionally the acquisition timestamp, prior dose and exposure in electrons/Å². Supply null for unknown doses and for an included view's exclusion reason. An excluded row keeps its dose and exposure identity. Projection order follows the declared sections after exclusions. Equal angles do not identify the same exposure.
+
+| source.kind | Evidence required | Processing boundary |
+|---|---|---|
+| movies | Each view names one MRC2014 or TIFF movie, file digest, frame count and dose history. Supply a verified gain for static integration. | **wedge.integrate** produces one unweighted sum per exposure. |
+| eer | Falcon 4 EER v1 detector movie and grouping, with separate sampling, exposure and allocation declarations. | Detector counts only. No angle, gain or alignment inferred. |
+| views | An ordered list of corrected float32 images with a file and plane digest for every ID. | **wedge.stack** assembles the included views. |
+| unaligned | Corrected stack and complete section-to-ID ledger with plane digests. | Enter at alignment. Preview the producer's requirements before dispatch. |
+| fitted | Exact unresampled stack, its digest repeated in **source_sha256**, producer, target dimensions and global maps for every ID. | **wedge.resample** applies a fit once. **imod.tilt** can also consume it directly. |
+| resampled | Stored aligned float32 stack, fixed aligned Y axis, angle ledger, producer and section digests. | Reconstruct directly. No original transforms are available for reverse mapping. |
+| volume | MRC2014 map, XYZ dimensions, pitch, axes, origin and optional projection linkage. | Inspect, export or transfer. A standalone map cannot supply alignment or original pixels. |
+
+**Image stacks.** Use mode 2 little-endian float32 MRC2014 image stacks with an orthogonal XYZ grid, zero starts and origin, ispg 0, mz 1, no extended header and matching sampling. A plane digest covers just the contiguous little-endian samples in increasing stored row, then column order. For **views**, **unaligned**, **fitted** and **resampled**, declare motion-corrected unweighted projections with no prior CTF correction. State how they were prepared and whether gain was applied. Unavailable historical settings remain gaps.
+
+**Movies.** Set encoding to **mrc2014-f32** or **tiff-lzw-u16**. TIFF is little-endian TIFF or BigTIFF, strip-based, grayscale, orientation 1, optional horizontal predictor. The latter needs tifffile 2026.12.12 and imagecodecs 2026.11.11. Each movie has ordered frame indices from zero. Supply per-frame doses or an explicit uniform dose for a known exposure. For calibration, first transpose the positive float32 gain if declared, then reverse columns for flip_x and rows for flip_y. Supply the plane digest of this oriented gain as **oriented_sha256**. Apply **multiply** or **divide** to every frame before summing. Integer area binning sums complete squares starting at pixel zero, without cropping or motion correction. Values outside representable float32 are rejected. The unfiltered exposure record survives assembly.
+
+**EER.** The qualified **falcon4-65001-native** encoding is single-strip little-endian BigTIFF, 4096², seven-bit empty runs, two subpixel bits per axis and orientation tag 2. Keep the stored detector raster. Require contiguous frame IDs, monotone times, verified skip symbols, terminal coverage, zero padding and per-frame event density consistent with metadata. Write an unscaled mode 6 uint16 MRC count stack and preserve half-open groups including the tail. **allocation** can be **none** or **uniform-header**. The latter explicitly apportions the header's total e/pixel divided by the squared pitch according to each group's fraction of the frames. Keep the catalogue's nominal exposure, header value, individual frame tags and observed counts distinct. For the detector-only 13353 sample, 1,148 frames in groups of 40 give 28 full groups and a group of 28. The deposited gain does not match the named calibration. No gain or super-resolution rendering is supported by this profile.
+
+**Global alignment.** Use a centered, forward, orientation-preserving rigid transformation in pixels from source to aligned detector. Pixel centers have zero-based coordinates. Subtract the source midpoint, rotate, translate by the stated XY displacement and add the target midpoint. The midpoint on either axis is (size − 1)/2. WedgeTomo samples through the inverse with bilinear weights and zero extension. A forward-only local field cannot be silently converted to this profile. The original data survive in the fitted result.
+
+**Fixed CPU reconstruction.** The IMOD 5.1.12 CPU profile uses 3–511 strictly monotone angles within ±85° at least 0.001° apart. Use an even 32–2048 pixel width and height and even depth 2–512. The selected input and output each have a 512 MiB pixel limit. The profile uses aligned Y, linear backprojection, no cosine stretching, an unweighted branch, no CTF correction and the IMOD radial ramp at 0.35 cycles/pixel with Gaussian sigma 0.035. Effective cutoff reflects the native integer bin. Angular compensation uses the two nearest increments with relative weights 3 and 1. The native control, log, exact input, angles and perpendicular output remain available. The latter is stored as X, negative Z, Y. Flip the depth axis after permutation to get the published XYZ volume. Its first voxel center in Å is −(size − 1) × pitch / 2 on each axis. WedgeTomo checks a separate Fourier calculation at up to 343 physical positions before publishing. Reject peak or RMS deviations above 0.001 or 0.0002 of peak density, respectively. See the [verification protocol](verification.md).
+
+**Maps.** Volumes have mode 2, ispg 1, full XYZ grid, zero starts and no extended header. Set **origin_A** to the XYZ coordinates of the first voxel center matching the header. It defaults to zero. Leave historical producer, algorithm and weighting unset unless known. For a standalone volume supply null **projections** and **parent_sha256** with an empty **included** list. A linked volume embeds a complete resampled source, its exact digest and matching included IDs, XY dimensions and sampling. Exported images are available in the job's outputs directory. The immutable project object and **job.wtmd** remain authoritative for transfer with the [metadata commands](metadata.md).

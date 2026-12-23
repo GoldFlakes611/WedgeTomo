@@ -8,3 +8,7 @@ pydantic-core==2.50.5
 pytest==9.2.0
 mypy==2.5.0
 ruff==0.17.7
+
+# Optional detector profile, Python 3.12+.
+imagecodecs==2026.11.11
+tifffile==2026.12.12

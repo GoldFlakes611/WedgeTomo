@@ -24,7 +24,7 @@ from .storage import digest, encode
 
 CPU = "cpu"
 GPU = "cuda"
-READY = "fully-supported"
+READY: Verdict = "fully-supported"
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -59,6 +59,22 @@ class Exclusions(Record):
         Setting(name="reason", value=self.reason)
         Setting(name="ids", value=tuple(self.ids))
         return self
+
+
+class Integration(Record):
+    gain: Literal["declared"] = "declared"
+    binning: int = Field(
+        default=1, ge=1, le=8, description="Integer side length of each area sum"
+    )
+
+
+class Assembly(Record):
+    order: Literal["included"] = "included"
+
+
+class Interpolation(Record):
+    kernel: Literal["bilinear"] = "bilinear"
+    boundary: Literal["zero-extension"] = "zero-extension"
 
 
 class Motion(Record):
@@ -197,6 +213,12 @@ class Profile:
 
 
 def resolve(item: Binary) -> Path | None:
+    # Use the same IMOD installation as earlier CPU attempts, even when
+    # another distribution's tilt executable appears first on PATH.
+    if item.name == "tilt" and (imod := os.environ.get("IMOD_DIR")):
+        base = Path(imod)
+        require(base.is_absolute(), "IMOD_DIR must be absolute")
+        return base / "bin" / item.name
     # A package-specific installation may supply paths outside the common PATH.
     if item.variable and (configured := os.environ.get(item.variable)):
         path = Path(configured)
@@ -293,10 +315,37 @@ def installation() -> list[FileIdentity]:
     ]
 
 
+def imod_installation() -> FileIdentity:
+    """Check the configured IMOD release and executable without invoking a backend."""
+    marker = "IMOD installation"
+    try:
+        configured = os.environ.get("IMOD_DIR")
+        path = resolve(TILT[0])
+        if not configured or not path:
+            return FileIdentity(name=marker, sha256=None, state="missing")
+        base = Path(configured).resolve(strict=True)
+        info = base / "VERSION"
+        same = (
+            path.samefile(base / "bin" / "tilt")
+            and info.is_file()
+            and info.stat().st_size <= 128
+            and info.read_text().strip() == IMOD_RELEASE
+        )
+        return FileIdentity(
+            name=marker,
+            sha256=digest(info) if same else None,
+            state="verified" if same else "different-build",
+        )
+    except (OSError, ValueError, RuntimeError):
+        return FileIdentity(name=marker, sha256=None, state="unusable")
+
+
 def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
+    if profile.key == "imod.tilt":
+        files.append(imod_installation())
     files.extend(installation())
     states = {item.state for item in files}
     return Runtime(
@@ -376,6 +425,7 @@ RELION = (
 
 G0 = "docs/stages/stage-4/baseline.md"
 G2 = "docs/stages/stage-4/services.md"
+G3 = "docs/stages/stage-4/intake.md"
 ADAPTER = "wedge.science/1"
 WARP_RELEASE = "2.0.0dev41"
 RELION_RELEASE = "5.1.1 e7823d2"
@@ -423,6 +473,48 @@ def _profiles() -> tuple[Profile, ...]:
             "Keep acquisition doses and at least one included view. Reject volume inputs.",
             G2,
             "fully-supported",
+        ),
+        Profile(
+            "wedge.integrate",
+            "integrate",
+            "wedgetomo",
+            __version__,
+            CPU,
+            "movies",
+            Integration,
+            ("integrated views",),
+            "Apply the verified gain, sum all static frames and bin by exact integer area sums. No motion correction.",
+            G3,
+            "fully-supported",
+            memory_mib=2048,
+        ),
+        Profile(
+            "wedge.stack",
+            "stack",
+            "wedgetomo",
+            __version__,
+            CPU,
+            "views",
+            Assembly,
+            ("stack.mrc",),
+            "Assemble unweighted views in the declared projection order, preserving all exposures.",
+            G3,
+            "fully-supported",
+            memory_mib=1024,
+        ),
+        Profile(
+            "wedge.resample",
+            "resample",
+            "wedgetomo",
+            __version__,
+            CPU,
+            "alignment",
+            Interpolation,
+            ("aligned.mrc",),
+            "Apply an equal-pitch rigid fit once with bilinear sampling and zero extension. Retain the source.",
+            G3,
+            "fully-supported",
+            memory_mib=1024,
         ),
         Profile(
             "warp.motion",
@@ -514,10 +606,18 @@ def _profiles() -> tuple[Profile, ...]:
             CPU,
             "alignment",
             Reconstruction,
-            ("tomogram",),
-            "Reconstruct once from a fixed alignment. Do not refit or repeat corrections.",
-            G0,
+            (
+                "reconstruction.mrc",
+                "tilt-raw.mrc",
+                "angles.tlt",
+                "tilt.in",
+                "tilt-input.mrc",
+            ),
+            "One fixed global alignment, linear CPU ramp, even unweighted projections, no CTF correction.",
+            G3,
+            verdict=READY,
             binaries=TILT,
+            memory_mib=1536,
         ),
         Profile(
             "imod.tilt-gpu",

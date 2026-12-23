@@ -1,11 +1,11 @@
 """Read-only MRC2014 volume inspection on a single supported physical grid."""
 
 import math
+import os
 import struct
 from pathlib import Path
-from typing import Literal, Self
+from typing import BinaryIO, Literal, Self
 
-import mrcfile
 import numpy as np
 from pydantic import model_validator
 
@@ -50,7 +50,19 @@ class Density(Record):
 def inspect(path: Path, *, mask: bool, angpix: float | None = None) -> Density:
     """No implicit axis changes, re-centering, thresholding or resampling."""
     with path.open("rb") as f:
-        header = f.read(1024)
+        return inspect_stream(f, mask=mask, angpix=angpix)
+
+
+def inspect_stream(
+    source: BinaryIO,
+    *,
+    mask: bool,
+    angpix: float | None = None,
+    origin_A: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> Density:
+    """Verify the header and all density samples on the same open file."""
+    source.seek(0)
+    header = source.read(1024)
     require(len(header) == 1024 and header[208:212] == b"MAP ", "expected MRC2014 map")
     x, y, z, mode = struct.unpack_from("<4i", header)
     require(
@@ -59,12 +71,17 @@ def inspect(path: Path, *, mask: bool, angpix: float | None = None) -> Density:
         and header[212:214] in (b"DA", b"DD")
         and struct.unpack_from("<i", header, 108)[0] in (20140, 20141)
         and struct.unpack_from("<ii", header, 88) == (1, 0)
-        and path.stat().st_size == 1024 + 4 * x * y * z,
+        and os.fstat(source.fileno()).st_size == 1024 + 4 * x * y * z,
         "expected unextended little-endian float32 MRC2014 volume",
     )
     require(
         struct.unpack_from("<3i", header, 16) == (0, 0, 0)
-        and struct.unpack_from("<3f", header, 196) == (0, 0, 0),
+        and all(
+            math.isfinite(x) and math.isclose(x, y, rel_tol=1e-7)
+            for x, y in zip(
+                struct.unpack_from("<3f", header, 196), origin_A, strict=True
+            )
+        ),
         "unsupported map origin or start",
     )
     require(
@@ -90,14 +107,19 @@ def inspect(path: Path, *, mask: bool, angpix: float | None = None) -> Density:
         angpix = sampling[0]
     if angpix is None or not math.isfinite(angpix) or angpix <= 0:
         raise ValueError("invalid map sampling")
-    grid = Grid(shape_xyz=(x, y, z), angpix=angpix)
+    grid = Grid(shape_xyz=(x, y, z), angpix=angpix, origin_A=origin_A)
     lo, hi, binary = math.inf, -math.inf, True
-    with mrcfile.mmap(path, mode="r") as mrc:
-        for plane in mrc.data:
-            require(np.isfinite(plane).all(), "nonfinite map")
-            lo, hi = min(lo, float(plane.min())), max(hi, float(plane.max()))
-            if mask:
-                binary &= bool(np.all((plane == 0) | (plane == 1)))
+    remaining = x * y * z * 4
+    while remaining:
+        chunk = source.read(min(remaining, 8 * 1024 * 1024))
+        require(chunk and len(chunk) % 4 == 0, "truncated map")
+        remaining -= len(chunk)
+        samples = np.frombuffer(chunk, dtype="<f4")
+        require(np.isfinite(samples).all(), "nonfinite map")
+        lo, hi = min(lo, float(samples.min())), max(hi, float(samples.max()))
+        if mask:
+            binary &= bool(np.all((samples == 0) | (samples == 1)))
+    require(not source.read(1), "trailing map data")
     require(lo < hi, "empty or constant map")
     if mask:
         require(0 <= lo and hi <= 1, "mask values must be in [0,1]")

@@ -1,0 +1,35 @@
+"""CLI bindings for explicit exposure ledgers."""
+
+import argparse
+from pathlib import Path
+
+from . import entry, intake
+
+
+def add(parent: argparse.ArgumentParser) -> None:
+    commands = parent.add_subparsers(dest="action", required=True)
+    commands.add_parser("schema", help="print the input document schema")
+    for mode in ("preview", "execute"):
+        cmd = commands.add_parser(mode)
+        cmd.add_argument("project", type=Path)
+        cmd.add_argument("file", type=Path)
+        cmd.add_argument(
+            "--assets",
+            type=Path,
+            help="asset directory, default is the document directory",
+        )
+        if mode == "execute":
+            cmd.add_argument(
+                "--expect", required=True, help="receipt from a matching preview"
+            )
+            cmd.add_argument("--save", action="store_true", help="save without running")
+
+
+def dispatch(a: argparse.Namespace) -> object:
+    if a.action == "schema":
+        return entry.Request.model_json_schema()
+    if a.action == "preview":
+        return intake.preview(a.project, a.file, assets=a.assets)
+    return intake.ingest(
+        a.project, a.file, expected=a.expect, assets=a.assets, save=a.save
+    )

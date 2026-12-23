@@ -17,6 +17,9 @@ from .storage import Record, encode, transaction
 
 
 def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
+    commands: list[list[str]] = []
+    outputs: list[list[str]] = []
+    software = {"wedgetomo": __version__}
     if c.kind == "science-set":
         g = Gather.model_validate(c.parameters)
         result = {"kind": f"science-{g.purpose}", "metadata": g.model_dump(mode="json")}
@@ -24,6 +27,12 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
         p = Process.model_validate(c.parameters)
         profile = profiles.get(p.profile)
         member, _ = links.load(db, p, c)
+        if p.profile == "imod.tilt":
+            from . import tilt_job
+
+            commands = [tilt_job.command()]
+            outputs = [[tilt_job.RAW]]
+            software["tilt"] = profile.build
         result = {
             "kind": "science-result",
             "metadata": {
@@ -35,9 +44,9 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
             },
         }
     return {
-        "commands": [],
-        "outputs": [],
-        "software": {"wedgetomo": __version__},
+        "commands": commands,
+        "outputs": outputs,
+        "software": software,
         "inherited": inherited,
         "product": result,
     }
@@ -178,6 +187,12 @@ def expected(
     return replace(payload, execution=_execution(c)), meta, outputs
 
 
+def _images(process: Process) -> bool:
+    from . import image_steps
+
+    return process.profile in image_steps.PROFILES or process.profile == "imod.tilt"
+
+
 def execute(ctx: Execution, c: Recipe) -> Product:
     with transaction(ctx.root, reading=True) as db:
         require(
@@ -185,7 +200,20 @@ def execute(ctx: Execution, c: Recipe) -> Product:
             "stale scientific inputs",
         )
         product = ctx.plan["product"]
-        payload, meta, texts = expected(db, c, product)
+        process = Process.model_validate(c.parameters) if c.kind == "process" else None
+        if process and _images(process):
+            source, data = links.load(db, process, c)
+        else:
+            process = None
+            payload, meta, texts = expected(db, c, product)
+    if process:
+        if process.profile == "imod.tilt":
+            from . import tilt_job
+
+            return tilt_job.execute(ctx, c, process, source, data, _execution(c))
+        from .image_products import execute as calculate
+
+        return calculate(ctx, c, process, source, data, _execution(c))
     files: dict[str, Path] = {}
     for role, content in texts.items():
         ctx.check()
@@ -207,6 +235,11 @@ def validate(
 ) -> None:
     """Re-evaluate after copying, before sealing the job and releasing its outputs."""
     original = plan(db, c, ctx.plan["inherited"])["product"]
+    if c.kind == "process" and _images(Process.model_validate(c.parameters)):
+        from .image_products import validate as check_images
+
+        check_images(ctx, c, original, product)
+        return
     payload, meta, texts = expected(db, c, original)
     require(
         original == ctx.plan["product"]

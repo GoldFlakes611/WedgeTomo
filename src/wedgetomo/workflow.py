@@ -154,6 +154,10 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
             parent = inherited["alignment"]
             recheck_alignment(root, parent, adapter.series(root, parent))
         return adapter.plan(root, inherited, launch=launch)
+    if c.kind == "intake":
+        from .intake import plan as intake_plan
+
+        return intake_plan(c)
     if c.kind == "metadata-import":
         from .transfer import plan as transfer_plan
 
@@ -190,6 +194,10 @@ def execute(ctx: Execution, c: Recipe) -> Product:
         from .adapters import resolve
 
         return resolve(c).execute(ctx)
+    if c.kind == "intake":
+        from .intake import execute as run_intake
+
+        return run_intake(ctx, c)
     if c.kind == "metadata-import":
         from .transfer import execute as import_metadata
 
@@ -274,6 +282,10 @@ def validate(
         from .processing import validate as check_product
 
         check_product(ctx, db, c, product)
+    elif c.kind == "intake":
+        from .intake import validate as validate_intake
+
+        validate_intake(ctx, c, product)
     elif c.kind == "metadata-import":
         from .transfer import validate as validate_transfer
 

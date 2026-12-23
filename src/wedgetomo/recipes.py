@@ -70,6 +70,28 @@ class Import(Record):
         return self
 
 
+class Intake(Record):
+    project: Revision
+    source_files: dict[Name, Name]
+    source: Name
+    assets: Name
+    sha256: Sha
+    runtime: Sha
+
+    @model_validator(mode="after")
+    def original(self) -> Self:
+        from pathlib import Path
+
+        require(
+            Path(self.source).is_absolute()
+            and Path(self.assets).is_absolute()
+            and self.source_files
+            and all(Path(f).is_absolute() for f in self.source_files.values()),
+            "expected absolute intake paths",
+        )
+        return self
+
+
 class Transfer(Record):
     source: Name
     sha256: Sha
@@ -144,6 +166,7 @@ SETTINGS: dict[str, type[Record]] = {
     "measured-imod": Weighted,
     "measured-relion": Unweighted,
     "import": Import,
+    "intake": Intake,
     "metadata-import": Transfer,
     "exclude": Exclude,
     "collect": Collection,
@@ -157,6 +180,7 @@ FOLDERS = {
     "measured-imod": "ReconstructTomograms",
     "measured-relion": "ReconstructTomograms",
     "import": "Import",
+    "intake": "Intake",
     "metadata-import": "MetadataImport",
     "exclude": "ExcludeTiltImages",
     "collect": "Collections",
@@ -173,6 +197,7 @@ class Recipe(Record):
         "science-set",
         "import",
         "metadata-import",
+        "intake",
         "exclude",
         "collect",
         "extract-volume",
@@ -217,7 +242,7 @@ class Recipe(Record):
             sources = Gather.model_validate(p).pins()
             require(self.pins == sources, "choices and frozen inputs disagree")
             return {key: {"published scientific revision"} for key in sources}
-        if self.kind == "metadata-import":
+        if self.kind in ("intake", "metadata-import"):
             return {}
         if self.kind == "import":
             roles: dict[str, set[str]] = {}

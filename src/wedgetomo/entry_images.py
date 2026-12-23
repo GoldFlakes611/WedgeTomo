@@ -1,6 +1,8 @@
 """Check Wedge-produced image bindings and section order during standalone readback."""
 
 import hashlib
+import math
+import re
 from pathlib import Path
 
 from . import pixelio, snapshot
@@ -12,6 +14,7 @@ from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
 OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT
+TABLES = {"wedge.coordinates", "wedge.rigid-table"}
 
 
 def _roles(operation: str, m: s.Member) -> set[str]:
@@ -45,6 +48,19 @@ def _roles(operation: str, m: s.Member) -> set[str]:
     return {"tilt-input.mrc", "reconstruction.mrc"}
 
 
+def arguments(execution: s.Execution) -> Record:
+    """Restore list-valued settings from the flat portable representation."""
+    requested = {
+        p.name: p.model_dump(mode="json")["value"] for p in execution.requested
+    }
+    if execution.operation == "wedge.coordinates" and "points_px" in requested:
+        points = requested["points_px"]
+        if not isinstance(points, list) or len(points) % 2:
+            raise ValueError("invalid portable coordinate pairs")
+        requested["points_px"] = [points[i : i + 2] for i in range(0, len(points), 2)]
+    return requested
+
+
 def _execution(execution: s.Execution, m: s.Member) -> None:
     """Recover v1 settings from the request and outputs without opening a producer."""
     from . import processing, profiles
@@ -52,7 +68,7 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
 
     operation = execution.operation
     profile = profiles.get(operation)
-    requested = {p.name: p.value for p in execution.requested}
+    requested = arguments(execution)
     params = profile.parameters(requested)
     normal = processing._values(params)
     settings = tuple(p for p in execution.effective if p.name not in SEALS)
@@ -74,7 +90,8 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         and not execution.wrappers
         and execution.builds[0].name == "wedgetomo"
         and execution.builds[0].sha256
-        and execution.requested == processing._values(requested),
+        and tuple(map(snapshot.canonical, execution.requested))
+        == tuple(map(snapshot.canonical, processing._values(requested))),
         "unrecognized image execution, settings or resource record",
     )
     if operation in TILT:
@@ -89,6 +106,7 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
             tuple(v.effective_deg for v in stack.views),
             params["thickness_px"],
         )
+        tilt_job.check_geometry(cfg)
         applied = m.aligned == tilt_job.INPUT
         files = m.resources()
         parents = tuple(
@@ -125,6 +143,14 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         normal = expected.effective
     else:
         builds = ["wedgetomo"]
+        if operation == "wedge.exclude":
+            by_id = {v.id: v.exclusion for v in m.views}
+            require(
+                m.stage not in ("context", "volume")
+                and m.included
+                and all(by_id.get(uid) == params["reason"] for uid in params["ids"]),
+                "requested exclusion IDs or reason disagree with published views",
+            )
         if operation == "wedge.integrate":
             if not isinstance(m.acquisition, s.MovieAcquisition) or not m.gain:
                 raise ValueError("missing integrated movie calibration")
@@ -174,6 +200,12 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     execution = (*p.upstream, p.execution)[0]
     operation = execution.operation
     if operation not in OPERATIONS:
+        from .intake_pixels import MANIFEST
+
+        if MANIFEST in member.resources() and (
+            operation in TABLES or operation == "wedge.exclude"
+        ):
+            _execution(execution, member)
         return
     outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     files = member.resources()
@@ -198,6 +230,36 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     _execution(execution, member)
 
 
+def _domain(operation: str, m: s.Member, values: Record) -> None:
+    expected = {"plane_sha256"}
+    if operation in TILT:
+        if not m.volume or not m.density:
+            raise ValueError("missing reconstruction density")
+        rms = ("rms_error", "interior_rms_error", "anchor_rms_error")
+        numbers = ("minimum", "maximum", "peak_error", *rms)
+        expected.update(("samples", "resampling_count", *numbers))
+        if operation == "imod.tilt-gpu":
+            expected.add("gpu")
+        require(
+            type(values.get("samples")) is int
+            and values["samples"] == math.prod(m.volume.shape_xyz)
+            and type(values.get("resampling_count")) is int
+            and values["resampling_count"] == int(m.aligned == "tilt-input.mrc")
+            and all(
+                type(values.get(k)) is float and math.isfinite(values[k])
+                for k in numbers
+            )
+            and (values["minimum"], values["maximum"])
+            == (m.density.minimum, m.density.maximum)
+            and 0 <= values["peak_error"] <= 0.001
+            and all(
+                0 <= values[k] <= min(0.0002, values["peak_error"] + 1e-15) for k in rms
+            ),
+            "invalid reconstruction measurements, extrema or resampling count",
+        )
+    require(values.keys() == expected, "missing or unexpected image measurements")
+
+
 def _measurements(
     root: Path, operation: str, m: s.Member, record: s.Resource
 ) -> Record:
@@ -219,6 +281,7 @@ def _measurements(
         "image record disagrees with producer or projection order",
     )
     assert isinstance(meta, dict)
+    _domain(operation, m, meta["measurements"])
     if operation == "imod.tilt-gpu":
         from . import cuda_events, gpu_record, requests
 
@@ -240,21 +303,25 @@ def _measurements(
     planes = meta["measurements"].get("plane_sha256")
     if not isinstance(planes, dict) or planes.keys() != _roles(operation, m):
         raise ValueError("missing or unexpected image section records")
-    return planes
+    result: Record = meta["measurements"]
+    return result
 
 
-def verify_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
+def verify_record(
+    root: Path, data: snapshot.Snapshot, present: set[str]
+) -> Record | None:
     """Use the original output record even after repeated project transfers."""
     p = data.header.provenance
     operation = (*p.upstream, p.execution)[0].operation
     if operation not in OPERATIONS:
-        return
+        return None
     m = next(iter(data.members.values()))
     outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     record = outputs["record.json"]
     if record.path not in present:
-        return
-    planes = _measurements(root, operation, m, record)
+        return None
+    values = _measurements(root, operation, m, record)
+    planes = values["plane_sha256"]
     frame = m.frame
     if not frame:
         raise ValueError("produced image lacks a detector")
@@ -269,7 +336,11 @@ def verify_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> Non
             n = len(m.included) if name == "stack.mrc" else 1
         pixelio.bounds((w, h), n)
         require(
-            isinstance(hashes, list) and len(hashes) == n,
+            isinstance(hashes, list)
+            and len(hashes) == n
+            and all(
+                isinstance(h, str) and re.fullmatch("[a-f0-9]{64}", h) for h in hashes
+            ),
             "incomplete image section ledger",
         )
         asset = outputs[name]
@@ -283,6 +354,7 @@ def verify_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> Non
                     hashlib.sha256(actual).hexdigest() == expected,
                     f"output section {i} disagrees with image record for {name}",
                 )
+    return values
 
 
 def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:

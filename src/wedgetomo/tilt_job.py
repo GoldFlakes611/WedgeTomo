@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -107,20 +108,9 @@ def parameters(m: s.Member, p: Record) -> Parameters:
     )
     rows = view_order(m)
     angles = tuple(v.effective_deg for v in rows)
-    # Compare the exact fixed-point increments written into angles.tlt.
-    ticks = tuple(int(f"{a:.12f}".replace(".", "")) for a in angles)
     require(
         all(v.projection_A and not (v.transform and v.transform.local) for v in rows),
         "expected fixed single-axis projections without local deformation",
-    )
-    require(
-        3 <= len(rows) <= 511
-        and max(abs(a) for a in angles) <= 85
-        and (
-            all(b - a >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
-            or all(a - b >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
-        ),
-        "expected 3 to 511 monotone tilt angles within ±85 degrees, spaced at least 0.001 degree",
     )
     stack = Stack.from_member(m, aligned=m.aligned is not None)
     frame = stack.frame
@@ -139,13 +129,32 @@ def parameters(m: s.Member, p: Record) -> Parameters:
             ),
             "expected common equal-pitch source and target grids",
         )
+    cfg = Parameters(frame, angles, params.thickness_px)
+    check_geometry(cfg)
+    return cfg
+
+
+def check_geometry(cfg: Parameters) -> None:
+    """Apply the native projection bounds before launch and on portable replay."""
+    frame, angles, depth = cfg.frame, cfg.angles, cfg.depth
+    profiles.Reconstruction(thickness_px=depth)
+    # Compare the exact fixed-point increments written into angles.tlt.
+    ticks = tuple(int(f"{a:.12f}".replace(".", "")) for a in angles)
+    require(
+        3 <= len(angles) <= 511
+        and max(abs(a) for a in angles) <= 85
+        and (
+            all(b - a >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
+            or all(a - b >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
+        ),
+        "expected 3 to 511 monotone tilt angles within ±85 degrees, spaced at least 0.001 degree",
+    )
     require(
         all(n % 2 == 0 and 32 <= n <= 2048 for n in frame.xy)
-        and math.prod(frame.xy) * max(params.thickness_px, len(rows)) <= 2**27
+        and math.prod(frame.xy) * max(depth, len(angles)) <= 2**27
         and 0.01 <= frame.angpix <= 10000,
         "expected even 32–2048 pixel sides, 0.01–10000 Å pitch and at most 512 MiB each for selected stack and volume",
     )
-    return Parameters(frame, angles, params.thickness_px)
 
 
 def assess(test: "Conversion", root: Path, p: Record, ready: bool) -> None:
@@ -318,17 +327,24 @@ def execute(
     )
     with (work / LOG).open("x", encoding="utf8") as f:
         f.write(text)
-    tilt_control.check_log(
-        text,
-        *cfg.frame.xy,
-        cfg.depth,
-        gpu=gpu,
-        angles=cfg.angles,
-        pitch=cfg.frame.angpix,
-    )
-    details = tilt_control.sample(
-        work / INPUT, work / RAW, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
-    )
+    with (work / INPUT).open("rb") as inputs, (work / RAW).open("rb") as native:
+        # Diagnose a malformed native volume before comparing the log to it.
+        header = native.read(1024)
+        tilt_control.layout(
+            header, os.fstat(native.fileno()).st_size, cfg.frame, cfg.depth
+        )
+        tilt_control.check_log(
+            text,
+            *cfg.frame.xy,
+            cfg.depth,
+            gpu=gpu,
+            angles=cfg.angles,
+            pitch=cfg.frame.angpix,
+            headers=(inputs.read(1024), header),
+        )
+        details = tilt_control.sample_stream(
+            inputs, native, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
+        )
 
     def store(target: Writer) -> s.Resource:
         return target.stack(

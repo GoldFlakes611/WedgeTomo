@@ -1,16 +1,19 @@
 """Independent physical readback of IMOD's linear, perpendicular reconstruction."""
 
 import math
+import os
 import re
 import struct
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 import mrcfile
 import numpy as np
 from numpy.typing import NDArray
 
+from . import pixelio
 from .fields import Detector
 from .geometry import require
 from .storage import Record
@@ -27,81 +30,104 @@ def check_log(
     depth: int,
     *,
     gpu: bool = False,
-    angles: tuple[float, ...] = (),
-    pitch: float | None = None,
+    angles: tuple[float, ...],
+    pitch: float,
+    headers: tuple[bytes | None, bytes | None] = (None, None),
 ) -> None:
-    displayed = float(np.float32(cutoff(width)))
-    require(
-        all(
-            text.count(line) == 1
-            for line in (
-                "Output map is sectioned perpendicular to the tilt axis",
-                "Cosine stretching is disabled",
-                f"Thickness of reconstructed slice is {depth} pixels.",
-                f"Radial weighting function Gaussian starts at cutoff = {displayed:.4f}  sigma = 0.0350",
-                "Final reconstruction file: tilt-raw.mrc",
-                f"Reconstruction of {height} slices complete.",
-            )
-        )
-        and text.splitlines().count("Using GPU for backprojection") == int(gpu)
-        and text.lower().count("using gpu") == int(gpu)
-        and not any(
-            x in text.lower()
-            for x in (
-                "error:",
-                "warning:",
-                "fallback",
-                "fall back",
-                "failed",
-                "using cpu",
-                "reverting to cpu",
-                "out of memory",
-            )
-        ),
-        "unexpected IMOD mode or incomplete reconstruction",
-    )
-    if gpu:
-        # tilt.cpp prints the single-precision angle array in view order,
-        # eight values per line. unit_header.c reports four significant
-        # figures for pitch. Keep the exact values in the controls and MRCs.
-        lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    """Match the complete IMOD 5.1.12 log for this fixed mode, in order."""
+    lines = iter(" ".join(line.split()) for line in text.splitlines() if line.strip())
+
+    def exact(expected: str) -> None:
         require(
-            pitch
-            and angles
-            and not re.search(r"\bcpu\b", text, re.IGNORECASE)
-            and lines[0] == "Input projection file:: tilt-input.mrc"
-            and lines[-1] == f"Reconstruction of {height} slices complete."
-            and lines.count("Projection angles:") == 1
-            and lines.count("Global alpha tilt of 0.0 will be applied") == 1
-            and lines.count(
-                f"Full aligned stack will be assumed to be {width} by {height} pixels"
-            )
-            == 1
-            and lines.count(
-                "Aligned stack will be assumed to be a subset starting at 0 0"
-            )
-            == 1,
-            "unexpected IMOD GPU log or projection frame",
+            next(lines, None) == expected,
+            "unexpected IMOD mode or incomplete reconstruction",
         )
-        assert pitch is not None
-        start = lines.index("Projection angles:") + 1
-        table = " ".join(lines[start : start + (len(angles) + 7) // 8])
-        expected = " ".join(f"{float(np.float32(f'{a:.12f}')):.2f}" for a in angles)
-        require(table == expected, "GPU log disagrees with projection angles")
-        sizes = [line.split() for line in lines if line.startswith("Dimensions:")]
-        require(len(sizes) == 2, "incomplete GPU dimension report")
-        for fields, shape in zip(
-            sizes, ((width, height, len(angles)), (width, depth, height)), strict=True
-        ):
-            require(
-                len(fields) == 9
-                and fields[4:6] == ["Pixel", "size:"]
-                and tuple(map(int, fields[1:4])) == shape
-                and all(
-                    math.isclose(float(v), pitch, rel_tol=5.01e-4) for v in fields[6:]
-                ),
-                "GPU log disagrees with dimensions or sampling",
-            )
+
+    def pattern(expression: str) -> None:
+        require(
+            re.fullmatch(expression, next(lines, "")),
+            "unexpected IMOD diagnostic or conflicting output",
+        )
+
+    def report(shape: tuple[int, int, int], header: bytes | None) -> None:
+        # libiimod/unit_header.c:357-361 prints four and five significant
+        # figures, respectively. Read the actual floats, not rounded JSON.
+        fields = next(lines, "").split()
+        require(
+            len(fields) == 9
+            and fields[0] == "Dimensions:"
+            and fields[4:6] == ["Pixel", "size:"]
+            and tuple(map(int, fields[1:4])) == shape
+            and all(math.isclose(float(v), pitch, rel_tol=5.01e-4) for v in fields[6:]),
+            "IMOD log disagrees with dimensions or sampling",
+        )
+        prefix = "Mode: 2 Min, max, mean: "
+        if header is None:
+            scalar = r"-?\d+(?:\.\d+)?(?:e[+-]\d+)?"
+            pattern(re.escape(prefix) + " ".join([scalar] * 3))
+            return
+        require(
+            len(header) == 1024 and struct.unpack_from("<4i", header) == (*shape, 2),
+            "missing or inconsistent IMOD header",
+        )
+        grid = struct.unpack_from("<3i", header, 28)
+        cell = struct.unpack_from("<3f", header, 40)
+        require(
+            min(grid) > 0
+            and [
+                f"{float(np.float32(c / n)):.4g}"
+                for c, n in zip(cell, grid, strict=True)
+            ]
+            == fields[6:],
+            "IMOD report differs from actual MRC sampling",
+        )
+        stats = struct.unpack_from("<3f", header, 76)
+        require(all(map(math.isfinite, stats)), "nonfinite IMOD image statistics")
+        exact(prefix + " ".join(f"{value:.5g}" for value in stats))
+
+    exact("Input projection file:: tilt-input.mrc")
+    report((width, height, len(angles)), headers[0])
+    exact("Output map is sectioned perpendicular to the tilt axis")
+    exact("Data mode of output file is 2")
+    exact("Global alpha tilt of 0.0 will be applied")
+    exact("Cosine stretching is disabled")
+    exact(f"Thickness of reconstructed slice is {depth} pixels.")
+    exact(f"Full aligned stack will be assumed to be {width} by {height} pixels")
+    exact("Aligned stack will be assumed to be a subset starting at 0 0")
+    exact("Tilt angles were entered from a tilt file")
+    exact("NEW image file on unit 2 : tilt-raw.mrc")
+    exact("Projection angles:")
+    # tilt.cpp:3968–3976 sorts the view map by angle before printing
+    # eight single-precision values per line at :4287. The input file
+    # and projection ledger must still agree in source order.
+    displayed = [f"{float(np.float32(f'{a:.12f}')):.2f}" for a in sorted(angles)]
+    for i in range(0, len(displayed), 8):
+        exact(" ".join(displayed[i : i + 8]))
+    exact(
+        f"Radial weighting function Gaussian starts at cutoff = {float(np.float32(cutoff(width))):.4f} sigma = 0.0350"
+    )
+    pattern(r"Allocated [0-9]+ MB for main arrays")
+    if gpu:
+        pattern(
+            r"Allocated [0-9]+ MB for arrays \(including [1-9][0-9]* input planes\) on the GPU"
+        )
+        exact("Using GPU for backprojection")
+    exact("---------------------------")
+    pattern(r"Total floats in main arrays [1-9][0-9]*")
+    pattern(r"Radial weighting function [1-9][0-9]*")
+    exact(f"Output slice {width * depth}")
+    pattern(r"[1-9][0-9]* Transposed projections [1-9][0-9]*")
+    exact("Final reconstruction file: tilt-raw.mrc")
+    report((width, depth, height), headers[1])
+    pattern(r"TILT: Tomographic reconstruction \d{1,2}-[A-Za-z]{3}-\d\d \d\d:\d\d:\d\d")
+    for limits in ("bytes (10-245)", "-15000 to 15000"):
+        pattern(
+            r"To scale output to "
+            + re.escape(limits)
+            + r", use SCALE to add -?\d+\.\d{3}, and scale by \d+(?:\.\d+)?(?:e[+-]\d+)?"
+        )
+    exact(f"Reconstruction of {height} slices complete.")
+    require(next(lines, None) is None, "unexpected IMOD message after reconstruction")
 
 
 def header(raw: Path, frame: Detector, depth: int) -> None:
@@ -228,8 +254,30 @@ def sample(
     check: Callable[[], None] | None = None,
 ) -> Record:
     """Predict the entire native volume, including areas outside detector coverage."""
+    with projections.open("rb") as inputs, raw.open("rb") as volume:
+        return sample_stream(inputs, volume, frame, depth, angles, check=check)
+
+
+def sample_stream(
+    projections: BinaryIO,
+    raw: BinaryIO,
+    frame: Detector,
+    depth: int,
+    angles: tuple[float, ...],
+    *,
+    check: Callable[[], None] | None = None,
+) -> Record:
+    """Reuse verified file descriptors. Never reopen a path supplied by a snapshot."""
     w, h = frame.xy
-    header(raw, frame, depth)
+    pixelio.mrc_header(projections, frame.xy, len(angles), frame.angpix)
+    native = pixelio.read_at(raw, 0, 1024)
+    layout(native, os.fstat(raw.fileno()).st_size, frame, depth)
+    native_min, native_max = struct.unpack_from("<2f", native, 76)
+    mean = struct.unpack("<f", pixelio.read_at(projections, 84, 4))[0]
+    orig = np.memmap(
+        projections, dtype="<f4", mode="r", offset=1024, shape=(len(angles), h, w)
+    )
+    rec = np.memmap(raw, dtype="<f4", mode="r", offset=1024, shape=(h, depth, w))
     # Retain both historical RMS checks in addition to the complete domain.
     ix = np.linspace(w * 0.23, w * 0.73, 7).astype(int)
     anchor = np.linspace(0, h - 1, 7).astype(int)
@@ -244,55 +292,44 @@ def sample(
     require(strip > 0, "excessive reconstruction size")
     worst = squares = interior = anchors = signal = 0.0
     next_check = 0.0
-    with (
-        mrcfile.mmap(projections, mode="r") as orig,
-        mrcfile.mmap(raw, mode="r") as rec,
-    ):
-        require(
-            orig.data.shape == (len(angles), h, w), "incorrect backprojection input"
+    low, high = float(rec.min()), float(rec.max())
+    require(
+        math.isfinite(low)
+        and math.isfinite(high)
+        and low < high
+        and math.isclose(low, native_min, rel_tol=1.0e-5, abs_tol=1.0e-6)
+        and math.isclose(high, native_max, rel_tol=1.0e-5, abs_tol=1.0e-6),
+        "constant, nonfinite or incorrectly scaled volume",
+    )
+    scale = max(abs(low), abs(high))
+    fill = mean * float(ramp[0]) * float(weights.mean())
+    for first in range(0, h, strip):
+        stop = min(first + strip, h)
+        expected = np.zeros((stop - first, depth, w), dtype=np.float64)
+        for i, (angle, weight) in enumerate(zip(angles, weights, strict=True)):
+            if check is not None and time.monotonic() >= next_check:
+                check()
+                next_check = time.monotonic() + 0.25
+            coords = _positions(w, depth, angle)
+            rows = orig[i, first:stop].astype(np.float64)
+            edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
+            spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
+            filtered = np.fft.irfft(spectrum * ramp)[:, :w] * weight
+            for j, values in enumerate(filtered):
+                expected[j] += np.interp(coords, x, values, left=fill, right=fill)
+        expected /= len(angles)
+        signal = max(signal, float(np.abs(expected).max()))
+        expected -= rec[first:stop, ::-1, :]
+        expected /= scale
+        np.square(expected, out=expected)
+        require(np.isfinite(expected).all(), "nonfinite independent reconstruction")
+        worst = max(worst, float(np.max(expected)))
+        squares += float(expected.sum())
+        points = expected[:, iz[:, None], ix]
+        interior += float(points.sum())
+        anchors += float(
+            points[anchor[(first <= anchor) & (anchor < stop)] - first].sum()
         )
-        low, high = float(rec.data.min()), float(rec.data.max())
-        require(
-            math.isfinite(low)
-            and math.isfinite(high)
-            and low < high
-            and math.isclose(
-                low, float(rec.header.dmin), rel_tol=1.0e-5, abs_tol=1.0e-6
-            )
-            and math.isclose(
-                high, float(rec.header.dmax), rel_tol=1.0e-5, abs_tol=1.0e-6
-            ),
-            "constant, nonfinite or incorrectly scaled volume",
-        )
-        scale = max(abs(low), abs(high))
-        fill = float(orig.header.dmean) * float(ramp[0]) * float(weights.mean())
-        for first in range(0, h, strip):
-            stop = min(first + strip, h)
-            expected = np.zeros((stop - first, depth, w), dtype=np.float64)
-            for i, (angle, weight) in enumerate(zip(angles, weights, strict=True)):
-                if check is not None and time.monotonic() >= next_check:
-                    check()
-                    next_check = time.monotonic() + 0.25
-                coords = _positions(w, depth, angle)
-                rows = orig.data[i, first:stop].astype(np.float64)
-                edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
-                spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
-                filtered = np.fft.irfft(spectrum * ramp)[:, :w] * weight
-                for j, values in enumerate(filtered):
-                    expected[j] += np.interp(coords, x, values, left=fill, right=fill)
-            expected /= len(angles)
-            signal = max(signal, float(np.abs(expected).max()))
-            expected -= rec.data[first:stop, ::-1, :]
-            expected /= scale
-            np.square(expected, out=expected)
-            require(np.isfinite(expected).all(), "nonfinite independent reconstruction")
-            worst = max(worst, float(np.max(expected)))
-            squares += float(expected.sum())
-            points = expected[:, iz[:, None], ix]
-            interior += float(points.sum())
-            anchors += float(
-                points[anchor[(first <= anchor) & (anchor < stop)] - first].sum()
-            )
     worst = math.sqrt(worst)
     count = w * h * depth
     rms = math.sqrt(squares / count)

@@ -10,7 +10,7 @@ from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
-from .storage import encode
+from .storage import Record, encode
 
 RECORDS = "intake_series_sha256"
 PRODUCT = "intake_record_sha256"
@@ -164,7 +164,8 @@ def _direct(
         and not execution.commands
         and [snapshot.canonical(x) for x in execution.requested]
         == [snapshot.canonical(x) for x in expected]
-        and execution.effective[:-2] == execution.requested,
+        and [snapshot.canonical(x) for x in execution.effective[:-2]]
+        == [snapshot.canonical(x) for x in expected],
         "intake profile or settings disagree with series",
     )
     table = {a.role: a for a in outputs}
@@ -205,6 +206,18 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
     execution = (*p.upstream, p.execution)[0]
     attached = MANIFEST in m.resources()
     settings = tuple(t for t in execution.effective if t.name in SEALS)
+    # A path is relocatable. The role naming the versioned intake document
+    # is part of the format, including in later selections and result sets.
+    if isinstance(m.acquisition, s.MovieAcquisition | s.FalconAcquisition):
+        require(
+            attached and m.acquisition.metadata == MANIFEST,
+            "missing original detector intake role",
+        )
+    if m.fit and m.fit.method == "source-to-aligned-centered-px":
+        require(
+            attached and m.fit.transforms == MANIFEST,
+            "missing original fitted intake role",
+        )
     if attached or settings:
         _producer(execution)
     if execution.operation == "intake":
@@ -329,14 +342,29 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
     if direct or baseline.stage in ("context", "volume"):
         require(m == baseline, "intake metadata differs from source document")
         return
+    movies = baseline.stage == "movies" and m.stage != "movies"
     require(
         m.gain == baseline.gain
         and m.optics == baseline.optics
         and m.axis_deg == baseline.axis_deg
-        and (baseline.stage == "movies" or m.frame == baseline.frame)
+        and (movies or m.frame == baseline.frame)
+        and (movies or m.acquisition == baseline.acquisition)
+        and m.window == baseline.window
+        and m.tracks == baseline.tracks
+        and m.metrics == baseline.metrics
+        and m.hand_evidence == baseline.hand_evidence
+        and m.associated == baseline.associated
+        and m.p1_reference_A == baseline.p1_reference_A
+        and m.unlocated == baseline.unlocated
+        and m.gaps
+        == (
+            (*baseline.gaps, "Static integration without motion correction")
+            if movies
+            else baseline.gaps
+        )
         and len(m.views) == len(baseline.views)
         and m.history[: len(baseline.history)] == baseline.history
-        and (not baseline.fit or m.fit == baseline.fit)
+        and m.fit == baseline.fit
         and (
             not baseline.stack
             or (m.stack, m.stack_ids) == (baseline.stack, baseline.stack_ids)
@@ -358,32 +386,22 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
             "movie acquisition changed",
         )
     for v, src in zip(m.views, baseline.views, strict=True):
-        fields = (
-            "id",
-            "exposure",
-            "section",
-            "acquisition",
-            "nominal_deg",
-            "effective_deg",
-            "frames",
-            "source_label",
-            "prior_e_A2",
-            "dose_e_A2",
-            "acquired_local",
-        )
+        restored = v.model_copy(update={"exclusion": src.exclusion})
+        if movies:
+            restored = restored.model_copy(update={"image": None, "plane_sha256": None})
         require(
-            all(getattr(v, k) == getattr(src, k) for k in fields)
-            and (src.exclusion is None or v.exclusion == src.exclusion)
-            and (not src.plane_sha256 or src.plane_sha256 == v.plane_sha256)
-            and (not src.image or src.image == v.image)
-            and (not src.transform or src.transform == v.transform)
-            and (not src.projection_A or src.projection_A == v.projection_A),
+            restored == src and (src.exclusion is None or v.exclusion == src.exclusion),
             "exposure identity or original mapping changed",
         )
 
 
 def verify_assets(
-    root: Path, m: s.Member, available: set[str], *, direct: bool
+    root: Path,
+    m: s.Member,
+    available: set[str],
+    *,
+    direct: bool,
+    measurements: Record | None = None,
 ) -> None:
     """Use only verified relative resources. Never open paths named inside a manifest."""
     files = m.resources()
@@ -418,7 +436,7 @@ def verify_assets(
                 check_histogram(f, info)
         if files[info.movie].path in available:
             with snapshot.open_asset(root, files[info.movie]) as f:
-                check_frames(f, info)
+                falcon.replay(f, info)
     if files[MANIFEST].path not in available:
         return
     doc = _original(root, m)
@@ -427,15 +445,19 @@ def verify_assets(
     if not direct:
         from . import entry_derived
 
-        entry_derived.verify(root, m, base, available)
+        entry_derived.verify(root, m, base, available, measurements)
     inputs = {
         name: files[name]
         for name in intake_pixels.files(doc)
         if files[name].path in available
     }
-    # Metadata transfer remains usable without the optional TIFF decoder.
+    # Derived sums have just been checked by decoding the original frames.
+    # Inspection without assets never loads optional detector libraries.
     density = intake_pixels.inspect(
-        root, doc, inputs, pixels=not isinstance(doc.source, entry.Movies)
+        root,
+        doc,
+        inputs,
+        pixels=not isinstance(doc.source, entry.Movies) or m.stage == "movies",
     )
     if density:
         require(

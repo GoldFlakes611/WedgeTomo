@@ -119,7 +119,9 @@ def _execution(c: Recipe) -> s.Execution:
     )
 
 
-def _mapping(p: Process, member: s.Member, data: snapshot.Snapshot) -> Record:
+def mapping(
+    profile: str, effective: Record, member: s.Member, data: snapshot.Snapshot
+) -> Record:
     rows = []
     views = {v.id: v for v in member.views}
     for name in member.included:
@@ -132,14 +134,14 @@ def _mapping(p: Process, member: s.Member, data: snapshot.Snapshot) -> Record:
             "source": t.source.model_dump(mode="json"),
             "target": t.target.model_dump(mode="json"),
         }
-        if p.profile == "wedge.rigid-table":
+        if profile == "wedge.rigid-table":
             require(t.local is None, "cannot dispatch a lossy table conversion")
             row.update(
                 matrix=list(t.rigid.matrix),
                 shift_A=[x * t.target.angpix for x in t.rigid.shift_px],
             )
-        elif p.profile == "wedge.coordinates":
-            opts = profiles.Coordinates.model_validate(p.effective)
+        elif profile == "wedge.coordinates":
+            opts = profiles.Coordinates.model_validate(effective)
             b = data.blocks[t.local.block] if t.local else None
             coords = [
                 t.forward(x, y, b) if opts.direction == "forward" else t.inverse(x, y)
@@ -153,7 +155,7 @@ def _mapping(p: Process, member: s.Member, data: snapshot.Snapshot) -> Record:
         else:
             raise ValueError("unavailable conversion")
         rows.append(row)
-    return {"format": f"{p.profile}/1", "series": member.series, "rows": rows}
+    return {"format": f"{profile}/1", "series": member.series, "rows": rows}
 
 
 def expected(
@@ -172,7 +174,7 @@ def expected(
             member = checks.exclude(member, p.effective)
             meta["ordered_ids"] = list(member.included)
         else:
-            table = _mapping(p, member, data)
+            table = mapping(p.profile, p.effective, member, data)
             role = profiles.get(p.profile).products[0]
             outputs[role] = encode(table) + "\n"
             meta["table_sha256"] = snapshot.fingerprint(outputs[role])

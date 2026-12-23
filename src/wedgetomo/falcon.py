@@ -363,6 +363,69 @@ def check_coverage(
     return count
 
 
+def _histograms(
+    source: BinaryIO,
+    data: Layout,
+    group_size: int,
+    pitch_A: float,
+    allocation: Literal["uniform-header", "none"],
+    check: Callable[[], None],
+) -> Iterator[tuple[tuple[Frame, ...], Group, pixelio.Plane]]:
+    """Read one group at a time, including every event in the partial tail."""
+    codec = pixelio.library("imagecodecs")
+    require(codec.EER.available, "EER decoder unavailable")
+    header = data.header
+    for start in range(0, header.frame_count, group_size):
+        frames: list[Frame] = []
+        total = np.zeros(XY[::-1], dtype="<u2")
+        stop = min(start + group_size, header.frame_count)
+        for i in range(start, stop):
+            check()
+            strip = data.strips[i]
+            encoded = read_at(source, strip.offset, strip.size)
+            try:
+                raster = codec.eer_decode(encoded, XY[::-1], 7, 2, 2, superres=0)
+            except (RuntimeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"invalid EER coding at frame {i}") from exc
+            events = check_coverage(encoded, raster)
+            require(
+                abs(events / PIXELS - strip.dose) <= 5.00001e-7,
+                f"EER occupancy disagrees with dose on frame {i}",
+            )
+            frames.append(
+                Frame(
+                    id=i,
+                    timestamp=strip.stamp,
+                    dose_e_pixel=strip.dose,
+                    events=events,
+                )
+            )
+            total += raster
+        group = Group(
+            start=start,
+            stop=stop,
+            events=int(total.sum(dtype=np.uint64)),
+            sha256=pixelio.plane_sha256(total),
+            allocated_e_A2=_allocated(header, stop - start, pitch_A, allocation),
+        )
+        yield tuple(frames), group, total
+
+
+def replay(source: BinaryIO, info: Readout) -> None:
+    """Bind both frame occupancies and group coordinates to the supplied strips."""
+    data = layout(source, info.header.frame_count)
+    require(data.header == info.header, "EER header or frames changed")
+    decoded = _histograms(
+        source, data, info.group_size, info.pitch_A, info.allocation, lambda: None
+    )
+    for (frames, group, _), recorded in zip(decoded, info.groups, strict=True):
+        require(
+            frames == info.frames[group.start : group.stop],
+            "EER header or frames changed",
+        )
+        require(group == recorded, "EER group differs from original detector events")
+
+
 def render(
     source: BinaryIO,
     target: Path,
@@ -384,56 +447,22 @@ def render(
         "invalid EER grouping or pitch",
     )
     data = layout(source, expected_frames)
-    codec = pixelio.library("imagecodecs")
-    require(codec.EER.available, "EER decoder unavailable")
-    header = data.header
     frames: list[Frame] = []
     groups: list[Group] = []
 
     def histograms() -> Iterator[pixelio.Plane]:
-        for start in range(0, header.frame_count, group_size):
-            total = np.zeros(XY[::-1], dtype="<u2")
-            stop = min(start + group_size, header.frame_count)
-            for i in range(start, stop):
-                check()
-                strip = data.strips[i]
-                encoded = read_at(source, strip.offset, strip.size)
-                try:
-                    raster = codec.eer_decode(encoded, XY[::-1], 7, 2, 2, superres=0)
-                except (RuntimeError, ValueError, OverflowError) as exc:
-                    raise ValueError(f"invalid EER coding at frame {i}") from exc
-                events = check_coverage(encoded, raster)
-                require(
-                    abs(events / PIXELS - strip.dose) <= 5.00001e-7,
-                    f"EER occupancy disagrees with dose on frame {i}",
-                )
-                frames.append(
-                    Frame(
-                        id=i,
-                        timestamp=strip.stamp,
-                        dose_e_pixel=strip.dose,
-                        events=events,
-                    )
-                )
-                total += raster
-            groups.append(
-                Group(
-                    start=start,
-                    stop=stop,
-                    events=int(total.sum(dtype=np.uint64)),
-                    sha256=pixelio.plane_sha256(total),
-                    allocated_e_A2=_allocated(
-                        header, stop - start, pitch_A, allocation
-                    ),
-                )
-            )
-            yield total
+        for batch, group, counts in _histograms(
+            source, data, group_size, pitch_A, allocation, check
+        ):
+            frames.extend(batch)
+            groups.append(group)
+            yield counts
 
     count = (expected_frames + group_size - 1) // group_size
     hashes = pixelio.write_stack(target, XY, count, pitch_A, histograms(), mode=6)
     require(hashes == tuple(g.sha256 for g in groups), "stored EER histogram changed")
     return Readout(
-        header=header,
+        header=data.header,
         pitch_A=pitch_A,
         nominal_e_A2=nominal_e_A2,
         allocation=allocation,

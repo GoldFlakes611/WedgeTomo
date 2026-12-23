@@ -563,3 +563,195 @@ def test_contradictory_producer_record_blocks_asset_transfer(project, tmp_path, 
             # an inconsistent product agree with its scientific evidence.
             _rewrite(doc, reseal)
             _reject(bad, doc, project, portable=False)
+
+
+def _rebind(project, path, change):
+    """Restamp the product record, execution and snapshot after changing an assertion."""
+    from wedgetomo import entry_derived
+
+    outputs = {}
+
+    def mutate(row, engine):
+        data = snapshot.read(path)
+        outputs.update(
+            (r.role, r.model_dump(mode="json")) for r in data.header.provenance.outputs
+        )
+        product = outputs["record.json"]
+        record = json.loads((project / product["path"]).read_text())
+        assets = {r["role"]: r for r in row["assets"]}
+
+        def replace(role, content):
+            file = project / ("other-" + role)
+            file.write_bytes(content)
+            for group in (assets, outputs):
+                if role in group:
+                    group[role].update(
+                        path=file.name, size=len(content), sha256=storage.digest(file)
+                    )
+
+        change(row, engine, record["metadata"], assets, replace)
+        member = science.Member.model_validate_json(json.dumps(row))
+        record.update(
+            entry_derived.bind(
+                (member,), science.Execution.model_validate_json(json.dumps(engine))
+            )
+        )
+        replace("record.json", storage.encode(record).encode())
+        engine["effective"][-2]["value"] = product["sha256"]
+
+    _rewrite(
+        path,
+        mutate,
+        new_receipt=True,
+        change_outputs=lambda group: group.__setitem__(
+            slice(None), list(outputs.values())
+        ),
+    )
+
+
+@pytest.mark.parametrize("tiff", [False, True])
+def test_movie_roles_and_resealed_sums_still_need_raw_exposures(
+    project, tmp_path, tiff
+):
+    from test_image_steps import request, start
+
+    initial = start(project, tmp_path, "movies", tiff=tiff)
+    q = request(initial, "wedge.integrate", binning=2)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    dest = tmp_path / "target"
+    storage.initialize(dest, "Receiver")
+
+    def alias(row, engine):
+        row.update(
+            json.loads(json.dumps(row).replace('"intake.json"', '"ledger.json"'))
+        )
+        del engine["effective"][-2:]
+
+    def swap(row, engine, meta, assets, replace):
+        a, b = row["views"][0], row["views"][-1]
+        left, right = a["image"], b["image"]
+        x, y = ((project / assets[role]["path"]).read_bytes() for role in (left, right))
+        assert x != y
+        replace(left, y)
+        replace(right, x)
+        a["plane_sha256"], b["plane_sha256"] = b["plane_sha256"], a["plane_sha256"]
+        if "measurements" in meta:
+            planes = meta["measurements"]["plane_sha256"]
+            planes[left], planes[right] = planes[right], planes[left]
+
+    for rid in (result.tasks[0].revision, result.publication):
+        path = _copy(project, rid, tmp_path)
+        _rewrite(path, alias)
+        _reject(dest, path, project)
+        path = _copy(project, rid, tmp_path)
+        _rebind(project, path, swap)
+        snapshot.read(path)
+        with pytest.raises(ValueError, match="original movie and gain"):
+            transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
+    with storage.transaction(dest, reading=True) as db:
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+
+
+def test_duplicate_total_cannot_mask_changed_eer_counts_or_coordinates(
+    project, tmp_path
+):
+    import numpy as np
+    from test_detector_io import codecs, eer_file
+
+    codecs()
+    rev = publish(project, write(tmp_path, eer_file(tmp_path / "frames.eer")))
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Receiver")
+
+    def counts(row, engine, meta, assets, replace):
+        frames = row["acquisition"]["readout"]["frames"]
+        frames[0]["events"] += 1
+        frames[1]["events"] -= 1
+
+    def moved(row, engine, meta, assets, replace):
+        role = "counts.mrc"
+        blob = bytearray((project / assets[role]["path"]).read_bytes())
+        pixels = np.frombuffer(blob, dtype="<u2", count=4096**2, offset=1024)
+        assert (pixels[1], pixels[2]) == (1, 0)
+        pixels[1:3] = (0, 1)
+        row["acquisition"]["readout"]["groups"][0]["sha256"] = hashlib.sha256(
+            pixels
+        ).hexdigest()
+        replace(role, blob)
+
+    for case, message in (
+        (counts, "header or frames"),
+        (moved, "original detector events"),
+    ):
+        path = _copy(project, rev, tmp_path)
+        _rebind(project, path, case)
+        snapshot.read(path)
+        with pytest.raises(ValueError, match=message):
+            transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
+
+
+def test_exclusion_request_and_reason_must_name_the_published_views(project, tmp_path):
+    from test_image_steps import request, start
+
+    rid = start(project, tmp_path, "views")
+    q = request(rid, "wedge.exclude", ids=["minus"], reason="drift")
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    rev = result.tasks[0].revision
+    clean = tmp_path / "clean"
+    bad = tmp_path / "bad"
+    for directory in (clean, bad):
+        storage.initialize(directory, "Receiver")
+    path = _copy(project, rev, tmp_path)
+    assert transfer.ingest(clean, path, assets=project)["state"] == "succeeded"
+    for field, value in (("ids", ["plus"]), ("reason", "lost tracking")):
+        for parts in (["requested"], ["effective"], ["requested", "effective"]):
+
+            def change(
+                row,
+                engine,
+                meta,
+                assets,
+                replace,
+                parts=parts,
+                field=field,
+                value=value,
+            ):
+                for section in parts:
+                    next(t for t in engine[section] if t["name"] == field)["value"] = (
+                        value
+                    )
+
+            path = _copy(project, rev, tmp_path)
+            _rebind(project, path, change)
+            _reject(bad, path, project)
+
+
+@pytest.mark.parametrize("operation", ["wedge.rigid-table", "wedge.coordinates"])
+def test_intake_tables_replay_reported_physical_mapping(project, tmp_path, operation):
+    from test_image_steps import request, start
+
+    source = start(project, tmp_path, "fitted", rotate=True)
+    params = (
+        {"points_px": [[2.5, 3.0], [5.0, 8.0]]}
+        if operation.endswith("coordinates")
+        else {}
+    )
+    q = request(source, operation, **params)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    path = _copy(project, result.tasks[0].revision, tmp_path)
+    dest = tmp_path / "dest"
+    storage.initialize(dest, "Receiver")
+    assert transfer.ingest(dest, path, assets=project)["state"] == "succeeded"
+
+    def change(row, engine, meta, assets, replace):
+        role = profiles.get(operation).products[0]
+        blob = b'{"rows":[]}'
+        meta["table_sha256"] = hashlib.sha256(blob).hexdigest()
+        replace(role, blob)
+
+    _rebind(project, path, change)
+    with pytest.raises(ValueError, match="original physical mappings"):
+        transfer.ingest(dest, path, assets=project, expected=storage.digest(path))

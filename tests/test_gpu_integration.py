@@ -154,6 +154,11 @@ def test_same_selection_native_gpu_and_cpu_control(project, tmp_path, kind):
     assert storage.digest(paths["kernels.cuda.gz"]) == report["trace_sha256"]
     log = paths["tilt.log"].read_text()
     for old, new in (
+        (
+            "Using GPU",
+            "MESSAGE: Use of the GPU was requested but a GPU will not be used\nUsing GPU",
+        ),
+        ("Using GPU", "No GPU is available\nUsing GPU"),
         ("Reconstruction of", "Switching to CPU\nReconstruction of"),
         ("-60.00", "+60.00"),
         ("Projection angles:", "Projection angles:\n-62.00"),

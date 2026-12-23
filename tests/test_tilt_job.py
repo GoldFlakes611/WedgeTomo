@@ -535,3 +535,98 @@ def test_gathered_reconstruction_keeps_exact_input_and_native_depth(
             new_receipt=True,
         )
         _reject(bad, file, project, portable=False)
+
+
+@native
+def test_rehashed_native_pair_and_physical_report_require_projection_replay(
+    project, tmp_path
+):
+    from test_entry_contract import _copy, _rebind
+
+    from wedgetomo import snapshot, transfer
+
+    source = start(project, tmp_path / "input", "fitted")
+    q = request(source)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Receiver")
+
+    def mirror(row, engine, meta, assets, replace):
+        for role, shape, axis in (
+            ("tilt-raw.mrc", (H, D, W), 1),
+            ("reconstruction.mrc", (D, H, W), 0),
+        ):
+            original = (project / assets[role]["path"]).read_bytes()
+            pixels = np.frombuffer(original, offset=1024, dtype="<f4").reshape(shape)
+            flipped = np.flip(pixels, axis)
+            assert not np.array_equal(pixels, flipped)
+            replace(role, original[:1024] + flipped.tobytes())
+            if role == "reconstruction.mrc" and "measurements" in meta:
+                meta["measurements"]["plane_sha256"][role] = [
+                    sha(v.tobytes()) for v in flipped
+                ]
+
+    def failed_log(row, engine, meta, assets, replace):
+        replace("tilt.log", b"ERROR: reconstruction failed\n")
+
+    for rev in (result.tasks[0].revision, result.publication):
+        for mutate, message in (
+            (mirror, "backprojection disagrees"),
+            (failed_log, "unexpected IMOD"),
+        ):
+            path = _copy(project, rev, tmp_path)
+            _rebind(project, path, mutate)
+            snapshot.read(path)
+            with pytest.raises(ValueError, match=message):
+                transfer.ingest(
+                    dest, path, assets=project, expected=storage.digest(path)
+                )
+
+    example = _copy(project, result.tasks[0].revision, tmp_path)
+    original = snapshot.read(example).members["setB"]
+    printed = (project / original.resources()["tilt.log"].path).read_text()
+    mode = [line for line in printed.splitlines() if line.startswith("Mode:")][-1]
+    for old, new in (
+        (mode, mode.replace(mode.split()[-3], "-449.14")),
+        ("Data mode of output file is 2", "Data mode of output file is 0"),
+        (
+            "Radial weighting function Gaussian",
+            "64.00\n Radial weighting function Gaussian",
+        ),
+        ("Mode:  2", "Mode:  6"),
+        ("Global alpha tilt of 0.0", "Global alpha tilt of 3.0"),
+    ):
+        path = _copy(project, result.tasks[0].revision, tmp_path)
+
+        def altered(row, engine, meta, assets, replace, old=old, new=new):
+            text = (project / assets["tilt.log"]["path"]).read_text()
+            assert old in text
+            replace("tilt.log", text.replace(old, new).encode())
+
+        _rebind(project, path, altered)
+        with pytest.raises(ValueError, match="unexpected IMOD"):
+            transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
+
+    for change in (
+        {"samples": 1},
+        {"minimum": -2000.0},
+        {"resampling_count": 2},
+        {"resampling_count": True},
+        {"peak_error": 0.0005},
+        {"rms_error": 0.09},
+        {"maximum": None},
+        {"extra": False},
+        {"anchor_rms_error": 0.0},
+    ):
+        path = _copy(project, result.tasks[0].revision, tmp_path)
+
+        def changed(row, engine, meta, assets, replace, change=change):
+            meta["measurements"].update(change)
+
+        _rebind(project, path, changed)
+        snapshot.read(path)
+        with pytest.raises(ValueError, match="measurements|reported errors"):
+            transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
+    with storage.transaction(dest, reading=True) as db:
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0

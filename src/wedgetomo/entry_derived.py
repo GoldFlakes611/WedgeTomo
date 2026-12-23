@@ -6,13 +6,13 @@ import os
 import re
 from pathlib import Path
 
-from . import entry_contract, image_steps, pixelio, snapshot
+from . import entry_contract, image_steps, intake_pixels, pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
 from .projections import Stack, image
-from .storage import Record
+from .storage import Record, encode
 
 
 def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, object]:
@@ -51,7 +51,9 @@ def _collection(
         and execution.producer == "wedgetomo"
         and not execution.wrappers
         and not execution.commands
-        and execution.requested == execution.effective[:-2] == values
+        and tuple(map(snapshot.canonical, execution.requested))
+        == tuple(map(snapshot.canonical, execution.effective[:-2]))
+        == tuple(map(snapshot.canonical, values))
         and tuple(v.series for v in group.choices) == tuple(m.series for m in members)
         and group.pins() == pins
         and tuple(group.missing) == missing,
@@ -117,10 +119,11 @@ def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None
     execution = (*p.upstream, p.execution)[0]
     members = tuple(data.members[spec.series] for spec in data.header.members)
     expected = bind(members, execution)
-    if not expected:
-        return
     outputs = {r.role: r for r in (*p.upstream_outputs, p.outputs)[0]}
-    if not (record := outputs.get("record.json")):
+    record = outputs.get("record.json")
+    if not expected and (not record or record.path not in present):
+        return
+    if not record:
         raise ValueError("missing scientific job record")
     if record.path not in present:
         require(
@@ -136,6 +139,13 @@ def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None
         "changed scientific job record",
     )
     doc = parse_json(raw.decode("utf8"))
+    if not expected:
+        require(
+            not isinstance(doc, dict)
+            or not {"member_sha256", "execution_sha256"}.intersection(doc),
+            "scientific record lost its original intake binding",
+        )
+        return
     from . import catalog, requests
 
     pins = {pin.role: pin.revision for pin in (*p.upstream_pins, p.pins)[0]}
@@ -151,6 +161,21 @@ def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None
             "unexpected individual product membership",
         )
         kind, checked = _individual(meta, execution, members[0], outputs)
+        if execution.operation != "intake":
+            from . import entry_images, processing, profiles
+
+            profile = profiles.get(execution.operation)
+            require(pins.keys() == {profile.role}, "unexpected scientific input roles")
+            if execution.operation in entry_images.TABLES:
+                params = profile.parameters(entry_images.arguments(execution))
+                table = processing.mapping(
+                    execution.operation, params, members[0], data
+                )
+                require(
+                    snapshot.fingerprint(encode(table) + "\n")
+                    == checked["table_sha256"],
+                    "table differs from the original physical mappings",
+                )
     expected.update(format=catalog.PROFILE, kind=kind, metadata=checked, pins=pins)
     require(
         requests.receipt(doc) == requests.receipt(expected),
@@ -163,7 +188,12 @@ def _integrated(
 ) -> tuple[s.Treatment, ...]:
     acq = member.acquisition
     gain = member.gain
-    if not isinstance(acq, s.MovieAcquisition) or not gain or not member.frame:
+    if (
+        not isinstance(acq, s.MovieAcquisition)
+        or not acq.oriented_gain_sha256
+        or not gain
+        or not member.frame
+    ):
         raise ValueError("missing movie calibration")
     factor = int(acq.binning)
     require(
@@ -171,10 +201,24 @@ def _integrated(
         and factor == acq.binning
         and all(n % factor == 0 for n in acq.detector_xy)
         and member.frame.xy == tuple(n // factor for n in acq.detector_xy)
-        and member.frame.angpix == factor * acq.sampling.angpix,
+        and member.frame.name == "integrated"
+        and member.frame.angpix == factor * acq.sampling.angpix
+        and acq.prepared
+        == s.Sampling(
+            angpix=member.frame.angpix,
+            origin="derived",
+            evidence=MANIFEST,
+            reason="Detector sampling times integer binning",
+        ),
         "unexpected integrated image sampling",
     )
     files = member.resources()
+    scale = None
+    if files[gain.asset].path in available:
+        with snapshot.open_asset(root, files[gain.asset]) as f:
+            scale = intake_pixels.calibration(
+                f, acq.detector_xy, acq.sampling.angpix, gain, acq.oriented_gain_sha256
+            )
     for index, view in enumerate(member.views):
         name = f"sum-{index:04}.mrc"
         require(
@@ -183,10 +227,31 @@ def _integrated(
         )
         if files[name].path in available:
             image(root, member, view)
+        if not view.frames:
+            raise ValueError("missing original movie identity")
+        source = files[view.frames.movie]
+        if scale is not None and source.path in available:
+            # A self-consistent set of revised checksums can still swap sums.
+            # Replay all frames, including any later excluded exposures.
+            with snapshot.open_asset(root, source) as f:
+                frames = intake_pixels.frames(
+                    f,
+                    acq.encoding,
+                    acq.detector_xy,
+                    view.frames.count,
+                    acq.sampling.angpix,
+                )
+                plane = pixelio.integrate(frames, scale, view.frames.count, factor)
+            require(
+                pixelio.plane_sha256(plane) == view.plane_sha256,
+                "integrated image disagrees with original movie and gain",
+            )
     return image_steps.integration_history(gain, acq, factor)
 
 
-def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
+def _perpendicular(
+    root: Path, member: s.Member, available: set[str], measurements: Record | None
+) -> None:
     """Check the exact on-disk permutation without trusting paths from the document."""
     from . import tilt_control, tilt_job
 
@@ -200,6 +265,7 @@ def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
     cfg = tilt_job.Parameters(
         stack.frame, tuple(v.effective_deg for v in stack.views), depth
     )
+    tilt_job.check_geometry(cfg)
     require(
         volume.producer in ("tilt", "tilt-gpu")
         and volume.algorithm == "linear filtered backprojection"
@@ -237,6 +303,48 @@ def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
                 )
     native = files["tilt-raw.mrc"]
     result = files[volume.asset]
+    log = files["tilt.log"]
+    if log.path in available:
+        with snapshot.open_asset(root, log) as f:
+            text = f.read(snapshot.MAX_DOCS + 1)
+        require(
+            len(text) <= snapshot.MAX_DOCS
+            and hashlib.sha256(text).hexdigest() == log.sha256,
+            "invalid IMOD reconstruction log",
+        )
+
+        def read_header(asset: s.Resource) -> bytes | None:
+            if asset.path not in available:
+                return None
+            with snapshot.open_asset(root, asset) as stream:
+                return pixelio.read_at(stream, 0, 1024)
+
+        tilt_control.check_log(
+            text.decode("utf8"),
+            width,
+            height,
+            depth,
+            gpu=volume.producer == "tilt-gpu",
+            angles=cfg.angles,
+            pitch=cfg.frame.angpix,
+            headers=(read_header(inputs), read_header(native)),
+        )
+    if {inputs.path, native.path} <= available:
+        with (
+            snapshot.open_asset(root, inputs) as projections,
+            snapshot.open_asset(root, native) as raw,
+        ):
+            observed = tilt_control.sample_stream(
+                projections, raw, cfg.frame, depth, cfg.angles
+            )
+        if measurements is not None:
+            require(
+                all(
+                    math.isclose(measurements[key], value, rel_tol=1e-8, abs_tol=1e-12)
+                    for key, value in observed.items()
+                ),
+                "reported errors disagree with independent reconstruction",
+            )
     if not {native.path, result.path} <= available:
         return
     pixelio.bounds((width, height), depth)
@@ -265,7 +373,13 @@ def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
                 )
 
 
-def verify(root: Path, m: s.Member, baseline: s.Member, available: set[str]) -> None:
+def verify(
+    root: Path,
+    m: s.Member,
+    baseline: s.Member,
+    available: set[str],
+    measurements: Record | None = None,
+) -> None:
     """Account for each additional correction since intake, including in sets."""
     history = baseline.history
     if baseline.stage == "movies" and m.stage != "movies":
@@ -274,7 +388,7 @@ def verify(root: Path, m: s.Member, baseline: s.Member, available: set[str]) -> 
         history += (image_steps.resampling_history(),)
     if m.volume and m.volume.asset == "reconstruction.mrc":
         history += (s.radial_filter(),)
-        _perpendicular(root, m, available)
+        _perpendicular(root, m, available, measurements)
     require(
         [snapshot.canonical(x) for x in history]
         == [snapshot.canonical(x) for x in m.history],

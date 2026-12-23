@@ -15,7 +15,7 @@ from . import device, process_guard
 from .geometry import require
 from .storage import atomic, encode, locked, regular, sync_dir
 
-# Retain a conservative clearance interval after a forced termination.
+# Retain a conservative clearance interval after an interrupted attempt.
 # A clear process table alone cannot confirm cleanup on WSL.
 AFTER_KILL_S = 15.0
 
@@ -187,7 +187,13 @@ class Lease:
         )
         # NVML process accounting may lag changes in the CUDA context.
         # Require successive clear samples with the same physical identity.
-        if any(r["event"] == "term" for r in events):
+        # The worker can exit between the runner requesting a stop (e.g.
+        # loss of telemetry) and the guardian delivering TERM. It still
+        # needs the same clearance as a signalled worker. A cancellation
+        # before launch has no owned process or CUDA context to drain.
+        if any(r["event"] == "owned" for r in events) and any(
+            r["event"] in ("stop", "term") for r in events
+        ):
             ended = max(r["time_ns"] for r in events if r["event"] == "verified")
             elapsed = (time.time_ns() - ended) / 1e9
             require(elapsed >= 0, "invalid completion time for GPU supervisor")

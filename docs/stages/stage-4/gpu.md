@@ -102,9 +102,26 @@ the balance is positive. A kernel may end at the final release. The IMOD log
 must also agree with the input and output headers and contain a single
 affirmative GPU mode without any fallback warning.
 
+For the fixed IMOD mode, readback recomputes the padded row length, load
+size, CPU buffers and GPU array dimensions. The native GPU message rounds
+logical storage to the nearest MiB. A small case can print zero while the
+trace shows the real pitched allocation, both Fourier buffers and other
+device memory. The trace must show enough live storage and the correct
+sequence of forward transforms, radial filters, inverse transforms and
+backprojections. Predicted edge and interior launches depend on the
+projection angles, detector width and map depth. Activity buffers may reach
+the profiler out of order. The check uses each kernel's device timestamps.
+
+A native run can finish successfully and still fail the numerical check.
+In particular, some high-frequency images show larger CPU and GPU differences
+at the last detector column, where the two interpolation paths use different
+boundary rules. WedgeTomo retains the failed attempt and its evidence. No
+result is published. Keep the CPU control and inspect the reported peak and
+RMS errors before changing a processing choice.
+
 Inspect **gpu.json**, **kernels.cuda.gz**, **tilt.log**, **tilt.in**, the exact projection stack, native perpendicular map and canonical volume in the successful job. The observer checks the session leader, supervisor, start ticks and executable identity against the process holding the WSL GPU character device. That worker must hold the device during the traced allocation interval. NVML must return valid board and process observations. Any reported compute PID must belong to the same worker. It also checks CUDA activity from that process, including the physical UUID, allocation interval, dropped events and filtering and backprojection kernels. Board peak is the highest observed total occupancy including display use. WDDM may omit a worker from a successful process query, even during an active allocation. **nvml_worker_state** distinguishes **observed** from **omitted**. The published table retains the actual driver response. **process_nvml_peak_bytes** is null when no process byte count was available. On this host, monitoring cannot rule out unrelated external programs that the driver omits. An NVML call failure, missing kernel device observation or missing operation evidence prevents publication. Transfers reread the trace, worker, timings and memory accounting without requiring an installed GPU. device_allocation_peak_bytes measures the high-water mark of tracked CUDA allocations. These measurements have different scopes. Memory totals and kernel counts alone cannot establish physical correctness.
 
-A private directory **~/.wedgetomo-devices** in the account's system home coordinates projects sharing the device under that user. Each physical UUID has a file lock and an outstanding ownership record. The supervisor and native process inherit the lock. A new master checks interrupted attempts and verifies the process tree and fresh device observations before releasing a claim. After a forced stop the owner holds the reservation for 15 seconds after termination and then checks for three clear samples. If recovery reports that accounting is still settling, repeat reconciliation after that interval. After the attempt lock is released and the process tree has been verified empty, **pending_gpu** in master status identifies jobs that still need device reconciliation. In this state CPU work can proceed and the master can stop. The affected attempts remain unresolved. Restore visibility of the original device and restart the owning master to complete recovery. Never delete a pending record or infer completion from an idle GPU graph. Failed attempts retain the supervisor events and any available samples under **runs/ATTEMPT.processes**.
+A private directory **~/.wedgetomo-devices** in the account's system home coordinates projects sharing the device under that user. Each physical UUID has a file lock and an outstanding ownership record. The supervisor and native process inherit the lock. A new master checks interrupted attempts and verifies the process tree and fresh device observations before releasing a claim. After any stop request or forced termination of a launched worker, the owner holds the reservation for 15 seconds from verified exit and then checks for three clear samples. This includes a worker that exits naturally before receiving the stop signal. If recovery reports that accounting is still settling, repeat reconciliation after that interval. After the attempt lock is released and the process tree has been verified empty, **pending_gpu** in master status identifies jobs that still need device reconciliation. In this state CPU work can proceed and the master can stop. The affected attempts remain unresolved. Restore visibility of the original device and restart the owning master to complete recovery. Never delete a pending record or infer completion from an idle GPU graph. Failed attempts retain the supervisor events and any available samples under **runs/ATTEMPT.processes**.
 
 For standalone recovery, use the affected project's commands after the worker exits. Never retry successful siblings.
 

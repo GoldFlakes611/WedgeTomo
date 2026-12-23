@@ -13,6 +13,7 @@ from typing import BinaryIO
 from . import device
 from .geometry import require
 from .storage import Record, regular
+from .tilt_layout import EDGE, FAST, FILTER
 
 TRACE = "kernels.cuda.gz"
 REPORT = "gpu.json"
@@ -56,6 +57,19 @@ def identity(pid: int) -> tuple[Worker, int]:
 
 def driver_process(pid: int, driver: os.stat_result) -> tuple[Worker, int] | None:
     """Observe the specific WSL GPU character device between identity samples."""
+    try:
+        return _observe(pid, driver)
+    except PermissionError:
+        # Linux can revoke access to /proc/PID/fd during exit. Recheck
+        # liveness and still fail closed on a denied live observation.
+        try:
+            identity(pid)
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        raise
+
+
+def _observe(pid: int, driver: os.stat_result) -> tuple[Worker, int] | None:
     before, _ = identity(pid)
     for item in (Path("/proc") / str(pid) / "fd").iterdir():
         try:
@@ -85,7 +99,7 @@ class Evidence:
     symbols: Counter[str] = field(default_factory=Counter)
     memory: list[tuple[int, int, int]] = field(default_factory=list)
     _balances: list[int] = field(default_factory=list, init=False)
-    _kernels: list[tuple[int, int]] = field(default_factory=list, init=False)
+    kernels: list[tuple[int, int, str]] = field(default_factory=list, init=False)
     devices: set[tuple[int, str]] = field(default_factory=set)
     first: int = 0
     last: int = 0
@@ -106,8 +120,8 @@ class Evidence:
             )
             self.symbols[words[4]] += 1
             require(len(self.symbols) <= 8192, "too many distinct CUDA kernels")
-            require(len(self._kernels) < 1_000_000, "too many CUDA kernel events")
-            self._kernels.append((start, stop))
+            require(len(self.kernels) < 1_000_000, "too many CUDA kernel events")
+            self.kernels.append((start, stop, words[4]))
             self.first = min(self.first or start, start)
             self.last = max(self.last, stop)
             self.kernel_ns += stop - start
@@ -156,7 +170,7 @@ class Evidence:
         require(peak > 0, "no observed CUDA device allocations")
         # Each kernel needs backing throughout [start, stop). Checking only
         # its endpoints misses an entire free/reallocate cycle in between.
-        for start, stop in self._kernels:
+        for start, stop, _ in self.kernels:
             i = bisect_right(empty, start)
             require(
                 self.allocated_bytes(start) > 0
@@ -224,10 +238,10 @@ def tilt(details: Record, height: int) -> None:
     # IMOD 5.1.12 gpubp.cu:1196–1237 splits each slice into up to
     # two edge regions and one interior. Without an interior, a single
     # bounds-checked launch covers the whole slice.
-    fast = symbols.get("_Z10bpNoXtFastPfiyiiiiififff", 0)
-    edge = symbols.get("_Z10bpNoXtTestPfiyiiiiiififfff", 0)
+    fast = symbols.get(FAST, 0)
+    edge = symbols.get(EDGE, 0)
     bp = fast + edge
-    filters = symbols.get("_Z9filterFFTPfS_iif", 0)
+    filters = symbols.get(FILTER, 0)
     require(
         height > 0
         and (

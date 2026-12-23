@@ -17,6 +17,7 @@ from . import pixelio
 from .fields import Detector
 from .geometry import require
 from .storage import Record
+from .tilt_layout import Layout, fft_width
 
 
 def cutoff(width: int) -> float:
@@ -106,26 +107,46 @@ def check_log(
     exact(
         f"Radial weighting function Gaussian starts at cutoff = {float(np.float32(cutoff(width))):.4f} sigma = 0.0350"
     )
-    pattern(r"Allocated [0-9]+ MB for main arrays")
-    if gpu:
-        pattern(
-            r"Allocated [0-9]+ MB for arrays \(including [1-9][0-9]* input planes\) on the GPU"
-        )
-        exact("Using GPU for backprojection")
-    exact("---------------------------")
-    pattern(r"Total floats in main arrays [1-9][0-9]*")
-    pattern(r"Radial weighting function [1-9][0-9]*")
-    exact(f"Output slice {width * depth}")
-    pattern(r"[1-9][0-9]* Transposed projections [1-9][0-9]*")
+    for message in Layout(width, height, depth, angles).messages(gpu):
+        exact(message)
     exact("Final reconstruction file: tilt-raw.mrc")
     report((width, depth, height), headers[1])
-    pattern(r"TILT: Tomographic reconstruction \d{1,2}-[A-Za-z]{3}-\d\d \d\d:\d\d:\d\d")
-    for limits in ("bytes (10-245)", "-15000 to 15000"):
-        pattern(
-            r"To scale output to "
-            + re.escape(limits)
-            + r", use SCALE to add -?\d+\.\d{3}, and scale by \d+(?:\.\d+)?(?:e[+-]\d+)?"
+    label = next(lines, "")
+    native = headers[1]
+    require(
+        re.fullmatch(
+            r"TILT: Tomographic reconstruction \d{1,2}-[A-Za-z]{3}-\d\d \d\d:\d\d:\d\d",
+            label,
         )
+        and (
+            native is None or " ".join(native[224:304].decode("ascii").split()) == label
+        ),
+        "IMOD report differs from reconstruction label",
+    )
+    for limits, start, span in (
+        ("bytes (10-245)", 10, 235),
+        ("-15000 to 15000", -15000, 30000),
+    ):
+        prefix = f"To scale output to {limits}, use SCALE to add "
+        if native is None:
+            pattern(
+                re.escape(prefix)
+                + r"-?\d+\.\d{3}, and scale by \d+(?:\.\d+)?(?:e[+-]\d+)?"
+            )
+            continue
+        # tilt.cpp:799,849–857 computes these recommendations from the
+        # extrema before dividing by view count. Both stores are floats.
+        n = len(angles)
+        low, high = struct.unpack_from("<2f", native, 76)
+        scale = np.float32(1 / n)
+        lo = np.float32(low) / scale
+        difference = float(np.float32(high) / scale - lo)
+        require(
+            difference > 0 and math.isfinite(difference), "invalid IMOD scale range"
+        )
+        add = float(np.float32((start * difference / span - float(lo)) / n))
+        factor = float(np.float32(n * span / difference))
+        exact(f"{prefix}{add:.3f}, and scale by {factor:.5g}")
     exact(f"Reconstruction of {height} slices complete.")
     require(next(lines, None) is None, "unexpected IMOD message after reconstruction")
 
@@ -181,15 +202,7 @@ def planes(raw: Path) -> Iterator[NDArray[np.float32]]:
 
 def _ramp(width: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Padded real FFT with the 5.1.12 index convention for Gaussian falloff."""
-    n = width + min(50, 2 * max(8, width // 20))
-    while True:
-        q = n
-        for factor in (2, 3, 5, 7, 11, 13):
-            while q % factor == 0:
-                q //= factor
-        if q == 1:
-            break
-        n += 2
+    n = fft_width(width)
     k = np.arange(n // 2 + 1, dtype=np.float64)
     # tilt.cpp:1305–1307 casts the stretch to float before multiplying
     # by the truncated cutoff bin. Keep that rounding for half-bin ties.

@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import runpy
 import time
 from dataclasses import replace
@@ -257,6 +258,8 @@ def test_device_admission_and_hidden_cpu(project, tmp_path, monkeypatch):
         "bad-input",
         "fallback-log",
         "gpu-denied",
+        "gpu-allocation",
+        "cpu-allocation",
         "no-device",
         "trace",
         "kernel-device",
@@ -282,6 +285,12 @@ def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
         text = original_run(ctx, stdin)
         if issue == "fallback-log":
             text += "\nUsing CPU after failure\n"
+        if issue in ("gpu-allocation", "cpu-allocation"):
+            kind = "arrays" if issue == "gpu-allocation" else "main arrays"
+            text, count = re.subn(
+                rf"Allocated +\d+ MB for {kind}", f"Allocated 16384 MB for {kind}", text
+            )
+            assert count == 1
         if issue in ("gpu-denied", "no-device"):
             message = (
                 "MESSAGE: Use of the GPU was requested but a GPU will not be used"
@@ -342,6 +351,8 @@ def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
         "bad-input": "exited",
         "fallback-log": "unexpected IMOD message after reconstruction",
         "gpu-denied": "unexpected IMOD mode",
+        "gpu-allocation": "unexpected IMOD mode",
+        "cpu-allocation": "unexpected IMOD mode",
         "no-device": "unexpected IMOD mode",
     }[issue] in t.detail, t.detail
     work = runner.directory(project, t.attempt)

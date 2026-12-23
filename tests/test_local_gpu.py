@@ -17,6 +17,7 @@ from wedgetomo import (
     local_queue,
     process_guard,
     profiles,
+    tilt_layout,
 )
 
 UUID = "GPU-71234567-abcd-4345-88cc-123456789abc"
@@ -548,3 +549,146 @@ def test_import_refuses_conflicting_gpu_reports(captured, key):
         doc["cuda"]["filter_calls"] = True
     with pytest.raises(ValueError):
         verify()
+
+
+def test_stop_followed_by_natural_exit_still_waits_for_clearance(
+    tmp_path, monitored, monkeypatch
+):
+    work = directory(tmp_path, "race")
+    waits = []
+    with gpu_lease.reserve(work, 1536, 2048) as owner:
+        owner.start()
+        process_guard.event(work, 1, "starting", guardian=19, device=UUID)
+        process_guard.event(work, 1, "owned", leader=21)
+        process_guard.request_stop(work)
+        process_guard.event(work, 1, "verified", leader=21, exit=0, empty=True)
+        records = process_guard.verify(work)
+        assert [r["event"] for r in records] == [
+            "starting",
+            "owned",
+            "stop",
+            "verified",
+        ]
+        now = records[-1]["time_ns"]
+        monkeypatch.setattr(gpu_lease.time, "time_ns", lambda: now + 250_000_000)
+        monkeypatch.setattr(gpu_lease.time, "sleep", waits.append)
+        owner.complete()
+    assert waits == [14.75, 0.05, 0.05]
+
+
+def test_revoked_proc_access_requires_confirmed_exit(monkeypatch):
+    def denied(*args):
+        raise PermissionError("sample denied")
+
+    def gone(pid):
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(cuda_events, "_observe", denied)
+    monkeypatch.setattr(cuda_events, "identity", gone)
+    assert cuda_events.driver_process(17, None) is None
+    monkeypatch.setattr(cuda_events, "identity", lambda _: (object(), 1))
+    with pytest.raises(PermissionError, match="sample denied"):
+        cuda_events.driver_process(17, None)
+
+
+@pytest.mark.parametrize(
+    "shape,plane,total,regions",
+    [
+        ((32, 32, 32), 400, 15280, ("edge",)),
+        ((74, 68, 22), 736, 57476, ("edge", "fast", "edge")),
+        ((96, 64, 36), 912, 68912, ("edge", "fast", "edge")),
+        ((160, 82, 2), 1424, 131344, ("fast", "edge")),
+        ((2048, 32, 2), 16816, 624592, ("fast", "edge")),
+    ],
+)
+def test_imod_native_layout_at_other_widths(shape, plane, total, regions):
+    # Counts and regions from separate IMOD 5.1.12 raw worker observations.
+    cfg = tilt_layout.Layout(
+        *shape, (-57.5, -41.0, -31.3, -12.0, 0.0, 23.0, 39.5, 60.0)
+    )
+    assert cfg.plane == plane
+    assert cfg.regions() == regions
+    assert cfg.load == shape[1]
+    assert cfg.floats == total
+
+
+def test_p1_memory_and_serial_kernel_schedule():
+    cfg = tilt_layout.Layout(160, 160, 64, tuple(range(-60, 61, 4)))
+    assert cfg.messages(True) == (
+        "Allocated 3 MB for main arrays",
+        "Allocated 0 MB for arrays (including 1 input planes) on the GPU",
+        "Using GPU for backprojection",
+        "---------------------------",
+        "Total floats in main arrays 911470",
+        "Radial weighting function 5518",
+        "Output slice 10240",
+        "160 Transposed projections 882880",
+    )
+    assert cfg.regions() == ("edge", "fast", "edge")
+    fft = [
+        "_Z15regular_fft_r2cILj176E3E",
+        tilt_layout.FILTER,
+        "_Z15regular_fft_c2rILj176E3E",
+    ]
+    bp = [tilt_layout.EDGE, tilt_layout.FAST, tilt_layout.EDGE]
+    names = fft * 160 + bp * 160
+
+    def times(symbols):
+        return [(10 + 2 * i, 12 + 2 * i, symbol) for i, symbol in enumerate(symbols)]
+
+    memory = [
+        (1, 1, 65536),
+        (2, 1, 22072),
+        (3, 1, 22072),
+        (1940, 2, 65536),
+        (1941, 2, 22072),
+        (1942, 2, 22072),
+    ]
+    cfg.check_trace(memory, times(names)[::-1])
+    for altered in (
+        [(t, op, 1) for t, op, n in memory],
+        [(t, op, n - 4) for t, op, n in memory],
+        sorted(memory + [(5, 2, 22072), (15, 1, 22072)]),
+    ):
+        with pytest.raises(ValueError, match="allocations"):
+            cfg.check_trace(altered, times(names))
+    for revised in (
+        fft * 160 + [tilt_layout.FAST] * 160,
+        (fft + bp) * 160,
+        bp * 160 + fft * 160,
+        fft * 160 + [tilt_layout.FAST, tilt_layout.EDGE, tilt_layout.EDGE] * 160,
+        [s.replace("Lj176E", "Lj128E") for s in names],
+        [s.replace("r2c", "c2r") for s in names],
+        names[1:],
+    ):
+        with pytest.raises(ValueError):
+            cfg.check_trace(memory, times(revised))
+    overlapping = times(names)
+    overlapping[4] = (*overlapping[3][:2], overlapping[4][2])
+    with pytest.raises(ValueError, match="concurrent"):
+        cfg.check_trace(memory, overlapping)
+
+
+def test_imod_packed_fft_order_and_factorization():
+    cfg = tilt_layout.Layout(512, 48, 32, (-45.0, 0.0, 45.0))
+    stages = [
+        "_Z18regular_fft_factorILj2E",
+        "_Z18regular_fft_factorILj11E",
+        "_Z16prime_fft_factorILj13E",
+    ]
+    plan = [
+        "packR2C_kernel",
+        *stages,
+        "postprocess_kernel",
+        tilt_layout.FILTER,
+        "preprocess_kernel",
+        *stages,
+        "repackC2C_kernel",
+    ]
+    names = plan * 48 + [tilt_layout.FAST, tilt_layout.EDGE] * 48
+    memory = [(1, 1, 65536), (2, 1, 6888), (3, 1, 6888)]
+    kernels = [(10 + 2 * i, 11 + 2 * i, s) for i, s in enumerate(names)]
+    cfg.check_trace(memory, kernels)
+    changed = [(a, b, s.replace("Lj13E", "Lj7E")) for a, b, s in kernels]
+    with pytest.raises(ValueError, match="transform sizes"):
+        cfg.check_trace(memory, changed)

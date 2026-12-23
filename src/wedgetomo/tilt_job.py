@@ -25,6 +25,7 @@ from .projections import Stack, Writer, view_order
 from .recipes import Recipe
 from .requests import Process
 from .storage import Record, digest, encode
+from .tilt_layout import Layout
 
 if TYPE_CHECKING:
     from .checks import Conversion
@@ -390,10 +391,10 @@ def execute(
 
         cuda_events.tilt(report["cuda"], h)
         with (work / cuda_events.TRACE).open("rb") as trace:
-            gpu_record.verify(
+            gpu_record.verify_tilt(
                 report,
                 trace,
-                h,
+                Layout(w, h, cfg.depth, cfg.angles),
                 ctx.attempt,
                 timeout_s=ctx.plan["resources"]["timeout_s"],
             )

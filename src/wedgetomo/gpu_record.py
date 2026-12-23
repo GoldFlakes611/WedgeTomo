@@ -16,6 +16,7 @@ from .geometry import require
 from .measured import Record as Schema
 from .measured import Sha
 from .storage import Record
+from .tilt_layout import Layout
 
 
 class Board(Schema):
@@ -222,7 +223,7 @@ def verify(
     attempt: str | None,
     *,
     timeout_s: int | None = None,
-) -> None:
+) -> cuda_events.Evidence:
     """Reread the actual trace without opening a local GPU or the source database."""
     checksum = hashlib.sha256()
     while part := trace.read(1048576):
@@ -255,6 +256,20 @@ def verify(
         "GPU operation evidence disagrees with CUDA trace",
     )
     r.observations(evidence)
+    return evidence
+
+
+def verify_tilt(
+    raw: Record,
+    trace: BinaryIO,
+    layout: Layout,
+    attempt: str | None,
+    *,
+    timeout_s: int | None,
+) -> None:
+    """Require both an attributed trace and the computation for this physical grid."""
+    evidence = verify(raw, trace, layout.height, attempt, timeout_s=timeout_s)
+    layout.check_trace(evidence.memory, evidence.kernels)
 
 
 def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
@@ -298,11 +313,12 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
             "invalid GPU reconstruction log",
         )
         stack = Stack.from_member(member, aligned=True)
+        angles = tuple(v.effective_deg for v in stack.views)
         tilt_control.check_log(
             text.decode("utf8"),
             *member.volume.shape_xyz,
             gpu=True,
-            angles=tuple(v.effective_deg for v in stack.views),
+            angles=angles,
             pitch=stack.frame.angpix,
         )
         with snapshot.open_asset(root, report) as stream:
@@ -315,6 +331,10 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
         doc = parse_json(raw.decode("utf8"))
         attempt = (*p.transferred_from, p.source)[0].attempt if direct else None
         with snapshot.open_asset(root, trace) as stream:
-            verify(
-                doc, stream, member.volume.shape_xyz[1], attempt, timeout_s=timeout_s
+            verify_tilt(
+                doc,
+                stream,
+                Layout(*member.volume.shape_xyz, angles),
+                attempt,
+                timeout_s=timeout_s,
             )

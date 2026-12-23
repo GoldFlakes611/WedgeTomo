@@ -61,8 +61,13 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
     require(
         type(timeout) is int
         and 1 <= timeout <= 3600
-        and execution.resources
-        == processing._values({**profile.demand(), "timeout_s": timeout})
+        and tuple(map(snapshot.canonical, execution.resources))
+        == tuple(
+            map(
+                snapshot.canonical,
+                processing._values({**profile.demand(), "timeout_s": timeout}),
+            )
+        )
         and execution.adapter == profiles.ADAPTER
         and execution.verdict == "fully-supported"
         and execution.producer == profile.producer
@@ -215,7 +220,7 @@ def _measurements(
     )
     assert isinstance(meta, dict)
     if operation == "imod.tilt-gpu":
-        from . import cuda_events, gpu_record
+        from . import cuda_events, gpu_record, requests
 
         report = m.resources()[cuda_events.REPORT]
         if snapshot.status(root, report) == "verified":
@@ -228,7 +233,8 @@ def _measurements(
                 "backprojection_calls" in doc["cuda"]
                 and {"filter_calls", "device_allocation_peak_bytes", "kernel_count"}
                 <= doc["cuda"].keys()
-                and meta["measurements"].get("gpu") == gpu_record.summary(doc),
+                and requests.receipt(meta["measurements"].get("gpu"))
+                == requests.receipt(gpu_record.summary(doc)),
                 "scientific measurements disagree with GPU record",
             )
     planes = meta["measurements"].get("plane_sha256")

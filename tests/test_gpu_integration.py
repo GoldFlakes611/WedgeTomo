@@ -26,6 +26,7 @@ from wedgetomo import (
     runner,
     services,
     storage,
+    tilt_control,
     transfer,
 )
 from wedgetomo.execution import Execution
@@ -151,6 +152,26 @@ def test_same_selection_native_gpu_and_cpu_control(project, tmp_path, kind):
     assert hashlib.sha256(raw).hexdigest() == report["cuda"]["raw_sha256"]
     assert report["cuda"]["device_allocation_peak_bytes"] > 0
     assert storage.digest(paths["kernels.cuda.gz"]) == report["trace_sha256"]
+    log = paths["tilt.log"].read_text()
+    for old, new in (
+        ("Reconstruction of", "Switching to CPU\nReconstruction of"),
+        ("-60.00", "+60.00"),
+        ("Projection angles:", "Projection angles:\n-62.00"),
+        ("160    160     31", "160    160     32"),
+        ("160     64    160", "160     62    160"),
+        ("Pixel size:        10", "Pixel size:        20"),
+    ):
+        assert old in log
+        with pytest.raises(ValueError):
+            tilt_control.check_log(
+                log.replace(old, new),
+                160,
+                160,
+                64,
+                gpu=True,
+                angles=tuple(map(float, range(-60, 61, 4))),
+                pitch=10,
+            )
     from copy import deepcopy
 
     for key in ("worker", "assignment", "total", "kernel", "time", "usage", "nvml"):

@@ -1,8 +1,10 @@
 """Portable policy checks. Synthetic traces never qualify a physical device."""
 
+import gzip
+import hashlib
 import io
 from contextvars import Context
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
 from test_placement import plan, pool, request
@@ -11,13 +13,16 @@ from wedgetomo import (
     cuda_events,
     device,
     gpu_lease,
+    gpu_record,
     local_queue,
     process_guard,
     profiles,
 )
 
 UUID = "GPU-71234567-abcd-4345-88cc-123456789abc"
-BOARD = device.Device(UUID, "test device", "driver", 8192 * device.MIB, None, None)
+BOARD = device.Device(
+    UUID, "NVIDIA GeForce RTX 2080", "610.88", 8192 * device.MIB, None, None
+)
 USAGE = device.Usage(
     100, 4096 * device.MIB, 4096 * device.MIB, {}, 4096 * device.MIB, 0.0
 )
@@ -311,3 +316,145 @@ while not marker.exists():
         owner.complete()
         gpu_lease.verify(work, UUID)
     assert gpu_lease.readiness(1536, 2048).state == "available"
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        dict(name="unqualified NVIDIA GPU"),
+        dict(driver="unknown driver"),
+        dict(total_bytes=4096 * device.MIB),
+        dict(logical_index=False),
+        dict(physical_index=0.0),
+    ],
+)
+def test_unqualified_device_cannot_obtain_reservation(monitored, tmp_path, mutation):
+    monitored.device = replace(BOARD, **mutation)
+    ready = gpu_lease.readiness(1536, 2048)
+    assert ready.state == "unavailable" and "unqualified GPU" in ready.reason
+    with (
+        pytest.raises(ValueError, match="unqualified GPU"),
+        gpu_lease.reserve(directory(tmp_path, "unexpected"), 1536, 2048),
+    ):
+        pytest.fail("unqualified device obtained a lease")
+    assert not (tmp_path / "devices").exists()
+    with pytest.raises(ValueError, match="unqualified GPU"):
+        monitored.device.validate(local=False)
+
+
+@pytest.fixture
+def captured():
+    """A short synthetic capture for offline validation, with no driver access."""
+    raw = (HEADER + EVENTS).encode("ascii")
+    compressed = gzip.compress(raw)
+    item = dict(attempt=ATTEMPT, step=1)
+    row = dict(
+        USAGE.record(),
+        time_ns=130,
+        driver_pid=11,
+        compute_rss_bytes=4096,
+        processes={"11": 8192},
+    )
+    report = dict(
+        format="wedge.gpu/1",
+        profile="imod.tilt-gpu",
+        attempt=ATTEMPT,
+        step=1,
+        board=BOARD.record(),
+        reservation=profiles.get("imod.tilt-gpu").demand(),
+        native_worker=asdict(WORKER),
+        live_samples_during_allocation=1,
+        driver_device=dict(name="dxg", major=10, minor=123, inode=5432),
+        nvml_worker_samples=1,
+        nvml_worker_state="observed",
+        before=replace(USAGE, time_ns=50).record(),
+        free_disk_bytes=4096 * device.MIB,
+        capture_start_ns=60,
+        capture_end_ns=200,
+        timeout_s=120,
+        elapsed_s=1.4e-7,
+        native_events=[
+            dict(**item, event="starting", time_ns=70, guardian=10, device=UUID),
+            dict(**item, event="owned", time_ns=90, leader=11),
+            dict(
+                **item,
+                event="verified",
+                time_ns=190,
+                leader=11,
+                reason="",
+                exit=0,
+                empty=True,
+            ),
+        ],
+        samples=[row],
+        board_peak_bytes=row["board_bytes"],
+        process_nvml_peak_bytes=8192,
+        worker_peak_rss_bytes=4096,
+        min_available_host_bytes=row["available_host_bytes"],
+        trace_sha256=hashlib.sha256(compressed).hexdigest(),
+        cuda=read(HEADER + EVENTS),
+    )
+
+    def verify():
+        gpu_record.verify(report, io.BytesIO(compressed), 1, ATTEMPT, timeout_s=120)
+
+    verify()
+    return report, verify
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "driver",
+        "elapsed",
+        "overrun",
+        "timeout",
+        "early",
+        "late",
+        "exit",
+        "step",
+        "index",
+        "unknown",
+        "board",
+        "allocation",
+        "capture",
+        "profile",
+        "totals",
+    ],
+)
+def test_import_refuses_conflicting_gpu_reports(captured, key):
+    doc, verify = captured
+    row = doc["samples"][0]
+    if key == "driver":
+        doc["board"]["driver"] = "unknown driver"
+    elif key == "elapsed":
+        doc["elapsed_s"] = 1.0
+    elif key == "overrun":
+        doc.update(elapsed_s=121.0, capture_end_ns=121_000_000_060)
+    elif key == "timeout":
+        doc["timeout_s"] = 240
+    elif key in ("early", "late"):
+        extra = dict(row, processes={}, time_ns=80 if key == "early" else 195)
+        doc["samples"].insert(int(key == "late"), extra)
+    elif key == "exit":
+        doc["native_events"][-1]["exit"] = False
+    elif key == "step":
+        doc["native_events"][1]["step"] = True
+    elif key == "index":
+        doc["board"]["logical_index"] = False
+    elif key == "unknown":
+        doc["native_events"][0]["extra"] = 1
+    elif key == "board":
+        row.update(board_bytes=1, free_bytes=BOARD.total_bytes - 1)
+        doc["board_peak_bytes"] = 1
+    elif key == "allocation":
+        row.update(board_bytes=0, free_bytes=BOARD.total_bytes, processes={"11": None})
+        doc.update(board_peak_bytes=0, process_nvml_peak_bytes=None)
+    elif key == "capture":
+        doc["capture_end_ns"] = 180
+    elif key == "profile":
+        doc["reservation"]["gpus"] = True
+    elif key == "totals":
+        doc["cuda"]["filter_calls"] = True
+    with pytest.raises(ValueError):
+        verify()

@@ -171,7 +171,10 @@ class Execution:
                 from . import gpu_run, profiles
 
                 capture = gpu_run.Capture(
-                    self.gpu, self.index, profiles.get(self.plan["gpu"]["profile"])
+                    self.gpu,
+                    self.index,
+                    profiles.get(self.plan["gpu"]["profile"]),
+                    self.plan["resources"]["timeout_s"],
                 )
                 env.update(capture.begin(argv))
                 descriptors = (*descriptors, self.gpu.fd)

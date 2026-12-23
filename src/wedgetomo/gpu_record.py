@@ -25,8 +25,8 @@ class Board(Schema):
     total_bytes: PositiveInt
     cuda_visible: str | None
     nvidia_visible: str | None
-    physical_index: Literal[0]
-    logical_index: Literal[0]
+    physical_index: int = Field(ge=0, le=0)
+    logical_index: int = Field(ge=0, le=0)
 
 
 class Worker(Schema):
@@ -63,7 +63,7 @@ class Report(Schema):
     format: Literal["wedge.gpu/1"]
     profile: Literal["imod.tilt-gpu"]
     attempt: s.Identity
-    step: Literal[1]
+    step: int = Field(ge=1, le=1)
     board: Board
     reservation: dict[str, NonNegativeInt]
     native_worker: Worker
@@ -73,7 +73,10 @@ class Report(Schema):
     nvml_worker_state: Literal["observed", "omitted"]
     before: Usage
     free_disk_bytes: PositiveInt
-    elapsed_s: float = Field(gt=0)
+    capture_start_ns: PositiveInt
+    capture_end_ns: PositiveInt
+    timeout_s: int = Field(ge=1, le=3600)
+    elapsed_s: float = Field(gt=0, le=3600)
     native_events: list[Record] = Field(min_length=3, max_length=3)
     samples: list[Sample] = Field(min_length=1, max_length=200000)
     board_peak_bytes: NonNegativeInt
@@ -86,28 +89,49 @@ class Report(Schema):
     def timing(self) -> tuple[int, int]:
         a, b, c = self.native_events
         worker = self.native_worker
+        # Compare the exact supervisor event schema before using any supplied
+        # values. A JSON boolean must never stand for a PID, event step or exit.
         require(
-            [r.get("event") for r in self.native_events]
-            == ["starting", "owned", "verified"]
-            and all(
-                r.get("attempt") == self.attempt
-                and r.get("step") == 1
-                and type(r.get("time_ns")) is int
-                for r in self.native_events
-            )
-            and a.get("guardian") == worker.parent
-            and a.get("device") == self.board.uuid
-            and worker.parent != worker.pid
-            and b.get("leader") == c.get("leader") == worker.pid == worker.session
-            and c.get("empty") is True
-            and c.get("reason") == ""
-            and type(c.get("exit")) is int
-            and c["exit"] == 0
-            and self.before.time_ns <= a["time_ns"] <= b["time_ns"] < c["time_ns"]
-            and c["time_ns"] - a["time_ns"] <= self.elapsed_s * 1e9 + 1_000_000,
+            all(type(r.get("time_ns")) is int for r in self.native_events),
+            "invalid supervisor clock",
+        )
+        common = dict(attempt=self.attempt, step=self.step)
+        expected = [
+            dict(
+                **common,
+                event="starting",
+                time_ns=a["time_ns"],
+                guardian=worker.parent,
+                device=self.board.uuid,
+            ),
+            dict(**common, event="owned", time_ns=b["time_ns"], leader=worker.pid),
+            dict(
+                **common,
+                event="verified",
+                time_ns=c["time_ns"],
+                leader=worker.pid,
+                reason="",
+                exit=0,
+                empty=True,
+            ),
+        ]
+        duration = (self.capture_end_ns - self.capture_start_ns) / 1e9
+        require(
+            json.dumps(expected, sort_keys=True)
+            == json.dumps(self.native_events, sort_keys=True)
+            and worker.parent != worker.pid == worker.session
+            and self.before.time_ns
+            <= self.capture_start_ns
+            <= a["time_ns"]
+            <= b["time_ns"]
+            < c["time_ns"]
+            <= self.capture_end_ns
+            and self.elapsed_s <= self.timeout_s
+            and self.capture_end_ns - self.before.time_ns <= self.timeout_s * 10**9
+            and abs(duration - self.elapsed_s) <= 0.005 + 0.001 * self.elapsed_s,
             "GPU supervisor and worker records disagree",
         )
-        return a["time_ns"], c["time_ns"]
+        return b["time_ns"], c["time_ns"]
 
     def observations(self, low: int, high: int) -> None:
         board = device.Device(**self.board.model_dump())
@@ -122,7 +146,8 @@ class Report(Schema):
         device.Usage(**self.before.model_dump()).admit(
             profile.memory_mib, profile.vram_mib
         )
-        last = self.before.time_ns
+        last = self.capture_start_ns
+        owned, verified = (r["time_ns"] for r in self.native_events[1:])
         count = live = 0
         allocated: list[int] = []
         pid = self.native_worker.pid
@@ -132,7 +157,11 @@ class Report(Schema):
                 and row.free_bytes >= 256 * device.MIB
                 and row.available_host_bytes >= 512 * device.MIB
                 and row.compute_rss_bytes <= profile.memory_mib * device.MIB
-                and row.time_ns > last
+                and last < row.time_ns <= self.capture_end_ns
+                and (
+                    not (row.driver_pid or row.processes)
+                    or owned <= row.time_ns <= verified
+                )
                 and row.driver_pid in (None, pid)
                 and (row.driver_pid == pid) == (row.compute_rss_bytes > 0)
                 and set(row.processes) <= {str(pid)},
@@ -140,12 +169,13 @@ class Report(Schema):
             )
             last = row.time_ns
             if row.driver_pid and low <= last <= high:
+                require(row.board_bytes > 0, "empty GPU during observed allocation")
                 live += 1
             if row.processes:
                 count += 1
                 if (size := row.processes[str(pid)]) is not None:
                     require(
-                        size <= profile.vram_mib * device.MIB,
+                        size <= min(row.board_bytes, profile.vram_mib * device.MIB),
                         "excess recorded GPU memory",
                     )
                     allocated.append(size)
@@ -181,7 +211,14 @@ def summary(report: Record) -> Record:
     }
 
 
-def verify(raw: Record, trace: BinaryIO, height: int, attempt: str | None) -> None:
+def verify(
+    raw: Record,
+    trace: BinaryIO,
+    height: int,
+    attempt: str | None,
+    *,
+    timeout_s: int | None = None,
+) -> None:
     """Reread the actual trace without opening a local GPU or the source database."""
     checksum = hashlib.sha256()
     while part := trace.read(1048576):
@@ -190,6 +227,7 @@ def verify(raw: Record, trace: BinaryIO, height: int, attempt: str | None) -> No
     start, end = r.timing()
     require(
         (attempt is None or r.attempt == attempt)
+        and (timeout_s is None or r.timeout_s == timeout_s)
         and checksum.hexdigest() == r.trace_sha256,
         "GPU trace or attempt differs from reported worker",
     )
@@ -217,21 +255,52 @@ def verify(raw: Record, trace: BinaryIO, height: int, attempt: str | None) -> No
 
 def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
     p = data.header.provenance
-    operation = (*p.upstream, p.execution)[0].operation
-    direct = operation == "imod.tilt-gpu"
+    execution = (*p.upstream, p.execution)[0]
+    direct = execution.operation == "imod.tilt-gpu"
+    timeout_s: int | None = None
+    if direct:
+        value = next(
+            (v.value for v in execution.resources if v.name == "timeout_s"), None
+        )
+        if type(value) is not int:
+            raise ValueError("missing reconstruction timeout")
+        timeout_s = value
     for member in data.members.values():
-        if not member.volume or member.volume.producer != "tilt-gpu":
-            continue
         files = member.resources()
-        pair = (cuda_events.REPORT, cuda_events.TRACE)
-        require(all(name in files for name in pair), "missing GPU evidence bindings")
-        report, trace = (files[n] for n in pair)
-        if not {report.path, trace.path} <= present:
+        gpu = member.volume and member.volume.producer == "tilt-gpu"
+        if not (
+            gpu or direct or cuda_events.REPORT in files or cuda_events.TRACE in files
+        ):
+            continue
+        if not member.volume or not gpu:
+            raise ValueError("GPU evidence lacks matching physical producer")
+        names = (cuda_events.REPORT, cuda_events.TRACE, "tilt.log")
+        require(all(name in files for name in names), "missing GPU evidence bindings")
+        report, trace, log = (files[n] for n in names)
+        if not {report.path, trace.path, log.path} <= present:
             require(
                 not any(a.path in present for a in member.assets),
                 "partial GPU evidence cannot establish physical execution",
             )
             continue
+        from . import tilt_control
+        from .projections import Stack
+
+        with snapshot.open_asset(root, log) as stream:
+            text = stream.read(snapshot.MAX_DOCS + 1)
+        require(
+            len(text) <= snapshot.MAX_DOCS
+            and hashlib.sha256(text).hexdigest() == log.sha256,
+            "invalid GPU reconstruction log",
+        )
+        stack = Stack.from_member(member, aligned=True)
+        tilt_control.check_log(
+            text.decode("utf8"),
+            *member.volume.shape_xyz,
+            gpu=True,
+            angles=tuple(v.effective_deg for v in stack.views),
+            pitch=stack.frame.angpix,
+        )
         with snapshot.open_asset(root, report) as stream:
             raw = stream.read(snapshot.MAX_DOCS + 1)
         require(
@@ -242,4 +311,6 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
         doc = parse_json(raw.decode("utf8"))
         attempt = (*p.transferred_from, p.source)[0].attempt if direct else None
         with snapshot.open_asset(root, trace) as stream:
-            verify(doc, stream, member.volume.shape_xyz[1], attempt)
+            verify(
+                doc, stream, member.volume.shape_xyz[1], attempt, timeout_s=timeout_s
+            )

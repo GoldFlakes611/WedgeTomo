@@ -318,7 +318,14 @@ def execute(
     )
     with (work / LOG).open("x", encoding="utf8") as f:
         f.write(text)
-    tilt_control.check_log(text, *cfg.frame.xy, cfg.depth, gpu=gpu)
+    tilt_control.check_log(
+        text,
+        *cfg.frame.xy,
+        cfg.depth,
+        gpu=gpu,
+        angles=cfg.angles,
+        pitch=cfg.frame.angpix,
+    )
     details = tilt_control.sample(
         work / INPUT, work / RAW, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
     )
@@ -367,7 +374,13 @@ def execute(
 
         cuda_events.tilt(report["cuda"], h)
         with (work / cuda_events.TRACE).open("rb") as trace:
-            gpu_record.verify(report, trace, h, ctx.attempt)
+            gpu_record.verify(
+                report,
+                trace,
+                h,
+                ctx.attempt,
+                timeout_s=ctx.plan["resources"]["timeout_s"],
+            )
         with (work / cuda_events.REPORT).open("x", encoding="utf8") as f:
             f.write(encode(report) + "\n")
         details["gpu"] = gpu_record.summary(report)

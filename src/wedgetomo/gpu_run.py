@@ -13,9 +13,16 @@ from .storage import Record, atomic, digest, encode
 class Capture:
     """Observe NVML in the live runner and reconcile the independent CUPTI trace."""
 
-    def __init__(self, lease: gpu_lease.Lease, index: int, profile: profiles.Profile):
+    def __init__(
+        self,
+        lease: gpu_lease.Lease,
+        index: int,
+        profile: profiles.Profile,
+        timeout_s: int,
+    ):
         self.lease = lease
         self.profile = profile
+        self.timeout_s = timeout_s
         self.work = lease.work
         self.step = index
         self.folder = process_guard.controls(self.work) / f"cuda-{index}"
@@ -118,6 +125,7 @@ class Capture:
 
     def finish(self, guardian: int, leader: int) -> Record:
         self.elapsed = time.monotonic() - self.started
+        end_ns = time.time_ns()
         step = {
             e["event"]: e
             for e in process_guard.verify(self.work)
@@ -126,11 +134,7 @@ class Capture:
         start, owned, end = (step[name] for name in ("starting", "owned", "verified"))
         stamp = owned["time_ns"]
         require(
-            self.begin_ns
-            <= start["time_ns"]
-            <= stamp
-            <= end["time_ns"]
-            <= time.time_ns()
+            self.begin_ns <= start["time_ns"] <= stamp <= end["time_ns"] <= end_ns
             and start["guardian"] == guardian
             and owned["leader"] == leader
             and start.get("device") == self.lease.board.uuid
@@ -213,7 +217,10 @@ class Capture:
             nvml_worker_state="observed" if table_count else "omitted",
             before=self.before.record(),
             free_disk_bytes=self.free_disk,
+            capture_start_ns=self.begin_ns,
+            capture_end_ns=end_ns,
             elapsed_s=self.elapsed,
+            timeout_s=self.timeout_s,
             native_events=list(step.values()),
             samples=self.samples,
             board_peak_bytes=max(r["board_bytes"] for r in self.samples),

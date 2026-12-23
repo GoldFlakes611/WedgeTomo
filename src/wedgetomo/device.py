@@ -15,6 +15,7 @@ from .geometry import require
 from .storage import Record
 
 MIB = 1024 * 1024
+QUALIFIED = ("NVIDIA GeForce RTX 2080", "610.88", 8192 * MIB)
 UUID = re.compile(r"GPU-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 ERRORS = (OSError, ValueError, AttributeError, ctypes.ArgumentError)
 
@@ -36,11 +37,11 @@ class Device:
     def validate(self, *, local: bool = True) -> None:
         require(
             UUID.fullmatch(self.uuid)
-            and self.name
-            and self.driver
-            and self.total_bytes > 0
+            and type(self.total_bytes) is int
+            and (self.name, self.driver, self.total_bytes) == QUALIFIED
+            and type(self.physical_index) is type(self.logical_index) is int
             and self.physical_index == self.logical_index == 0,
-            "unknown physical device",
+            "unqualified GPU model, driver, capacity or index",
         )
         # On a host with one physical board ordinal 0 and full UUID are
         # unambiguous. Do not turn a prefix, an empty mask or -1 into visibility.
@@ -207,6 +208,6 @@ class Monitor:
                 "ambiguous GPU process accounting",
             )
             value = None if item.used == 2**64 - 1 else int(item.used)
-            require(value is None or value <= total, "invalid per-process memory")
+            require(value is None or 0 <= value <= used, "invalid per-process memory")
             processes[item.pid] = value
         return Usage(time.time_ns(), free, used, processes, *host())

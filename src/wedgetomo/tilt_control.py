@@ -1,6 +1,7 @@
 """Independent physical readback of IMOD's linear, perpendicular reconstruction."""
 
 import math
+import re
 import struct
 import time
 from collections.abc import Callable, Iterator
@@ -20,7 +21,14 @@ def cutoff(width: int) -> float:
 
 
 def check_log(
-    text: str, width: int, height: int, depth: int, *, gpu: bool = False
+    text: str,
+    width: int,
+    height: int,
+    depth: int,
+    *,
+    gpu: bool = False,
+    angles: tuple[float, ...] = (),
+    pitch: float | None = None,
 ) -> None:
     displayed = float(np.float32(cutoff(width)))
     require(
@@ -52,6 +60,48 @@ def check_log(
         ),
         "unexpected IMOD mode or incomplete reconstruction",
     )
+    if gpu:
+        # tilt.cpp prints the single-precision angle array in view order,
+        # eight values per line. unit_header.c reports four significant
+        # figures for pitch. Keep the exact values in the controls and MRCs.
+        lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+        require(
+            pitch
+            and angles
+            and not re.search(r"\bcpu\b", text, re.IGNORECASE)
+            and lines[0] == "Input projection file:: tilt-input.mrc"
+            and lines[-1] == f"Reconstruction of {height} slices complete."
+            and lines.count("Projection angles:") == 1
+            and lines.count("Global alpha tilt of 0.0 will be applied") == 1
+            and lines.count(
+                f"Full aligned stack will be assumed to be {width} by {height} pixels"
+            )
+            == 1
+            and lines.count(
+                "Aligned stack will be assumed to be a subset starting at 0 0"
+            )
+            == 1,
+            "unexpected IMOD GPU log or projection frame",
+        )
+        assert pitch is not None
+        start = lines.index("Projection angles:") + 1
+        table = " ".join(lines[start : start + (len(angles) + 7) // 8])
+        expected = " ".join(f"{float(np.float32(f'{a:.12f}')):.2f}" for a in angles)
+        require(table == expected, "GPU log disagrees with projection angles")
+        sizes = [line.split() for line in lines if line.startswith("Dimensions:")]
+        require(len(sizes) == 2, "incomplete GPU dimension report")
+        for fields, shape in zip(
+            sizes, ((width, height, len(angles)), (width, depth, height)), strict=True
+        ):
+            require(
+                len(fields) == 9
+                and fields[4:6] == ["Pixel", "size:"]
+                and tuple(map(int, fields[1:4])) == shape
+                and all(
+                    math.isclose(float(v), pitch, rel_tol=5.01e-4) for v in fields[6:]
+                ),
+                "GPU log disagrees with dimensions or sampling",
+            )
 
 
 def header(raw: Path, frame: Detector, depth: int) -> None:

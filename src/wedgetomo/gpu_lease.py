@@ -95,6 +95,7 @@ def readiness(memory_mib: int, vram_mib: int) -> Readiness:
     try:
         with device.Monitor() as nv:
             board = nv.device
+            board.validate()
             owner = _active.get()
             if owner is not None:
                 require(
@@ -240,6 +241,7 @@ def reserve(
     require(_active.get() is None, "nested GPU reservation")
     with device.Monitor() as nv:
         board = nv.device
+        board.validate()
         if recover is not None:
             require(board.uuid == recover, "the recorded GPU is unavailable")
         path, pending = _paths(board.uuid, create=True)

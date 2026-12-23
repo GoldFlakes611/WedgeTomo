@@ -14,6 +14,7 @@ from typing import BinaryIO, Literal, Self, TypeVar
 
 from pydantic import Field, model_validator
 
+from . import cpu_contract
 from .fields import MAX_BLOCK, MAX_DECODED, ArraySpec, Block
 from .geometry import require
 from .measured import Name, Record, Sha
@@ -111,6 +112,24 @@ class Snapshot:
         result.validate()
         return result
 
+    @classmethod
+    def restore(
+        cls,
+        header: Header,
+        members: Mapping[str, Member],
+        blocks: Mapping[str, Block],
+        series: str | None,
+    ) -> Self:
+        """Validate the entire retrieved inventory before applying the stored order."""
+        data = cls(header, members, blocks)
+        data.validate(series)
+        ordered = {
+            entry.series: members[entry.series]
+            for entry in header.members
+            if series is None or entry.series == series
+        }
+        return cls(header, ordered, blocks)
+
     def validate(self, series: str | None = None) -> None:
         header = Header.model_validate(self.header)
         docs = {m.series: m.sha256 for m in header.members}
@@ -145,7 +164,8 @@ class Snapshot:
             require(block.spec.id == key, "block key mismatch")
             block.decode()
         for member in self.members.values():
-            member.check_blocks(self.blocks)
+            control = member.check_blocks(self.blocks)
+            cpu_contract.check(header.provenance, len(header.members), member, control)
         lengths: dict[str, int] = {}
         paths: dict[str, str] = {}
         for asset in self.assets():
@@ -356,9 +376,7 @@ def _contents(db: sqlite3.Connection, series: str | None) -> Snapshot:
         decoded += block.spec.size
         require(decoded <= MAX_DECODED, "decoded size bound exceeded")
         blocks[key] = block
-    result = Snapshot(header, members, blocks)
-    result.validate(series)
-    return result
+    return Snapshot.restore(header, members, blocks, series)
 
 
 def read(

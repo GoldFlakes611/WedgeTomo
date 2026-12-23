@@ -342,3 +342,14 @@ def test_linked_volume_requires_all_included_view_parents():
         s.Member.model_validate(data)
     data["volume"]["parents"] = (one.sha256, two.sha256)
     s.Member.model_validate(data)
+
+
+def test_slash_in_collection_names_and_exclusion_notes():
+    for field in ("name", "reason", "reasons"):
+        assert (
+            s.Setting(name=field, value="ice / low contrast").value
+            == "ice / low contrast"
+        )
+        for text in ("metadata /home/user/private", "path=/machine/project", "/"):
+            with pytest.raises(ValueError, match="machine path"):
+                s.Setting(name=field, value=text)

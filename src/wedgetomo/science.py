@@ -53,7 +53,15 @@ class Setting(Record):
         require(not _secret(self.name), "private setting")
         values = self.value if isinstance(self.value, tuple) else (self.value,)
         require(
-            all(not isinstance(v, str) or _portable(v) for v in values),
+            all(
+                not isinstance(v, str)
+                or _portable(
+                    v.replace(" / ", " ")
+                    if self.name in ("name", "reason", "reasons")
+                    else v
+                )
+                for v in values
+            ),
             "machine path in portable setting",
         )
         return self
@@ -609,7 +617,7 @@ class Member(Record):
                 ids.add(view.motion.block)
         return tuple(sorted(ids))
 
-    def check_blocks(self, blocks: Index[str, Block]) -> None:
+    def check_blocks(self, blocks: Index[str, Block]) -> bundle.Bundle | None:
         require(all(k in blocks for k in self.block_ids()), "missing scientific block")
         for t in self.tracks:
             t.check(blocks[t.block])
@@ -620,7 +628,8 @@ class Member(Record):
             if view.motion and view.frames:
                 view.motion.check(blocks[view.motion.block].spec, view.frames)
         if self.p1_reference_A:
-            calibration.check_tracks(self, blocks)
+            return calibration.check_tracks(self, blocks)
+        return None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:

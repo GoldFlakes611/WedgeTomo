@@ -186,7 +186,7 @@ def check(member: "Member") -> None:
         )
 
 
-def check_tracks(member: "Member", blocks: Mapping[str, Block]) -> None:
+def check_tracks(member: "Member", blocks: Mapping[str, Block]) -> bundle.Bundle:
     """Reconstruct the original calibration ledger from the transferred values."""
     rows = blocks[member.tracks[0].block].decode()
     require(rows.shape == (256, 4), "incomplete P1 tracks")
@@ -245,3 +245,4 @@ def check_tracks(member: "Member", blocks: Mapping[str, Block]) -> None:
         and abs(errors[str(metric.worst[0])] - metric.value) <= 5.01e-8,
         "P1 translation error and bead coordinates disagree",
     )
+    return series

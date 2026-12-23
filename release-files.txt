@@ -70,6 +70,7 @@ src/wedgetomo/catalog.py
 src/wedgetomo/checks.py
 src/wedgetomo/cli.py
 src/wedgetomo/comparison.py
+src/wedgetomo/cpu_contract.py
 src/wedgetomo/density.py
 src/wedgetomo/diagnostics.py
 src/wedgetomo/dispatch.py

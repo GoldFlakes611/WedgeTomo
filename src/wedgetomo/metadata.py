@@ -93,9 +93,7 @@ def load(db: sqlite3.Connection, revision: str, series: str | None = None) -> Sn
             if key not in blocks:
                 stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
                 blocks[key] = snapshot.read_block(key, stored["spec"], stored["data"])
-    result = Snapshot(header, members, blocks)
-    result.validate(series)
-    return result
+    return Snapshot.restore(header, members, blocks, series)
 
 
 def _location(root: Path, db: sqlite3.Connection, source: Source) -> Path:

@@ -475,3 +475,32 @@ def test_equal_pixel_content_keeps_distinct_branch_labels(project, candidate):
             branches["wt"].branch == "weighted"
             and branches["orig"].branch == "unweighted"
         )
+
+
+def test_retain_non_alphabetical_members_through_two_transfers(candidate, tmp_path):
+    original, file, _ = candidate
+    names = ["s2", "s1"]
+    data = snapshot.Snapshot.freeze(
+        original.header.provenance,
+        tuple(original.members[k] for k in names),
+        original.blocks,
+    )
+    source = file.parent / "reversed.wtmd"
+    expected = snapshot.write(source, data)
+    assets = file.parent
+    for generation in range(2):
+        assert [r["series"] for r in snapshot.describe(source)["members"]] == names
+        assert list(snapshot.read(source).members) == names
+        target = tmp_path / f"recipient-{generation}"
+        storage.initialize(target, "new owner")
+        result = transfer.ingest(target, source, assets=assets, expected=expected)
+        record = metadata.inspect(target, result["revision"])
+        assert list(record["members"]) == names
+        assert [item["series"] for item in record["header"]["members"]] == names
+        assert list(metadata.inspect(target, result["revision"], "s1")["members"]) == [
+            "s1"
+        ]
+        source = target / result["metadata_snapshot"]["path"]
+        expected = result["metadata_snapshot"]["sha256"]
+        assets = target
+    assert [v["series"] for v in snapshot.describe(source)["members"]] == names

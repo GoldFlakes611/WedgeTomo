@@ -300,6 +300,49 @@ def test_pair_and_lineage(project, aligned):
                 science.Member.model_validate_json(json.dumps(copy))
         with storage.transaction(project, reading=True) as db:
             loaded = metadata.load(db, rid)
+        from wedgetomo.snapshot import Snapshot
+
+        for change in (
+            "input",
+            "output",
+            "flags",
+            "program",
+            "build",
+            "threads",
+            "weighted",
+        ):
+            data = loaded.header.provenance.model_dump()
+            declaration = data["execution"]
+            if change == "input":
+                data["pins"] = ()
+            if change in ("output", "weighted"):
+                out = next(r for r in data["outputs"] if r["role"] == "volume.mrc")
+                if change == "output":
+                    out["path"] = "objects/" + rid + "/other.mrc"
+                else:
+                    out["branch"] = "weighted"
+            if change == "flags":
+                next(k for k in declaration["effective"] if k["name"] == "ctf")[
+                    "value"
+                ] = True
+            if change == "program":
+                declaration["commands"][0]["arguments"] = ()
+            if change == "build":
+                next(
+                    b
+                    for b in declaration["builds"]
+                    if b["name"] == declaration["producer"]
+                )["sha256"] = None
+            if change == "threads":
+                next(k for k in declaration["resources"] if k["name"] == "threads")[
+                    "value"
+                ] = 20
+            with pytest.raises(ValueError):
+                Snapshot.freeze(
+                    science.Provenance.model_validate(data),
+                    tuple(loaded.members.values()),
+                    loaded.blocks,
+                )
         original = value["header"]["provenance"]["execution"]
         assert original["producer"] == member["volume"]["producer"]
         for key, val in (

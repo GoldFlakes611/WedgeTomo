@@ -95,7 +95,10 @@ def _member(member: Member, bindings: dict[str, Record]) -> Member:
 def _payload(data: snapshot.Snapshot, bindings: dict[str, Record]) -> Payload:
     origin = data.header.provenance
     return Payload(
-        tuple(_member(m, bindings) for m in data.members.values()),
+        tuple(
+            _member(data.members[entry.series], bindings)
+            for entry in data.header.members
+        ),
         dict(data.blocks),
         missing=origin.missing,
         transferred_from=(*origin.transferred_from, origin.source),

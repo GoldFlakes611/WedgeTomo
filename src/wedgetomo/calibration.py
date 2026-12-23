@@ -86,9 +86,14 @@ def check(member: "Member") -> None:
             raise ValueError(f"inconsistent P1 metric {name}")
         return m
 
+    residual = metric("mean residual", "nm", 31 * 8)
     require(
-        not metric("mean residual", "nm", 31 * 8).worst,
-        "unexpected worst residual index",
+        not residual.worst
+        and residual.method == "tiltalign"
+        and residual.population == "included fiducial observations"
+        and residual.limit in (None, 0.15)
+        and residual.value <= 0.15,
+        "inconsistent P1 residual, limit or observation population",
     )
     for name, unit, count, limit in (
         ("max_translation_error_px", "px", 31, 0.2),

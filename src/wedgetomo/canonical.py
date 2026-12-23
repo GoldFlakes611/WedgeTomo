@@ -16,8 +16,7 @@ from .snapshot import Snapshot, fingerprint
 from .storage import Record, availability, encode, location, one
 
 
-def artifacts(db: sqlite3.Connection, revision: str) -> tuple[s.Resource, ...]:
-    result = []
+def artifact_kind(role: str) -> str:
     roles = {
         "raw.mrc": "stack",
         "stack.mrc": "stack",
@@ -30,11 +29,16 @@ def artifacts(db: sqlite3.Connection, revision: str) -> tuple[s.Resource, ...]:
         "bundle.json": "metadata",
         "tracks.fid": "tracks",
     }
+    return roles.get(role, "movie" if role.startswith("movie-") else "native")
+
+
+def artifacts(db: sqlite3.Connection, revision: str) -> tuple[s.Resource, ...]:
+    result = []
     for item in db.execute(
         "SELECT * FROM artifacts WHERE revision=? ORDER BY role", (revision,)
     ):
         role = item["role"]
-        kind = roles.get(role, "movie" if role.startswith("movie-") else "native")
+        kind = artifact_kind(role)
         result.append(
             s.Resource.model_validate(
                 dict(
@@ -105,9 +109,19 @@ def _execution(operation: str, plan: Record) -> s.Execution:
         stdin = stdins[index] if index < len(stdins) else None
         if stdin is None and "-StandardInput" in args:
             stdin = {"tiltalign": "fit.in", "tilt": "tilt.in"}.get(Path(args[0]).name)
+        # RELION discovery can follow a named symlink to a versioned file.
+        # Keep the logical program and pin the resolved binary by digest.
+        relay = plan.get("software", {}).get("relion_tomo_reconstruct_tomogram")
+        program = Path(args[0]).name
+        if (
+            isinstance(relay, dict)
+            and "discovered_as" in relay
+            and args[0] == relay.get("path")
+        ):
+            program = "relion_tomo_reconstruct_tomogram"
         commands.append(
             s.Command(
-                program=Path(args[0]).name,
+                program=program,
                 arguments=tuple(
                     Path(v).name if v.startswith("/") else v for v in args[1:]
                 ),
@@ -264,6 +278,7 @@ def _calibration(
                 name="mean residual",
                 unit="nm",
                 value=m["mean_residual_nm"],
+                limit=0.15,
                 count=len(transforms) * 8,
                 method="tiltalign",
                 population="included fiducial observations",

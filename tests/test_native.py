@@ -310,6 +310,9 @@ def test_pair_and_lineage(project, aligned):
             "build",
             "threads",
             "weighted",
+            "kind",
+            "version",
+            "launcher",
         ):
             data = loaded.header.provenance.model_dump()
             declaration = data["execution"]
@@ -321,6 +324,24 @@ def test_pair_and_lineage(project, aligned):
                     out["path"] = "objects/" + rid + "/other.mrc"
                 else:
                     out["branch"] = "weighted"
+            if change == "kind":
+                next(f for f in data["outputs"] if f["role"] == "volume.mrc")[
+                    "kind"
+                ] = "movie"
+            if change == "version":
+                next(
+                    f
+                    for f in declaration["builds"]
+                    if f["name"] == declaration["producer"]
+                )["version"] = "4.9.1"
+            if change == "launcher":
+                if engine != "relion":
+                    continue
+                next(
+                    f
+                    for f in declaration["builds"]
+                    if f["name"] == declaration["producer"]
+                )["launcher_sha256"] = "0" * 64
             if change == "flags":
                 next(k for k in declaration["effective"] if k["name"] == "ctf")[
                     "value"
@@ -970,6 +991,29 @@ def test_complete_bundle_notes_and_excluded_beads(project, bundle):
     member = data.members["P1"]
     repeated = next(v for v in member.views if v.exclusion)
     assert repeated.exclusion == reason
+    from wedgetomo.snapshot import Snapshot
+
+    for case in ("drop", "residual", "omit"):
+        record = member.model_dump()
+        if case == "drop":
+            record["projection_ids"] = record["projection_ids"][1:]
+            next(v for v in record["views"] if v["id"] == member.included[0])[
+                "exclusion"
+            ] = "late edit"
+        if case == "residual":
+            next(m for m in record["metrics"] if m["name"] == "mean residual")[
+                "value"
+            ] = 2.75
+        if case == "omit":
+            record["assets"] = tuple(
+                r for r in record["assets"] if r["role"] != "selected.mrc"
+            )
+        with pytest.raises(ValueError):
+            Snapshot.freeze(
+                data.header.provenance,
+                (science.Member.model_validate(record),),
+                data.blocks,
+            )
     (track,) = member.tracks
     original = data.blocks[track.block]
     values = original.decode().copy()

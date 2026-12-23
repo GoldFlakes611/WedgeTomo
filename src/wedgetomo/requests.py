@@ -235,6 +235,8 @@ class Result(Record):
     tasks: list[Task]
     omitted: list[Name]
     publication: Identity | None
+    previous_publication: Identity | None
+    publication_pending: bool
     summary: Name
 
 

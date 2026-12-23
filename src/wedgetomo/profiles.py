@@ -1,11 +1,18 @@
 """Directional conversion profiles shared by the service, CLI and compatibility guide."""
 
+import hashlib
 import os
+import platform
 import shutil
+import sys
 from dataclasses import dataclass
+from functools import lru_cache
+from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
+import numpy as np
+import pydantic
 from pydantic import Field, model_validator
 
 from . import __version__
@@ -13,7 +20,7 @@ from .geometry import require
 from .measured import Name, Record, Sha
 from .science import Setting, Verdict
 from .storage import Record as Document
-from .storage import digest
+from .storage import digest, encode
 
 CPU = "cpu"
 GPU = "cuda"
@@ -217,27 +224,77 @@ def identify(item: Binary) -> FileIdentity:
         return FileIdentity(name=item.name, sha256=None, state="unusable")
 
 
+@lru_cache(maxsize=32)
+def _binary(path: Path, key: tuple[int, ...]) -> str:
+    # The immutable runtime shared libraries can be tens of MB. Reuse their
+    # digests only while both file identity and change timestamps are stable.
+    return digest(path)
+
+
+def _binary_digest(path: Path) -> str:
+    path = path.resolve(strict=True)
+    before = path.stat()
+    key = (
+        before.st_dev,
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+        before.st_ctime_ns,
+    )
+    value = _binary(path, key)
+    after = path.stat()
+    require(
+        key
+        == (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+        ),
+        "runtime changed during verification",
+    )
+    return value
+
+
+def installation() -> list[FileIdentity]:
+    """Bind every adapter and numerical helper, independent of installation path."""
+    root = Path(__file__).resolve().parent
+    sources = [
+        (p.relative_to(root).as_posix(), digest(p)) for p in sorted(root.rglob("*.py"))
+    ]
+    modules = (
+        "numpy._core._multiarray_umath",
+        "numpy.linalg._umath_linalg",
+        "pydantic_core._pydantic_core",
+    )
+    runtime = [
+        platform.python_implementation(),
+        platform.python_version(),
+        platform.machine(),
+        np.__version__,
+        pydantic.__version__,
+        _binary_digest(Path(sys.executable)),
+        *(
+            (module, _binary_digest(Path(str(import_module(module).__file__))))
+            for module in modules
+        ),
+    ]
+    return [
+        FileIdentity(
+            name=name,
+            sha256=hashlib.sha256(encode(value).encode()).hexdigest(),
+            state="verified",
+        )
+        for name, value in (("wedgetomo", sources), ("python-runtime", runtime))
+    ]
+
+
 def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     if not profile.binaries:
-        # Bind a preview to the installed numerical and dispatch code, even in
-        # development builds that retain the same package version.
-        files = [
-            FileIdentity(
-                name=n, sha256=digest(Path(__file__).with_name(n)), state="verified"
-            )
-            for n in (
-                "profiles.py",
-                "checks.py",
-                "requests.py",
-                "links.py",
-                "fields.py",
-                "science.py",
-                "processing.py",
-            )
-        ]
-        return Runtime(installation="built-in", files=files, device="cpu")
+        return Runtime(installation="built-in", files=installation(), device="cpu")
     files = [identify(item) for item in profile.binaries]
     states = {item.state for item in files}
     return Runtime(
@@ -250,7 +307,7 @@ def runtime(profile: Profile) -> Runtime:
         else "missing"
         if "missing" in states
         else "available",
-        files=files,
+        files=[*files, *installation()],
         device="cpu" if profile.hardware == CPU else "unchecked",
     )
 

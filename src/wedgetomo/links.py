@@ -68,6 +68,14 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
             graph.verify(choice.revision)
             data = metadata.load(db, choice.revision, choice.series)
             member = data.members[choice.series]
+            if group.purpose == "results":
+                require(
+                    all(
+                        graph.file_state(root, a) == "verified"
+                        for a in data.header.provenance.outputs
+                    ),
+                    f"{choice.series} has missing or damaged task outputs",
+                )
             if group.purpose == "selection":
                 require(
                     member.stage in ("fitted", "resampled"),

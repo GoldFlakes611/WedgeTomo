@@ -181,7 +181,7 @@ class Conversion:
                 "Supply an exact fitted revision.",
                 ids=missing,
             )
-        if m.stage == "resampled" and self.profile.operation == "export":
+        if self.profile.operation == "export" and not m.stack:
             self.add(
                 "ORIGINALS_REQUIRED",
                 "unsupported",
@@ -354,6 +354,14 @@ class Conversion:
                     "Motion has already been applied.",
                     "Use raw movies.",
                 )
+            if p["gain"] == "declared" and "gain" in m.applied("unweighted"):
+                self.add(
+                    "REPEATED_GAIN",
+                    "unsupported",
+                    "gain",
+                    "Gain calibration is already applied to the movie.",
+                    "Use the uncalibrated source or disable gain correction.",
+                )
             if p["gain"] == "declared" and m.gain is None:
                 self.add(
                     "GAIN_ORIENTATION_UNKNOWN",
@@ -362,7 +370,11 @@ class Conversion:
                     "Detector orientation or the gain operation is unknown.",
                     "Record the verified gain convention.",
                 )
-            if p["gain"] == "none" and m.gain is not None:
+            if (
+                p["gain"] == "none"
+                and m.gain is not None
+                and (m.stage != "movies" or "gain" not in m.applied("unweighted"))
+            ):
                 self.add(
                     "GAIN_CONFLICT",
                     "unsupported",
@@ -378,6 +390,42 @@ class Conversion:
                     "views",
                     "CTF fitting needs integrated projections.",
                     "Use the motion-corrected views.",
+                )
+            selected = [v for v in m.views if not v.exclusion]
+            missing = [
+                v.id for v in selected if v.dose_e_A2 is None or v.dose_e_A2 <= 0
+            ]
+            if missing:
+                self.add(
+                    "MISSING_EXPOSURE",
+                    "unverified",
+                    "dose_e_A2",
+                    "Exposure per projection is unavailable.",
+                    "Provide a measured exposure for each included view.",
+                    ids=missing,
+                )
+            files = m.resources()
+            primary = m.aligned or m.stack
+            view_roles = (
+                [primary] if primary else [v.image for v in selected if v.image]
+            )
+            branches = {files[k].branch for k in view_roles}
+            if branches != {"unweighted"}:
+                self.add(
+                    "UNWEIGHTED_REQUIRED",
+                    "unsupported" if "weighted" in branches else "unverified",
+                    "views",
+                    "The selected source must contain unweighted projections.",
+                    "Select a verified unweighted source.",
+                    values={"branches": sorted(branches)},
+                )
+            if "ctf" in m.applied("unweighted"):
+                self.add(
+                    "CTF_ALREADY_CORRECTED",
+                    "unsupported",
+                    "history",
+                    "The selected pixels have already had a CTF correction.",
+                    "Estimate CTF on the untreated source.",
                 )
             for name in ("voltage_kV", "cs_mm", "amplitude_contrast"):
                 recorded = getattr(m.optics, name)
@@ -425,9 +473,14 @@ class Conversion:
         for parameter, correction in (("dose_weight", "dose"), ("ctf", "ctf")):
             if not p.get(parameter):
                 continue
-            if any(
-                t.operation == correction and t.state == "applied" for t in m.history
-            ):
+            pixels = m.aligned or m.stack
+            branch = m.resources()[pixels].branch if pixels else "unknown"
+            applied = (
+                m.applied(branch)
+                if branch in ("weighted", "unweighted")
+                else tuple(t.operation for t in m.history if t.state == "applied")
+            )
+            if correction in applied or (correction == "dose" and branch == "weighted"):
                 self.add(
                     "REPEATED_" + correction.upper(),
                     "unsupported",

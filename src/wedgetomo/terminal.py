@@ -124,6 +124,10 @@ def _science(d: Record) -> str:
             lines.append("Omitted  " + ", ".join(d["omitted"]))
         if d["publication"]:
             lines.append(f"Result revision {d['publication']}")
+        elif d["publication_pending"]:
+            lines.append("Result publication pending. Use resume to complete it.")
+        if d["previous_publication"]:
+            lines.append(f"Previous result revision {d['previous_publication']}")
     for metric in d.get("metrics", []):
         lines.append(
             f"{metric['name']} ({metric['method']})  {metric['left']} → {metric['right']} {metric['unit']}"

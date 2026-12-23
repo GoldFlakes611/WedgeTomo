@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from . import checks, folders, jobs, schema
+from . import catalog, checks, folders, jobs, schema
 from .geometry import require
 from .recipes import Recipe, Resources
 from .requests import (
@@ -263,7 +263,8 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         state = "cancelled"
     else:
         state = "failed"
-    return Result(
+    previous = checks.latest(db, batch, "results")
+    result = Result(
         batch=batch,
         profile=body["request"]["profile"],
         preview=body["preview"],
@@ -271,9 +272,23 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         state=state,
         tasks=tasks,
         omitted=body["omitted"],
-        publication=checks.latest(db, batch, "results"),
+        previous_publication=previous,
+        publication=None,
+        publication_pending=state in ("partial", "succeeded"),
         summary=f"{success} of {len(tasks)} succeeded. {len(body['omitted'])} omitted by explicit request.",
     )
+    if previous and result.publication_pending:
+        frozen = Gather.model_validate(catalog.history(db, previous)["metadata"])
+        current = gather(result)
+        if frozen.choices == current.choices and frozen.missing == current.missing:
+            return result.model_copy(
+                update={
+                    "previous_publication": frozen.previous,
+                    "publication": previous,
+                    "publication_pending": False,
+                }
+            )
+    return result
 
 
 def status(root: Path, batch: str) -> Result:
@@ -317,5 +332,5 @@ def gather(result: Result) -> Gather:
         name=result.batch,
         choices=choices,
         missing=missing,
-        previous=result.publication,
+        previous=result.publication or result.previous_publication,
     )

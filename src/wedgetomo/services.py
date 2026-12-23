@@ -4,11 +4,12 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from . import catalog, checks, dispatch, jobs, metadata, profiles, runner
+from . import checks, dispatch, jobs, metadata, profiles, runner
 from .geometry import require
 from .recipes import Recipe
 from .requests import Compared, Gather, Request, Result, Selection, Task
 from .science import Member, Metric
+from .snapshot import Snapshot
 from .storage import Record, transaction
 
 discover = profiles.discover
@@ -48,22 +49,54 @@ def _publish(root: Path, group: Gather) -> Record:
 
 def _identity(m: Member) -> dict[str, tuple[object, ...]]:
     files = m.resources()
-    sections = {uid: i for i, uid in enumerate(m.stack_ids)}
+    stack = m.stack or m.aligned
+    sections = {
+        uid: i for i, uid in enumerate(m.stack_ids if m.stack else m.aligned_ids)
+    }
     result: dict[str, tuple[object, ...]] = {}
-    pixels: tuple[str | None, int]
+    pixels: tuple[object, ...]
     for v in m.views:
         if v.exclusion:
             continue
-        if m.stack:
-            pixels = (files[m.stack].sha256, sections[v.id])
+        if stack:
+            source = files[stack]
+            pixels = (
+                source.sha256,
+                source.kind,
+                source.branch,
+                sections[v.id],
+                v.transform.target if not m.stack and v.transform else None,
+            )
         elif v.image:
-            pixels = (files[v.image].sha256, 0)
+            pixels = (files[v.image].sha256, "view", files[v.image].branch)
         elif v.frames and v.frames.movie in files:
-            pixels = (files[v.frames.movie].sha256, v.frames.count)
+            pixels = (files[v.frames.movie].sha256, "movie", v.frames.count)
         else:
-            pixels = (v.plane_sha256, v.section)
-        result[v.id] = (v.exposure, v.acquisition, v.nominal_deg, *pixels)
+            pixels = (v.plane_sha256, "plane", v.section)
+        result[v.id] = (
+            v.exposure,
+            v.acquisition,
+            v.nominal_deg,
+            *pixels,
+            v.plane_sha256,
+        )
     return result
+
+
+def _population(data: Snapshot, series: str) -> tuple[object, ...]:
+    """Compare observations by declared track and view, independent of row order."""
+    member = data.members[series]
+    included = set(member.included)
+    populations = []
+    for t in member.tracks:
+        observations = data.blocks[t.block].decode()
+        pairs = sorted(
+            (t.track_ids[int(i)], t.view_ids[int(j)])
+            for i, j in observations[:, :2]
+            if t.view_ids[int(j)] in included
+        )
+        populations.append((t.kind, t.frame, tuple(pairs)))
+    return tuple(sorted(populations)), member.p1_reference_A
 
 
 def _metrics(member: Member) -> dict[tuple[str, str, str, int, str], Metric]:
@@ -80,7 +113,8 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         graph = checks.Graph(db)
         for rid in (left, right):
             graph.verify(rid)
-        a, b = (metadata.load(db, rid, series).members[series] for rid in (left, right))
+        x_data, y_data = (metadata.load(db, rid, series) for rid in (left, right))
+        a, b = x_data.members[series], y_data.members[series]
         stale = [
             name
             for name, m in (("left", a), ("right", b))
@@ -104,6 +138,8 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         warnings.append(
             "Matching source exposures, pixel digests and frame could not be established."
         )
+    if _population(x_data, series) != _population(y_data, series):
+        warnings.append("Observed track populations or calibration landmarks differ.")
     compatible = not warnings
     old, new = _metrics(a), _metrics(b)
     metrics: list[Record] = []
@@ -149,17 +185,9 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
 
 def _finish(root: Path, batch: str) -> Result:
     result = status(root, batch)
-    if result.state not in ("partial", "succeeded"):
+    if not result.publication_pending:
         return result
-    group = dispatch.gather(result)
-    if result.publication:
-        with transaction(root, reading=True) as db:
-            old = Gather.model_validate(
-                catalog.history(db, result.publication)["metadata"]
-            )
-            if old.choices == group.choices and old.missing == group.missing:
-                return result
-    _publish(root, group)
+    _publish(root, dispatch.gather(result))
     return status(root, batch)
 
 

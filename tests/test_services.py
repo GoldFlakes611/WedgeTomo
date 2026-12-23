@@ -643,3 +643,263 @@ def test_changed_relationships_are_not_ignored(project, rid):
         )
     with pytest.raises(ValueError):
         services.preview(project, request_for(done.publication, series=("s1",)))
+
+
+def test_coordinator_interruption_during_partial_retry(project, rid, monkeypatch):
+    saved = run(project, request_for(rid), save=True)
+    services.cancel(project, saved.batch, ["s2"])
+    first = services.resume(project, saved.batch)
+    assert first.state == "partial" and first.publication
+
+    def interrupted(*args):
+        raise RuntimeError("coordinator interrupted")
+
+    with monkeypatch.context() as m:
+        m.setattr(services, "_finish", interrupted)
+        with pytest.raises(RuntimeError, match="coordinator interrupted"):
+            services.retry(project, saved.batch, ["s2"])
+    pending = services.status(project, saved.batch)
+    assert pending.state == "succeeded" and pending.publication_pending
+    assert (
+        pending.publication is None
+        and pending.previous_publication == first.publication
+    )
+    complete = services.resume(project, saved.batch)
+    assert complete.publication and complete.publication != first.publication
+    assert (
+        complete.previous_publication == first.publication
+        and not complete.publication_pending
+    )
+    assert complete.tasks == pending.tasks
+    assert not metadata.inspect(project, complete.publication)["header"]["provenance"][
+        "missing"
+    ]
+
+
+@pytest.mark.parametrize("damage", ["missing", "edited"])
+def test_set_requires_exact_outputs_even_after_child_success(project, rid, damage):
+    t = run(project, request_for(rid, series=("s1",)), save=True)
+    child = runner.run(project, t.tasks[0].job)
+    target = artifact(project, child["revision"], "coordinates.json")
+    original = target.read_bytes()
+    if damage == "missing":
+        target.unlink()
+    else:
+        target.write_bytes(b"X" + original[1:])
+    with pytest.raises(ValueError, match="missing or damaged task outputs"):
+        services.resume(project, t.batch)
+    pending = services.status(project, t.batch)
+    assert pending.publication is None and pending.publication_pending
+    target.write_bytes(original)
+    restored = services.resume(project, t.batch)
+    assert restored.publication and restored.tasks == pending.tasks
+
+
+def test_runtime_change_prevents_saved_dispatch(project, rid, tmp_path, monkeypatch):
+    import shutil
+
+    path = tmp_path / "installed" / "wedgetomo"
+    shutil.copytree(
+        Path(profiles.__file__).parent,
+        path,
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    monkeypatch.setattr(profiles, "__file__", str(path / "profiles.py"))
+    req = request_for(rid, series=("s1",))
+    before = services.preview(project, req)
+    saved = services.execute(project, req, expected=before.receipt, save=True)
+    helper = path / "measured.py"
+    original = helper.read_text()
+    edited = original.replace("a * x + b * y + dx,", "a * x + b * y + dx + 0.0625,")
+    assert original != edited
+    helper.write_text(edited)
+    assert services.preview(project, req).receipt != before.receipt
+    with pytest.raises(requests.Refused, match="preview"):
+        services.execute(project, req, expected=before.receipt)
+    blocked = services.resume(project, saved.batch)
+    assert blocked.tasks[0].state == "blocked" and blocked.tasks[0].number == 0
+    helper.write_text(original)
+    assert services.preview(project, req) == before
+    monkeypatch.setattr(profiles.np, "__version__", "changed")
+    assert services.preview(project, req).receipt != before.receipt
+
+
+@pytest.fixture
+def variants(project, tmp_path):
+    from science_fixtures import resource, sha
+
+    from wedgetomo import science as s
+
+    base, blocks = fitted("s1", local=False)
+
+    def store(member):
+        name = tmp_path / "variants"
+        name.mkdir(exist_ok=True)
+        for asset in member.assets:
+            f = name / asset.path
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(asset.path)
+        file = name / (str(len(list(name.glob("*.wtmd")))) + ".wtmd")
+        data = snapshot.Snapshot.freeze(
+            provenance(),
+            (member,),
+            {k: b for k, b in blocks.items() if k in member.block_ids()},
+        )
+        digest = snapshot.write(file, data)
+        return transfer.ingest(project, file, expected=digest, assets=name)["revision"]
+
+    def resampled(label="aligned", order=("v0", "v1")):
+        aligned = resource(label, "aligned")
+        return base.model_copy(
+            update=dict(
+                stage="resampled",
+                stack=None,
+                stack_ids=(),
+                aligned=label,
+                aligned_ids=order,
+                assets=(*base.assets[1:], aligned),
+                history=(
+                    *base.history,
+                    s.Treatment(operation="alignment", state="applied", model="rigid"),
+                ),
+                views=tuple(
+                    v.model_copy(update={"plane_sha256": sha("plane" + v.id)})
+                    for v in base.views
+                ),
+            )
+        )
+
+    return base, store, resampled
+
+
+def test_use_source_stack_mapping_for_comparison_and_export(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, resampled = variants
+    only = resampled()
+    rid = store(only)
+    for other in (resampled(order=("v1", "v0")), resampled("other")):
+        diff = services.compare(project, "s1", rid, store(other))
+        assert not diff.compatible and not diff.metrics and diff.warnings
+    changed = base.tracks[0].model_copy(update={"track_ids": ("different",)})
+    diff = services.compare(
+        project,
+        "s1",
+        store(base),
+        store(base.model_copy(update={"tracks": (changed,)})),
+    )
+    assert (
+        not diff.compatible
+        and not diff.metrics
+        and "track populations" in diff.warnings[0]
+    )
+    mapped = only.model_copy(
+        update=dict(
+            stage="volume",
+            assets=(*only.assets, resource("vol", "volume")),
+            volume=s.Volume(
+                asset="vol",
+                shape_xyz=(65, 64, 12),
+                voxel_A=(2.5,) * 3,
+                origin_A=(0.0, 0.0, 0.0),
+                algorithm="recon",
+                filter=None,
+                included=only.included,
+                parents=(only.resources()[only.aligned].sha256,),
+            ),
+        )
+    )
+    context = base.model_copy(
+        update=dict(
+            stage="context",
+            assets=base.assets[1:],
+            stack=None,
+            stack_ids=(),
+            gaps=("missing projections",),
+        )
+    )
+    for item in (mapped, context, only):
+        req = request_for(store(item), "wedge.rigid-table", ("s1",))
+        preview = services.preview(project, req)
+        assert "ORIGINALS_REQUIRED" in {f.code for f in preview.members[0].findings}
+        assert not preview.eligible
+        with pytest.raises(requests.Refused):
+            services.execute(project, req, expected=preview.receipt)
+
+
+def test_assess_treatments_on_requested_pixels(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+
+    def inspect(member, key, **kwargs):
+        req = request_for(store(member), key, ("s1",), **kwargs)
+        return {f.code for f in services.preview(project, req).members[0].findings}
+
+    extra = resource("weighted", "stack").model_copy(update={"branch": "weighted"})
+    primary = base.assets[0].model_copy(update={"branch": "unweighted"})
+    weighted = base.model_copy(
+        update=dict(
+            assets=(primary, *base.assets[1:], extra),
+            history=(
+                *base.history,
+                s.Treatment(
+                    operation="dose", state="applied", model="exp", branch="weighted"
+                ),
+            ),
+        )
+    )
+    assert "REPEATED_DOSE" not in inspect(weighted, "relion.cpu", dose_weight=True)
+    selected = weighted.model_copy(update={"stack": "weighted"})
+    assert "REPEATED_DOSE" in inspect(selected, "relion.cpu", dose_weight=True)
+    only = base.model_copy(
+        update=dict(
+            assets=(
+                primary.model_copy(update={"branch": "weighted"}),
+                *base.assets[1:],
+            ),
+            views=tuple(
+                v.model_copy(
+                    update=dict(
+                        prior_e_A2=None,
+                        dose_e_A2=None,
+                        frames=v.frames.model_copy(update=dict(dose_e_A2=None)),
+                    )
+                )
+                for v in base.views
+            ),
+        )
+    )
+    assert {"UNWEIGHTED_REQUIRED", "MISSING_EXPOSURE"} <= inspect(
+        only, "warp.ctf", voltage_kV=300, cs_mm=2.7, amplitude_contrast=0.08
+    )
+    movies = base.model_copy(
+        update=dict(
+            stage="movies",
+            stack=None,
+            stack_ids=(),
+            assets=(
+                *base.assets[1:],
+                *(resource(v.frames.movie, "movie") for v in base.views),
+            ),
+            tracks=(),
+            history=base.history[:1],
+            views=tuple(
+                v.model_copy(
+                    update=dict(
+                        transform=None,
+                        transform_state="absent",
+                        motion=None,
+                        motion_state="absent",
+                        focus=None,
+                    )
+                )
+                for v in base.views
+            ),
+        )
+    )
+    assert "REPEATED_GAIN" in inspect(movies, "warp.motion", gain="declared")

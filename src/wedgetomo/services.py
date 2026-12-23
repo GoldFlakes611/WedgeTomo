@@ -89,6 +89,9 @@ def _identity(m: Member, observed: set[str]) -> dict[str, tuple[object, ...]]:
             v.acquired_local,
             v.prior_e_A2,
             v.dose_e_A2,
+            v.section,
+            v.tilt_order,
+            v.confidence,
             v.motion_state,
             v.motion,
             v.reported_defocus_A,
@@ -183,7 +186,11 @@ def _support(member: Member) -> tuple[object, ...]:
     density = member.density
     # Minima and maxima can legitimately differ when measuring two results.
     semantics = (density.values, density.sampling_source) if density else None
-    return semantics, resources
+    # Identical inventories can select different half pairs, or attach them
+    # to different outputs. Preserve order within each selected pair.
+    primary = member.volume.halves if member.volume else None
+    associated = tuple((v.asset, v.halves) for v in member.associated)
+    return semantics, resources, primary, associated
 
 
 def _metrics(
@@ -237,7 +244,7 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         or _acquisition(a) != _acquisition(b)
     ):
         warnings.append(
-            "Matching acquisitions, detector grids, exposure identities and source pixels could not be established."
+            "Matching acquisitions, detector grids, exposure identities, confidence and source pixels could not be established."
         )
     if a_population != b_population:
         warnings.append(

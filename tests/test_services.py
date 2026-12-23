@@ -1700,3 +1700,82 @@ def test_metrics_need_identical_mask_reference_and_half_inputs(project, variants
             and not result.metrics
             and any("mask" in w for w in result.warnings)
         )
+
+
+@pytest.mark.parametrize("associated", [False, True])
+def test_comparison_binds_active_half_pairs(project, variants, associated):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, resampled = variants
+    if associated:
+        base = resampled()
+    items = (
+        resource("output", "volume"),
+        *(resource(role, "half") for role in ("one", "two", "three", "four")),
+    )
+
+    def revision(halves, reverse=False):
+        result = s.Volume(
+            asset="output",
+            shape_xyz=(65, 64, 3),
+            voxel_A=(2.5,) * 3,
+            origin_A=(0.0,) * 3,
+            algorithm="wbp",
+            filter=None,
+            included=base.included,
+            parents=(base.resources()[base.aligned or base.stack].sha256,),
+            halves=halves,
+        )
+        changed = (
+            dict(associated=(result,))
+            if associated
+            else dict(stage="volume", volume=result)
+        )
+        return store(
+            base.model_copy(
+                update={
+                    "assets": (*base.assets, *(reversed(items) if reverse else items)),
+                    **changed,
+                }
+            )
+        )
+
+    active = ("one", "two")
+    left = revision(active)
+    same = services.compare(project, "s1", left, revision(active, reverse=True))
+    assert same.compatible and same.metrics[0]["delta"] == 0.0
+    for pair in (("three", "four"), ("two", "one"), None):
+        diff = services.compare(project, "s1", left, revision(pair))
+        assert not diff.compatible and not diff.metrics
+        assert any("half-set" in w for w in diff.warnings)
+
+
+def test_exposure_confidence_and_observation_set_must_match(project, variants):
+    base, store, _ = variants
+
+    def revision(first, second):
+        # The same count can mean different exposures after thresholding.
+        selected = [x for score, x in ((first, 7.0), (second, 5.5)) if score > 0.5]
+        assert len(selected) == 1
+        metric = base.metrics[0].model_copy(
+            update={
+                "count": 1,
+                "population": "views above confidence limit",
+                "limit": 0.5,
+                "value": (32 - selected[0]) * 2.5,
+            }
+        )
+        views = tuple(
+            v.model_copy(update={"confidence": c})
+            for v, c in zip(base.views, (first, second, None), strict=True)
+        )
+        return store(base.model_copy(update={"views": views, "metrics": (metric,)}))
+
+    left = revision(0.75, 0.25)
+    same = services.compare(project, "s1", left, revision(0.75, 0.25))
+    assert same.compatible and same.metrics[0]["delta"] == 0
+    diff = services.compare(project, "s1", left, revision(0.25, 0.75))
+    assert not diff.compatible and not diff.metrics
+    assert any("confidence" in w for w in diff.warnings)

@@ -432,12 +432,14 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
         require(m == baseline, "intake metadata differs from source document")
         return
     movies = baseline.stage == "movies" and m.stage != "movies"
+    motion = movies and "warp-motion.zip" in m.resources()
+    optics = "warp-ctf.zip" in m.resources()
     require(
         m.gain == baseline.gain
         and m.optics == baseline.optics
         and m.axis_deg == baseline.axis_deg
-        and (movies or m.frame == baseline.frame)
-        and (movies or m.acquisition == baseline.acquisition)
+        and (movies and not motion or m.frame == baseline.frame)
+        and (movies and not motion or m.acquisition == baseline.acquisition)
         and m.window == baseline.window
         and m.tracks == baseline.tracks
         and m.metrics == baseline.metrics
@@ -448,7 +450,7 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
         and m.gaps
         == (
             (*baseline.gaps, "Static integration without motion correction")
-            if movies
+            if movies and not motion
             else baseline.gaps
         )
         and len(m.views) == len(baseline.views)
@@ -478,6 +480,12 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
         restored = v.model_copy(update={"exclusion": src.exclusion})
         if movies:
             restored = restored.model_copy(update={"image": None, "plane_sha256": None})
+        if motion:
+            restored = restored.model_copy(
+                update={"motion": None, "motion_state": src.motion_state}
+            )
+        if optics:
+            restored = restored.model_copy(update={"focus": None})
         require(
             restored == src and (src.exclusion is None or v.exclusion == src.exclusion),
             "exposure identity or original mapping changed",

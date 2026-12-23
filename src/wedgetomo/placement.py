@@ -49,6 +49,8 @@ class Task(Strict):
         "measured-imod",
         "measured-relion",
         "imod.tilt-gpu",
+        "warp.motion",
+        "warp.ctf",
     ]
     memory_mib: Positive
     ranks: Positive = 1
@@ -58,10 +60,10 @@ class Task(Strict):
     @model_validator(mode="after")
     def supported(self) -> Self:
         if self.engine != "probe":
-            if self.engine == "imod.tilt-gpu":
-                from .profiles import get
+            from .profiles import LOCAL_GPU, get
 
-                require(self.gpus == 1, "local reconstruction requires one GPU")
+            if self.engine in LOCAL_GPU:
+                require(self.gpus == 1, "local device operation requires one GPU")
                 require(
                     self.memory_mib >= get(self.engine).memory_mib,
                     "below the native memory requirement",
@@ -134,7 +136,9 @@ def preview(request: Request) -> Preview:
     total = None
     slots = None
     scope: Literal["task", "allocation", "array_element"]
-    physical = request.task.engine == "imod.tilt-gpu"
+    from .profiles import LOCAL_GPU
+
+    physical = request.task.engine in LOCAL_GPU
     require(
         not physical or isinstance(lane, Local), "physical GPU execution is local only"
     )

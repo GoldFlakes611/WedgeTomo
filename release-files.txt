@@ -20,6 +20,7 @@ docs/stages/stage-4/matrix.md
 docs/stages/stage-4/metadata.md
 docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
+docs/stages/stage-4/warp.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -58,6 +59,7 @@ scripts/stage4/intake_demo.py
 scripts/stage4/read_wtmd.py
 scripts/stage4/scene.py
 scripts/stage4/service_demo.py
+scripts/stage4/warp_demo.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
 src/wedgetomo/__init__.py
@@ -162,6 +164,14 @@ src/wedgetomo/tilt_layout.py
 src/wedgetomo/tilt_statistics.py
 src/wedgetomo/transfer.py
 src/wedgetomo/ts1.py
+src/wedgetomo/warp_contract.py
+src/wedgetomo/warp_driver.py
+src/wedgetomo/warp_job.py
+src/wedgetomo/warp_native.py
+src/wedgetomo/warp_plan.py
+src/wedgetomo/warp_products.py
+src/wedgetomo/warp_queue.py
+src/wedgetomo/warp_replay.py
 src/wedgetomo/worker.py
 src/wedgetomo/workflow.py
 tests/conftest.py
@@ -200,3 +210,5 @@ tests/test_stage3_examples.py
 tests/test_stage4_scene.py
 tests/test_supervision.py
 tests/test_tilt_job.py
+tests/test_warp.py
+tests/test_warp_integration.py

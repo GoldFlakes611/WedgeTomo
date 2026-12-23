@@ -553,13 +553,21 @@ def perpendicular(
 
 def _products(m: s.Member, baseline: s.Member) -> None:
     """Account for all stored images, controls and intermediate products."""
-    from . import entry_exclusions, tilt_job
+    from . import entry_exclusions, tilt_job, warp_contract
 
-    expected = {r.role: (r.kind, r.branch) for r in baseline.assets}
+    expected: dict[str, tuple[str, str]] = {
+        r.role: (r.kind, r.branch) for r in baseline.assets
+    }
     expected.update(
         (r.role, ("metadata", "unknown")) for r in entry_exclusions.records(m)
     )
-    if baseline.stage == "movies" and m.stage != "movies":
+    expected.update(warp_contract.roles(warp_contract.stored(m, "warp.motion")))
+    expected.update(warp_contract.roles(warp_contract.stored(m, "warp.ctf")))
+    if (
+        baseline.stage == "movies"
+        and m.stage != "movies"
+        and "warp-motion.zip" not in expected
+    ):
         for i in range(len(m.views)):
             expected[f"sum-{i:04}.mrc"] = ("view", "unweighted")
     if m.stack and not baseline.stack:
@@ -599,10 +607,17 @@ def verify(
     available: set[str],
 ) -> None:
     """Account for each additional correction since intake, including in sets."""
+    from . import warp_contract
+
     _products(m, baseline)
     history = baseline.history
-    if baseline.stage == "movies" and m.stage != "movies":
+    if (
+        baseline.stage == "movies"
+        and m.stage != "movies"
+        and "warp-motion.zip" not in m.resources()
+    ):
         history += integrated(root, m, available)
+    history += warp_contract.ledger(m)
     if baseline.fit and m.aligned:
         history += (image_steps.resampling_history(),)
     if m.volume and not baseline.volume:

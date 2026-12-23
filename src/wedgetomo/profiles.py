@@ -26,6 +26,8 @@ CPU = "cpu"
 GPU = "cuda"
 READY: Verdict = "fully-supported"
 TILT_KEYS = frozenset({"imod.tilt", "imod.tilt-gpu"})
+WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
+LOCAL_GPU = WARP_KEYS | {"imod.tilt-gpu"}
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -106,6 +108,10 @@ class Reconstruction(Record):
 
 
 class Ctf(Record):
+    fit_phase: bool = False
+    defocus_max_um: Literal[5, 8] = Field(
+        default=5, description="Upper defocus search limit in micrometres"
+    )
     voltage_kV: float = Field(
         default=300, ge=80, le=300, description="Acceleration voltage in kV"
     )
@@ -376,6 +382,31 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
         _identity("wedge-trace.so", tracer, PROFILER),
         _identity("libcupti.so.12", cupti, CUPTI),
     ]
+    if profile.key in WARP_KEYS:
+        root = home / "miniforge3/envs/wedge-warp"
+        for item in WARP[1:]:
+            invoked = root / "bin" / item.name
+            files.append(_identity("invoked-" + item.name, invoked, item.sha256))
+            try:
+                path = resolve(item)
+                require(
+                    path and path.samefile(invoked) and path.parent == invoked.parent,
+                    "unexpected Warp installation",
+                )
+            except (OSError, ValueError):
+                files.append(
+                    FileIdentity(
+                        name=item.name + "-target",
+                        sha256=None,
+                        state="unusable"
+                        if item.variable and os.environ.get(item.variable)
+                        else "missing",
+                    )
+                )
+        files.extend(
+            _identity(name, root / "lib" / name, sha)
+            for name, sha in WARP_LIBRARIES.items()
+        )
     if profile.key == "imod.tilt-gpu":
         # The verified shell launcher resolves these exact paths relative
         # to HOME. Hash them too, regardless of a separate discovery hint.
@@ -465,6 +496,11 @@ def runtime(profile: Profile) -> Runtime:
     return status
 
 
+WARP_LIBRARIES = {
+    "libNativeAcceleration.so": "104a2ad781c5e6c4b0ecb840a4c8027794532e09427760398d011ad271208649",
+    "libcudart.so.12": "a8fe0bbc9beba7e2f751fcd30ccd7943073b5c2458752acf8a06f4541609960b",
+    "libcufft.so.11": "8615db8574ae57b490200964ac25147dd231b3bf82a2bb19c91b619c29034d94",
+}
 WARP = (
     Binary(
         name="WarpTools",
@@ -628,12 +664,13 @@ def _profiles() -> tuple[Profile, ...]:
             "movies",
             Motion,
             ("corrected views", "trajectories"),
-            "Gain follows the declared detector orientation. Do not repeat motion correction.",
-            G0,
+            "Calibrated MRC or TIFF movies, global shifts and complete frames. Optional per-movie dose weighting retains the unweighted sum.",
+            "docs/stages/stage-4/warp.md",
+            READY,
             binaries=WARP,
             wrappers=("WarpTools fs_motion",),
-            memory_mib=2048,
-            vram_mib=2048,
+            memory_mib=3072,
+            vram_mib=4096,
         ),
         Profile(
             "warp.ctf",
@@ -644,8 +681,9 @@ def _profiles() -> tuple[Profile, ...]:
             "views",
             Ctf,
             ("CTF estimates",),
-            "Requires calibrated unweighted views, exposure and optics.",
-            G0,
+            "Global CTF per unweighted view at 300 kV, Cs 2.7 mm and contrast 0.07 or 0.10. The fit leaves depth hand unchanged.",
+            "docs/stages/stage-4/warp.md",
+            READY,
             binaries=WARP,
             wrappers=("WarpTools fs_ctf",),
             memory_mib=2048,

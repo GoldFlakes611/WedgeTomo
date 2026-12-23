@@ -33,6 +33,13 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
             commands = [tilt_job.command(p.profile)]
             outputs = [[tilt_job.RAW]]
             software[profile.producer] = profile.build
+        elif p.profile in profiles.WARP_KEYS:
+            from . import warp_plan
+
+            tasks = warp_plan.runs(member, p.profile, p.effective)
+            commands = [run.command() for run in tasks]
+            outputs = [[f"{run.folder}/complete"] for run in tasks]
+            software[profile.producer] = software["WarpTools"] = profile.build
         result = {
             "kind": "science-result",
             "metadata": {
@@ -208,7 +215,9 @@ def _images(process: Process) -> bool:
     from . import image_steps
 
     return (
-        process.profile in image_steps.PROFILES or process.profile in profiles.TILT_KEYS
+        process.profile in image_steps.PROFILES
+        or process.profile in profiles.TILT_KEYS
+        or process.profile in profiles.WARP_KEYS
     )
 
 
@@ -226,6 +235,10 @@ def execute(ctx: Execution, c: Recipe) -> Product:
             process = None
             payload, meta, texts = expected(db, c, product)
     if process:
+        if process.profile in profiles.WARP_KEYS:
+            from . import warp_job
+
+            return warp_job.execute(ctx, c, process, source, data, _execution(c))
         if process.profile in profiles.TILT_KEYS:
             from . import tilt_job
 

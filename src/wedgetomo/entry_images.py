@@ -14,7 +14,8 @@ from .projections import Stack, image, rigid_plane, verify_sum
 from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
-OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT
+WARP = {"warp.motion", "warp.ctf"}
+OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT | WARP
 TABLES = {"wedge.coordinates", "wedge.rigid-table"}
 
 
@@ -54,6 +55,12 @@ def sizes(m: s.Member) -> None:
 def _roles(operation: str, m: s.Member) -> set[str]:
     from . import image_steps
 
+    if operation in WARP:
+        from . import warp_contract
+
+        return {
+            name for task in warp_contract.stored(m, operation) for name in task.images
+        }
     if operation == "wedge.integrate":
         expected = tuple(f"sum-{i:04}.mrc" for i in range(len(m.views)))
         require(
@@ -157,7 +164,11 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         == tuple(map(snapshot.canonical, processing._values(requested))),
         "unrecognized image execution, settings or resource record",
     )
-    if operation in TILT:
+    if operation in WARP:
+        from . import warp_contract
+
+        normal = warp_contract.execution(execution, m, params, normal)
+    elif operation in TILT:
         from . import tilt_job
 
         if not m.volume or not m.aligned:
@@ -274,6 +285,10 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     files = member.resources()
     roles = _roles(operation, member) | {"record.json"}
+    if operation in WARP:
+        from . import warp_contract
+
+        roles.update(warp_contract.roles(warp_contract.stored(member, operation)))
     if operation in TILT:
         roles.update({"tilt.in", "angles.tlt", "tilt.log", "tilt-raw.mrc"})
         if operation == "imod.tilt-gpu":
@@ -296,6 +311,8 @@ def check(header: snapshot.Header, member: s.Member) -> None:
 
 def _domain(operation: str, m: s.Member, values: Record) -> None:
     expected = {"plane_sha256"}
+    if operation in WARP:
+        expected.add("warp")
     if operation in TILT:
         if not m.volume or not m.density:
             raise ValueError("missing reconstruction density")
@@ -388,7 +405,7 @@ def verify_record(
     if record.path not in present:
         return None
     values = _measurements(root, operation, m, record)
-    if operation == "imod.tilt-gpu":
+    if operation == "imod.tilt-gpu" or operation in WARP:
         from . import gpu_record
 
         exe = (*p.upstream, p.execution)[0]
@@ -396,12 +413,19 @@ def verify_record(
             (row.value for row in exe.resources if row.name == "timeout_s"), None
         )
         if type(timeout) is not int:
-            raise ValueError("missing reconstruction timeout")
-        gpu_record.TiltSummary.model_validate(values["gpu"]).check(m, timeout)
+            raise ValueError("missing GPU job timeout")
+        if operation in WARP:
+            from . import warp_contract
+
+            warp_contract.measurements(
+                warp_contract.stored(m, operation), values, timeout
+            )
+        else:
+            gpu_record.TiltSummary.model_validate(values["gpu"]).check(m, timeout)
     planes = values["plane_sha256"]
     by_id = {view.id: view for view in m.views}
     expected: dict[str, list[str | None]] = {}
-    if operation == "wedge.integrate":
+    if operation in ("wedge.integrate", "warp.motion"):
         expected = {view.image: [view.plane_sha256] for view in m.views if view.image}
     elif operation == "wedge.stack":
         expected["stack.mrc"] = [by_id[uid].plane_sha256 for uid in m.stack_ids]

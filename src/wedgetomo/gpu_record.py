@@ -64,12 +64,13 @@ class Sample(Usage):
 
 class Report(Schema):
     format: Literal["wedge.gpu/1"]
-    profile: Literal["imod.tilt-gpu"]
+    profile: Literal["imod.tilt-gpu", "warp.motion", "warp.ctf"]
     attempt: s.Identity
-    step: int = Field(ge=1, le=1)
+    step: int = Field(ge=1, le=2)
     board: Board
     reservation: dict[str, NonNegativeInt]
     native_worker: Worker
+    supervisor: Worker | None = None
     live_samples_during_allocation: PositiveInt
     driver_device: Endpoint
     nvml_worker_samples: NonNegativeInt
@@ -92,6 +93,20 @@ class Report(Schema):
     def timing(self) -> tuple[int, int]:
         a, b, c = self.native_events
         worker = self.native_worker
+        cuda_events.artifacts(self.profile, self.step)
+        leader = worker
+        if self.profile in profiles.WARP_KEYS:
+            if not self.supervisor:
+                raise ValueError("missing Warp supervisor")
+            leader = self.supervisor
+            require(
+                leader.pid == worker.parent == worker.session
+                and worker.pid not in (leader.pid, leader.parent)
+                and leader.start_ticks <= worker.start_ticks,
+                "Warp worker does not belong to the supervised process",
+            )
+        else:
+            require(self.supervisor is None, "unexpected intermediate GPU supervisor")
         # Compare the exact supervisor event schema before using any supplied
         # values. A JSON boolean must never stand for a PID, event step or exit.
         require(
@@ -104,15 +119,15 @@ class Report(Schema):
                 **common,
                 event="starting",
                 time_ns=a["time_ns"],
-                guardian=worker.parent,
+                guardian=leader.parent,
                 device=self.board.uuid,
             ),
-            dict(**common, event="owned", time_ns=b["time_ns"], leader=worker.pid),
+            dict(**common, event="owned", time_ns=b["time_ns"], leader=leader.pid),
             dict(
                 **common,
                 event="verified",
                 time_ns=c["time_ns"],
-                leader=worker.pid,
+                leader=leader.pid,
                 reason="",
                 exit=0,
                 empty=True,
@@ -122,7 +137,7 @@ class Report(Schema):
         require(
             json.dumps(expected, sort_keys=True)
             == json.dumps(self.native_events, sort_keys=True)
-            and worker.parent != worker.pid == worker.session
+            and leader.parent != leader.pid == leader.session
             and self.before.time_ns
             <= self.capture_start_ns
             <= a["time_ns"]
@@ -200,28 +215,34 @@ class Report(Schema):
         )
 
 
-class TiltSummary(Schema):
+class Summary(Schema):
     uuid: str
     elapsed_s: float = Field(gt=0, le=3600)
     board_peak_bytes: int = Field(gt=0, le=device.QUALIFIED[2])
     nvml_worker_state: Literal["observed", "omitted"]
     kernel_count: int = Field(gt=0, le=1000000)
+    device_allocation_peak_bytes: PositiveInt
+
+    def limits(self, operation: str, timeout_s: int) -> None:
+        require(
+            device.UUID.fullmatch(self.uuid)
+            and self.elapsed_s <= timeout_s
+            and self.device_allocation_peak_bytes
+            <= profiles.get(operation).vram_mib * device.MIB,
+            "inconsistent GPU usage summary",
+        )
+
+
+class TiltSummary(Summary):
     backprojection_calls: PositiveInt
     filter_calls: PositiveInt
-    device_allocation_peak_bytes: PositiveInt
 
     def check(self, member: s.Member, timeout_s: int) -> None:
         from .projections import view_order
 
         if not member.volume:
             raise ValueError("missing GPU sampling grid")
-        require(
-            device.UUID.fullmatch(self.uuid)
-            and self.elapsed_s <= timeout_s
-            and self.device_allocation_peak_bytes
-            <= profiles.get("imod.tilt-gpu").vram_mib * device.MIB,
-            "inconsistent IMOD GPU usage summary",
-        )
+        self.limits("imod.tilt-gpu", timeout_s)
         layout = Layout(
             *member.volume.shape_xyz, tuple(v.effective_deg for v in view_order(member))
         )
@@ -234,20 +255,15 @@ class TiltSummary(Schema):
 
 
 def summary(report: Record) -> Record:
+    fields: tuple[str, ...] = ("kernel_count", "device_allocation_peak_bytes")
+    if report["profile"] == "imod.tilt-gpu":
+        fields += ("backprojection_calls", "filter_calls")
     return {
         "uuid": report["board"]["uuid"],
         **{
             k: report[k] for k in ("elapsed_s", "board_peak_bytes", "nvml_worker_state")
         },
-        **{
-            k: report["cuda"][k]
-            for k in (
-                "kernel_count",
-                "backprojection_calls",
-                "filter_calls",
-                "device_allocation_peak_bytes",
-            )
-        },
+        **{k: report["cuda"][k] for k in fields},
     }
 
 
@@ -258,6 +274,9 @@ def verify(
     attempt: str | None,
     *,
     timeout_s: int | None = None,
+    profile: str = "imod.tilt-gpu",
+    step: int = 1,
+    frames: int | None = None,
 ) -> cuda_events.Evidence:
     """Reread the actual trace without opening a local GPU or the source database."""
     checksum = hashlib.sha256()
@@ -267,6 +286,8 @@ def verify(
     start, end = r.timing()
     require(
         (attempt is None or r.attempt == attempt)
+        and r.profile == profile
+        and r.step == step
         and (timeout_s is None or r.timeout_s == timeout_s)
         and checksum.hexdigest() == r.trace_sha256,
         "GPU trace or attempt differs from reported worker",
@@ -285,7 +306,12 @@ def verify(
             events = evidence.parse(source, None)
     except (EOFError, gzip.BadGzipFile, zlib.error) as exc:
         raise ValueError("invalid compressed GPU trace") from exc
-    cuda_events.tilt(events, height)
+    if profile in profiles.WARP_KEYS:
+        if frames is None:
+            raise ValueError("missing native frame count")
+        cuda_events.warp(events, profile, height, frames)
+    else:
+        cuda_events.tilt(events, height)
     require(
         json.dumps(events, sort_keys=True) == json.dumps(r.cuda, sort_keys=True),
         "GPU operation evidence disagrees with CUDA trace",

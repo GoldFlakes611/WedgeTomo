@@ -143,6 +143,8 @@ def derived_selections(m: s.Member) -> set[tuple[str, ...]]:
     generated = set()
     if m.stack and any(v.image for v in m.views):
         generated.add(m.stack_ids)
+    if "warp-ctf.zip" in m.resources():
+        generated.add(tuple(v.id for v in m.views if v.focus))
     if m.aligned and m.fit:
         generated.add(m.aligned_ids)
         if m.stack:

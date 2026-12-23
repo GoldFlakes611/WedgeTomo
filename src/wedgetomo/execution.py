@@ -176,6 +176,7 @@ class Execution:
                     profiles.get(self.plan["gpu"]["profile"]),
                     self.plan["resources"]["timeout_s"],
                 )
+                capture.after_staging(self.check)
                 env.update(capture.begin(argv))
                 descriptors = (*descriptors, self.gpu.fd)
                 self.check()

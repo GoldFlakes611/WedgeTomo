@@ -662,6 +662,12 @@ def evaluate(
         image_steps.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
+    if profile.key in profiles.WARP_KEYS:
+        from . import warp_plan
+
+        warp_plan.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
     if profile.key in profiles.TILT_KEYS:
         from . import tilt_job
 

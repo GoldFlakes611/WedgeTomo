@@ -34,7 +34,13 @@ def _intake(
     data: snapshot.Snapshot, root: Path | None, bound: dict[str, Record]
 ) -> None:
     if root is not None:
-        from . import entry_contract, entry_derived, entry_images, gpu_record
+        from . import (
+            entry_contract,
+            entry_derived,
+            entry_images,
+            gpu_record,
+            warp_contract,
+        )
 
         p = data.header.provenance
         present = {name for name, info in bound.items() if info["state"] == "verified"}
@@ -45,6 +51,7 @@ def _intake(
             )
         entry_derived.check_record(root, data, present)
         gpu_record.check(root, data, present)
+        warp_contract.check(root, data, present, measurements)
 
 
 def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:

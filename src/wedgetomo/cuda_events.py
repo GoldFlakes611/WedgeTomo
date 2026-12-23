@@ -19,6 +19,60 @@ TRACE = "kernels.cuda.gz"
 REPORT = "gpu.json"
 
 
+def artifacts(profile: str, step: int) -> tuple[str, str]:
+    if profile == "imod.tilt-gpu" and step == 1:
+        return REPORT, TRACE
+    modes = {
+        ("warp.motion", 1): "motion",
+        ("warp.motion", 2): "dose",
+        ("warp.ctf", 1): "ctf",
+    }
+    mode = modes.get((profile, step))
+    if mode is None:
+        raise ValueError("unknown GPU operation step")
+    return f"warp-{mode}-{REPORT}", f"warp-{mode}-{TRACE}"
+
+
+def warp(details: Record, profile: str, count: int, frames: int) -> None:
+    """Require operation-specific work per staged input, including skipped-fit controls."""
+    symbols = details["symbols"]
+    shifts = symbols.get("_Z21ShiftGetAverageKernelP6float2S0_S0_S0_jjjj", 0)
+    differences = symbols.get("_Z18ShiftGetDiffKernelP6float2S0_S0_jjS0_Pf", 0)
+    gradients = symbols.get("_Z18ShiftGetGradKernelP6float2S0_S0_jjS0_S0_", 0)
+    warped = symbols.get("_ZN4gtom10WarpKernelEyPf4int2S1_yy", 0)
+    dose = symbols.get(
+        "_ZN4gtom17CTFSimulateKernelILb0ELb0EEEvPfP6float2S1_iPNS_13CTFParamsLeanE", 0
+    )
+    polar = symbols.get("_ZN4gtom19Cart2PolarFFTKernelILb0EEEvPyPf4int2S3_j", 0)
+    rings = symbols.get(
+        "_ZN4gtom34CTFRotationalAverageToTargetKernelIfEEvPT_P6float2PfS5_jjtttPNS_13CTFParamsLeanENS_7tfloat2ES8_S8_S8_S8_",
+        0,
+    )
+    comparisons = symbols.get(
+        "_Z22ScaleNormCorrSumKernelP6float2PfS1_S1_PN4gtom13CTFParamsLeanES1_j", 0
+    )
+    require(
+        count > 0 and frames >= count and details["final_flush"] is True,
+        "missing complete Warp CUDA activity",
+    )
+    if profile == "warp.motion":
+        require(
+            warped == dose == frames
+            and min(shifts, differences, gradients) >= count
+            and polar == rings == comparisons == 0,
+            "missing motion fit or frame-level Warp GPU evidence",
+        )
+    else:
+        require(
+            profile == "warp.ctf"
+            and polar == count == frames
+            and rings == 3 * count
+            and comparisons >= count
+            and shifts == differences == gradients == warped == dose == 0,
+            "missing per-projection CTF fit on the GPU",
+        )
+
+
 @dataclass(frozen=True)
 class Worker:
     pid: int

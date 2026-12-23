@@ -60,17 +60,21 @@ def finish(
         from . import cuda_events
         from .storage import digest
 
-        require(len(ctx.device_evidence) == 1, "unverified GPU operation")
-        report = ctx.device_evidence[0]
         require(
-            report["attempt"] == ctx.attempt
-            and report["profile"] == execution.operation
-            and report["board"] == ctx.gpu.board.record()
-            and files[cuda_events.REPORT].read_bytes()
-            == (encode(report) + "\n").encode()
-            and digest(files[cuda_events.TRACE]) == report["trace_sha256"],
-            "GPU observation or trace changed before publication",
+            len(ctx.device_evidence) == len(ctx.plan["commands"]) > 0,
+            "unverified GPU operation",
         )
+        for index, report in enumerate(ctx.device_evidence, 1):
+            name, trace = cuda_events.artifacts(execution.operation, index)
+            require(
+                report["attempt"] == ctx.attempt
+                and report["profile"] == execution.operation
+                and report["step"] == index
+                and report["board"] == ctx.gpu.board.record()
+                and files[name].read_bytes() == (encode(report) + "\n").encode()
+                and digest(files[trace]) == report["trace_sha256"],
+                "GPU observation or trace changed before publication",
+            )
     meta = dict(original["metadata"])
     meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
     meta["measurements"] = details

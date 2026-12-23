@@ -1,6 +1,6 @@
 # Choosing and running an operation
 
-Use the [matrix](matrix.md) to find an operation. Its row describes the maximum qualified scope for one build. Preview evaluates the actual members, inputs and settings. See [entry points](intake.md) for movie integration, stack assembly, resampling and fixed CPU reconstruction. The service also supports coordinate evaluation, rigid export and exclusion. Native processing remains subject to the workstation and scientific qualification gates. The older CPU jobs remain available with their original input restrictions.
+Use the [matrix](matrix.md) to find an operation. Its row describes the maximum qualified scope for one build. Preview evaluates the actual members, inputs and settings. See [entry points](intake.md) for movie integration, stack assembly, resampling and fixed CPU reconstruction. The service also supports [Warp motion and CTF estimation](warp.md), coordinate evaluation, rigid export and exclusion. Native processing remains subject to the workstation and scientific qualification gates. The older CPU jobs remain available with their original input restrictions.
 
 ## Try the two-series example
 
@@ -101,4 +101,4 @@ if all(item.eligible for item in preview.members):
     print(result.model_dump_json(indent=2))
 ~~~
 
-The scientific coordinator shares project locks, job roles, attempts, receipts, logs, input guards and snapshot publication with the existing runner. The group tables track immutable submissions and preflight events. Only the [qualified local GPU profile](gpu.md) claims the physical device. Slurm allocations are outside the scientific service. Respect the existing master ownership rules for a managed project.
+The scientific coordinator shares project locks, job roles, attempts, receipts, logs, input guards and snapshot publication with the existing runner. The group tables track immutable submissions and preflight events. [Local IMOD reconstruction](gpu.md) and [Warp processing](warp.md) reserve the same physical device. Slurm allocations are outside the scientific service. Respect the existing master ownership rules for a managed project.

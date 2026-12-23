@@ -662,7 +662,7 @@ def evaluate(
         image_steps.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
-    if profile.key == "imod.tilt":
+    if profile.key in profiles.TILT_KEYS:
         from . import tilt_job
 
         tilt_job.assess(

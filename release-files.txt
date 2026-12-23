@@ -14,6 +14,7 @@ docs/stages/stage-3/local-master.md
 docs/stages/stage-3/operator.md
 docs/stages/stage-3/slurm-lab.md
 docs/stages/stage-4/baseline.md
+docs/stages/stage-4/gpu.md
 docs/stages/stage-4/intake.md
 docs/stages/stage-4/matrix.md
 docs/stages/stage-4/metadata.md
@@ -51,6 +52,8 @@ scripts/stage3/p1.py
 scripts/stage3/probe_batch.py
 scripts/stage3/provision.py
 scripts/stage3/researchers.py
+scripts/stage4/build_profiler.sh
+scripts/stage4/cuda_trace.cpp
 scripts/stage4/intake_demo.py
 scripts/stage4/read_wtmd.py
 scripts/stage4/scene.py
@@ -73,7 +76,9 @@ src/wedgetomo/checks.py
 src/wedgetomo/cli.py
 src/wedgetomo/comparison.py
 src/wedgetomo/cpu_contract.py
+src/wedgetomo/cuda_events.py
 src/wedgetomo/density.py
+src/wedgetomo/device.py
 src/wedgetomo/diagnostics.py
 src/wedgetomo/dispatch.py
 src/wedgetomo/dispatch_files.py
@@ -87,6 +92,9 @@ src/wedgetomo/fields.py
 src/wedgetomo/fit_report.py
 src/wedgetomo/folders.py
 src/wedgetomo/geometry.py
+src/wedgetomo/gpu_lease.py
+src/wedgetomo/gpu_record.py
+src/wedgetomo/gpu_run.py
 src/wedgetomo/image_products.py
 src/wedgetomo/image_steps.py
 src/wedgetomo/imports.py
@@ -162,11 +170,13 @@ tests/test_detector_io.py
 tests/test_entry_contract.py
 tests/test_fields.py
 tests/test_fit_report.py
+tests/test_gpu_integration.py
 tests/test_image_steps.py
 tests/test_imports.py
 tests/test_intake.py
 tests/test_jobs.py
 tests/test_lab.py
+tests/test_local_gpu.py
 tests/test_master.py
 tests/test_measured.py
 tests/test_metadata.py

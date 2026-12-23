@@ -56,6 +56,21 @@ def finish(
     from . import entry_derived
 
     original = ctx.plan["product"]
+    if ctx.gpu is not None:
+        from . import cuda_events
+        from .storage import digest
+
+        require(len(ctx.device_evidence) == 1, "unverified GPU operation")
+        report = ctx.device_evidence[0]
+        require(
+            report["attempt"] == ctx.attempt
+            and report["profile"] == execution.operation
+            and report["board"] == ctx.gpu.board.record()
+            and files[cuda_events.REPORT].read_bytes()
+            == (encode(report) + "\n").encode()
+            and digest(files[cuda_events.TRACE]) == report["trace_sha256"],
+            "GPU observation or trace changed before publication",
+        )
     meta = dict(original["metadata"])
     meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
     meta["measurements"] = details

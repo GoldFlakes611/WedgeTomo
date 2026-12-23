@@ -17,6 +17,13 @@ def add(parent: argparse.ArgumentParser) -> None:
     start.add_argument("--max-tasks", type=int, default=1)
     start.add_argument("--cpus", type=int, default=1)
     start.add_argument("--memory-mib", type=int, default=1024)
+    start.add_argument(
+        "--gpus",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="maximum local physical GPUs, one task per device",
+    )
     start.add_argument("--paused", action="store_true")
     queue = actions.add_parser(
         "enqueue", help="queue saved jobs and return durable tickets"
@@ -54,7 +61,10 @@ def dispatch(args: argparse.Namespace) -> Record:
             args.home,
             args.root,
             Limits(
-                max_tasks=args.max_tasks, cpus=args.cpus, memory_mib=args.memory_mib
+                max_tasks=args.max_tasks,
+                cpus=args.cpus,
+                memory_mib=args.memory_mib,
+                gpus=args.gpus,
             ),
             args.paused,
         )

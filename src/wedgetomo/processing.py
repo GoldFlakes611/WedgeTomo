@@ -27,12 +27,12 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
         p = Process.model_validate(c.parameters)
         profile = profiles.get(p.profile)
         member, _ = links.load(db, p, c)
-        if p.profile == "imod.tilt":
+        if p.profile in profiles.TILT_KEYS:
             from . import tilt_job
 
-            commands = [tilt_job.command()]
+            commands = [tilt_job.command(p.profile)]
             outputs = [[tilt_job.RAW]]
-            software["tilt"] = profile.build
+            software[profile.producer] = profile.build
         result = {
             "kind": "science-result",
             "metadata": {
@@ -194,7 +194,9 @@ def expected(
 def _images(process: Process) -> bool:
     from . import image_steps
 
-    return process.profile in image_steps.PROFILES or process.profile == "imod.tilt"
+    return (
+        process.profile in image_steps.PROFILES or process.profile in profiles.TILT_KEYS
+    )
 
 
 def execute(ctx: Execution, c: Recipe) -> Product:
@@ -211,7 +213,7 @@ def execute(ctx: Execution, c: Recipe) -> Product:
             process = None
             payload, meta, texts = expected(db, c, product)
     if process:
-        if process.profile == "imod.tilt":
+        if process.profile in profiles.TILT_KEYS:
             from . import tilt_job
 
             return tilt_job.execute(ctx, c, process, source, data, _execution(c))

@@ -19,7 +19,9 @@ def cutoff(width: int) -> float:
     return int(np.float32(0.35) * width) / width
 
 
-def check_log(text: str, width: int, height: int, depth: int) -> None:
+def check_log(
+    text: str, width: int, height: int, depth: int, *, gpu: bool = False
+) -> None:
     displayed = float(np.float32(cutoff(width)))
     require(
         all(
@@ -33,8 +35,20 @@ def check_log(text: str, width: int, height: int, depth: int) -> None:
                 f"Reconstruction of {height} slices complete.",
             )
         )
+        and text.splitlines().count("Using GPU for backprojection") == int(gpu)
+        and text.lower().count("using gpu") == int(gpu)
         and not any(
-            x in text.lower() for x in ("error:", "warning:", "using gpu", "fallback")
+            x in text.lower()
+            for x in (
+                "error:",
+                "warning:",
+                "fallback",
+                "fall back",
+                "failed",
+                "using cpu",
+                "reverting to cpu",
+                "out of memory",
+            )
         ),
         "unexpected IMOD mode or incomplete reconstruction",
     )

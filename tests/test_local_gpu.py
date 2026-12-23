@@ -1,0 +1,313 @@
+"""Portable policy checks. Synthetic traces never qualify a physical device."""
+
+import io
+from contextvars import Context
+from dataclasses import replace
+
+import pytest
+from test_placement import plan, pool, request
+
+from wedgetomo import (
+    cuda_events,
+    device,
+    gpu_lease,
+    local_queue,
+    process_guard,
+    profiles,
+)
+
+UUID = "GPU-71234567-abcd-4345-88cc-123456789abc"
+BOARD = device.Device(UUID, "test device", "driver", 8192 * device.MIB, None, None)
+USAGE = device.Usage(
+    100, 4096 * device.MIB, 4096 * device.MIB, {}, 4096 * device.MIB, 0.0
+)
+WORKER = cuda_events.Worker(11, 10, 11, 345, 77, 5)
+ATTEMPT = "a" * 32
+HEADER = f"start 1 {ATTEMPT} 11 10 77 5\n"
+EVENTS = (
+    f"device 0 {UUID[4:].replace('-', '')}\n"
+    "memory 0 11 100 1 8192\n"
+    "kernel 0 125 132 _Z9filterFFTPfS_iif\n"
+    "kernel 0 137 154 _Z10bpNoXtTestPfiyiiiiiififfff\n"
+    "memory 0 11 160 2 8192\n"
+    "end\n"
+)
+
+
+def test_local_gpu_placement_is_bounded_and_not_simulated():
+    body = request(engine="imod.tilt-gpu", memory_mib=1536)
+    with pytest.raises(ValueError, match="local only"):
+        plan(body)
+    body["placement"] = dict(mode="array", eligible=pool())
+    with pytest.raises(ValueError, match="local only"):
+        plan(body)
+    body["placement"] = dict(mode="local", budget=dict(cpus=8, memory_mib=8192, gpus=1))
+    result = plan(body)
+    assert result.concurrency_ceiling == 1 and result.per_task.gpus == 1
+    assert not result.simulated_gpus
+    for gpus in (0, 2):
+        body["task"]["gpus"] = 1
+        body["placement"]["budget"]["gpus"] = gpus
+        with pytest.raises(ValueError, match="one physical"):
+            plan(body)
+        body["placement"]["budget"]["gpus"] = 1
+        body["task"]["gpus"] = gpus
+        with pytest.raises(ValueError, match="one GPU"):
+            plan(body)
+    body["task"].update(gpus=1, memory_mib=1535)
+    with pytest.raises(ValueError, match="memory"):
+        plan(body)
+    with pytest.raises(ValueError):
+        local_queue.Limits(gpus=2)
+    assert local_queue.Limits().gpus == 0
+
+
+@pytest.mark.parametrize(
+    "mask", ["", "-1", "1", "0,1", "1,0", UUID[:-1], "GPU-deadbeef", "MIG-0", "0,0"]
+)
+def test_mask_must_identify_the_single_physical_device(mask):
+    for field in ("cuda_visible", "nvidia_visible"):
+        with pytest.raises(ValueError, match="visibility"):
+            replace(BOARD, **{field: mask}).validate()
+
+
+def test_device_identity_respects_parent_and_scheduler(monkeypatch):
+    for key in ("SLURM_JOB_ID", "SLURM_JOB_GPUS", "SLURM_STEP_GPUS"):
+        monkeypatch.delenv(key, raising=False)
+    for mask in (None, "0", UUID):
+        replace(BOARD, cuda_visible=mask, nvidia_visible="all").validate()
+    monkeypatch.setenv("SLURM_JOB_ID", "20")
+    with pytest.raises(ValueError, match="outside Slurm"):
+        BOARD.validate()
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"free_bytes": 3072 * device.MIB - 1},
+        {"available_host_bytes": 2560 * device.MIB - 1},
+        {"memory_full_avg10": 1.0},
+        {"processes": {21: None}},
+    ],
+)
+def test_pressure_and_other_contexts_block_admission(update):
+    USAGE.admit(1536, 2048)
+    with pytest.raises(ValueError):
+        replace(USAGE, **update).admit(1536, 2048)
+
+
+@pytest.fixture
+def monitored(monkeypatch, tmp_path):
+    class Monitor:
+        device = BOARD
+        usage = USAGE
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def identity(self):
+            return self.device
+
+        def sample(self):
+            if self.usage is None:
+                raise OSError("telemetry lost")
+            return self.usage
+
+    monkeypatch.setattr(device, "Monitor", Monitor)
+    monkeypatch.setattr(device, "disk", lambda *args: 4096 * device.MIB)
+    monkeypatch.setattr(gpu_lease, "_home", lambda: tmp_path / "devices")
+    return Monitor
+
+
+def directory(tmp_path, name):
+    work = tmp_path / name / ATTEMPT
+    work.mkdir(mode=0o700, parents=True)
+    work.with_suffix(".processes").mkdir(mode=0o700)
+    return work
+
+
+def test_lock_and_pending_claim_cross_projects(monitored, tmp_path, monkeypatch):
+    a, b = directory(tmp_path, "a"), directory(tmp_path, "b")
+
+    def separate():
+        monkeypatch.setenv("WEDGE_HOME", str(tmp_path / "b" / "registry"))
+        assert gpu_lease.readiness(1536, 2048).state == "busy"
+        with (
+            pytest.raises((BlockingIOError, gpu_lease.Busy)),
+            gpu_lease.reserve(b, 1536, 2048),
+        ):
+            pytest.fail("double reservation")
+
+    assert gpu_lease.readiness(1536, 2048).state == "available"
+    assert not (tmp_path / "devices").exists()
+    with gpu_lease.reserve(a, 1536, 2048) as lease:
+        Context().run(separate)
+        lease.start()
+        Context().run(separate)
+        assert gpu_lease.readiness(1536, 2048).state == "available"
+    # This time the lease descriptor is gone, but the persistent claim remains.
+    separate()
+    with gpu_lease.reserve(b, 0, 0, recover=UUID) as wrong:
+        with pytest.raises(ValueError, match="another attempt"):
+            wrong.complete()
+    with gpu_lease.reserve(a, 0, 0, recover=UUID) as owner:
+        process_guard.event(a, 1, "starting", guardian=10, device=UUID)
+        with pytest.raises(ValueError, match="termination unconfirmed"):
+            owner.complete()
+        process_guard.event(a, 1, "verified", empty=True)
+        monitored.usage = None
+        with pytest.raises(OSError):
+            owner.complete()
+        monitored.usage = USAGE
+        owner.complete()
+        gpu_lease.verify(a, UUID)
+    with gpu_lease.reserve(b, 1536, 2048) as lease:
+        lease.start()
+        lease.complete()
+        gpu_lease.verify(b, UUID)
+
+
+def test_unobservable_and_occupied_are_distinct(monitored):
+    monitored.usage = None
+    assert gpu_lease.readiness(1536, 2048).state == "unavailable"
+    monitored.usage = replace(USAGE, processes={44: None})
+    assert gpu_lease.readiness(1536, 2048).state == "busy"
+    assert profiles.runtime(profiles.get("wedge.coordinates")).ready
+
+
+def read(text):
+    trace = cuda_events.Evidence(ATTEMPT, UUID, WORKER, 90, 190, 1)
+    destination = io.BytesIO()
+    result = trace.parse(io.BytesIO(text.encode()), destination)
+    assert destination.getvalue() == text.encode()
+    cuda_events.tilt(result, 1)
+    return result
+
+
+def test_operation_specific_trace():
+    result = read(HEADER + EVENTS)
+    assert result["device_allocation_peak_bytes"] == 8192
+    assert result["kernel_count"] == 2 and result["kernel_duration_sum_ns"] == 24
+    assert result["backprojection_calls"] == result["filter_calls"] == 1
+    with pytest.raises(ValueError):
+        cuda_events.tilt(result, 2)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        (ATTEMPT, "b" * 32),
+        (" 10 77 ", " 12 77 "),
+        (" 77 5", " 77 6"),
+        ("device 0", "device 1"),
+        ("device 0 712", "device 0 912"),
+        ("memory 0 11 100", "memory 0 22 100"),
+        ("memory 0 11 100", "memory 0 11 141"),
+        ("kernel 0 125", "kernel 1 125"),
+        ("kernel 0 137", "kernel 0 88"),
+        (" 137 154 ", " 137 136 "),
+        (" 137 154 ", " 137 191 "),
+        ("bpNoXtTestPf", "bpNoXtTestPfake"),
+        ("filterFFT", "otherKernel"),
+        (" 1 8192", " 1 2097152"),
+        (" 2 8192", " 2 1"),
+        ("end\n", ""),
+        ("end\n", "error dropped 1\nend\n"),
+        ("end\n", "end\nend\n"),
+        ("end\n", "end"),
+    ],
+)
+def test_wrong_worker_trace_or_allocation_cannot_pass(old, new):
+    with pytest.raises(ValueError):
+        read((HEADER + EVENTS).replace(old, new))
+
+
+def test_unreaped_descendant_retains_lease_until_verified(
+    monitored, tmp_path, monkeypatch
+):
+    """A real supervised orphan keeps both locks while the controller goes away."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from wedgetomo.storage import locked
+
+    work = directory(tmp_path, "offline")
+    # Exit the leader only once its child has installed a TERM handler.
+    native = """
+import os,pathlib,signal,time
+marker=pathlib.Path("ready")
+if os.fork()==0:
+    signal.signal(signal.SIGTERM,signal.SIG_IGN)
+    marker.write_text(str(os.getpid()))
+    time.sleep(10)
+    os._exit(0)
+while not marker.exists():
+    time.sleep(0.01)
+"""
+    with (
+        locked(work.with_suffix(".lock"), create=True) as fd,
+        gpu_lease.reserve(work, 1536, 2048) as lease,
+    ):
+        lease.start()
+        supervisor = subprocess.Popen(
+            [
+                sys.executable,
+                "-I",
+                str(Path(process_guard.__file__).resolve()),
+                "1",
+                str(fd),
+                str(time.monotonic() + 15),
+                sys.executable,
+                "-I",
+                "-c",
+                native,
+            ],
+            pass_fds=(fd, lease.fd),
+            start_new_session=True,
+            cwd=work,
+            env={
+                **os.environ,
+                "CUDA_VISIBLE_DEVICES": UUID,
+                "WEDGE_GPU_FD": str(lease.fd),
+            },
+        )
+    with supervisor:
+        until = time.monotonic() + 10
+        while not any(r["event"] == "term" for r in process_guard.records(work)):
+            assert time.monotonic() < until and supervisor.poll() is None
+            time.sleep(0.015)
+        assert (work / "ready").is_file()
+        with (
+            pytest.raises(BlockingIOError),
+            locked(work.with_suffix(".lock"), blocking=False),
+        ):
+            pytest.fail("child dropped the attempt lease")
+        with (
+            pytest.raises(BlockingIOError),
+            gpu_lease.reserve(work, 0, 0, recover=UUID),
+        ):
+            pytest.fail("child dropped the GPU reservation")
+        assert supervisor.wait(timeout=12) == 0
+    events = process_guard.verify(work)
+    assert [r["event"] for r in events] == [
+        "starting",
+        "owned",
+        "term",
+        "kill",
+        "verified",
+    ]
+    assert events[-1]["empty"] and events[-1]["reason"] == "lingering child"
+    assert gpu_lease.readiness(1536, 2048).state == "busy"
+    with gpu_lease.reserve(work, 0, 0, recover=UUID) as owner:
+        with pytest.raises(gpu_lease.Busy, match="accounting"):
+            owner.complete()
+        monkeypatch.setattr(gpu_lease, "AFTER_KILL_S", 0)
+        owner.complete()
+        gpu_lease.verify(work, UUID)
+    assert gpu_lease.readiness(1536, 2048).state == "available"

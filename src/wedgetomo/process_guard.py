@@ -192,7 +192,15 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
     adopt_orphans()
     # The parent holds a second copy of the lease. A crash cannot expose
     # this attempt as idle while either supervisor or the native child lives.
-    event(work, step, "starting", guardian=os.getpid())
+    descriptors: tuple[int, ...] = (lease,)
+    extra: Event = {}
+    if value := os.environ.pop("WEDGE_GPU_FD", None):
+        fd = int(value)
+        if fd <= 2 or fd == lease or not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("unsafe GPU lease descriptor")
+        descriptors = (*descriptors, fd)
+        extra["device"] = os.environ["CUDA_VISIBLE_DEVICES"]
+    event(work, step, "starting", guardian=os.getpid(), **extra)
     if stop.exists() or time.monotonic() > deadline:
         event(
             work,
@@ -204,7 +212,7 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
         )
         return
     try:
-        proc = subprocess.Popen(argv, start_new_session=True, pass_fds=(lease,))
+        proc = subprocess.Popen(argv, start_new_session=True, pass_fds=descriptors)
     except OSError:
         event(
             work,

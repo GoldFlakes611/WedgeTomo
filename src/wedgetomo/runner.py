@@ -79,8 +79,13 @@ def finish(
     captured: str | None = None,
 ) -> Record:
     row = one(db, f"SELECT * FROM attempts WHERE id=? AND {ACTIVE}", attempt)
-    if json.loads(row["snapshot"]).get("guarded"):
+    saved = json.loads(row["snapshot"])
+    if saved.get("guarded"):
         process_guard.verify(directory(root, attempt))
+    if "gpu" in saved:
+        from . import gpu_lease
+
+        gpu_lease.verify(directory(root, attempt), saved["gpu"]["board"]["uuid"])
     if row["state"] == "cancelling":
         require(state != "succeeded", "cancelled before publication")
         state = "cancelled"
@@ -124,7 +129,28 @@ def reconcile(root: Path, job: int) -> Record:
         lease = directory(root, attempt).with_suffix(".lock")
         require(regular(lease), "cannot prove inactivity, missing lease")
         try:
-            with locked(lease, blocking=False):
+            with locked(lease, blocking=False), contextlib.ExitStack() as stack:
+                saved = json.loads(row["snapshot"])
+                if "gpu" in saved:
+                    from . import device, gpu_lease
+
+                    # The attempt lock and complete supervisor record are
+                    # prerequisites for treating this as a device-only issue.
+                    process_guard.verify(directory(root, attempt))
+                    try:
+                        owner = stack.enter_context(
+                            gpu_lease.reserve(
+                                directory(root, attempt),
+                                0,
+                                0,
+                                recover=saved["gpu"]["board"]["uuid"],
+                            )
+                        )
+                        owner.complete()
+                    except device.ERRORS as exc:
+                        raise gpu_lease.RecoveryPending(
+                            f"native group exited, GPU reconciliation pending: {exc}"
+                        ) from exc
                 result = finish(
                     db,
                     root,
@@ -287,6 +313,33 @@ def _run(
     plan = _plan(root, c, attempt)
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
+        reservation = None
+        if c.kind == "process":
+            from . import profiles
+            from .requests import Process
+
+            profile = profiles.get(Process.model_validate(c.parameters).profile)
+            if profile.hardware == profiles.GPU:
+                from . import gpu_lease
+
+                require(
+                    profile.verdict == profiles.READY and plan["commands"],
+                    "unqualified physical GPU operation",
+                )
+                try:
+                    reservation = stack.enter_context(
+                        gpu_lease.reserve(d, profile.memory_mib, profile.vram_mib)
+                    )
+                except BlockingIOError as conflict:
+                    raise gpu_lease.Busy(
+                        "GPU is reserved by another attempt"
+                    ) from conflict
+                plan["gpu"] = {
+                    "profile": profile.key,
+                    "board": reservation.board.record(),
+                    "demand": profile.demand(),
+                    "evidence": "NVML and CUPTI",
+                }
         with transaction(root) as db:
             require(jobs.get(db, job) == c, "job changed, inspect and retry")
             jobs.idle(db, job, ticket)
@@ -334,6 +387,12 @@ def _run(
                     "memory_mib": queued["memory_mib"],
                     "submitted": queued["submitted"],
                 }
+                if reservation is not None:
+                    require(
+                        queued["memory_mib"] >= reservation.memory_mib,
+                        "underfunded GPU reservation",
+                    )
+                    plan["local_queue"].update(gpus=1, vram_mib=reservation.vram_mib)
                 db.execute(
                     "UPDATE local_queue SET state='started' WHERE ticket=?", (ticket,)
                 )
@@ -347,12 +406,29 @@ def _run(
                     [(attempt, role, rid) for role, rid in c.pins.items()],
                 )
         ctx = Execution(
-            root, attempt, d, lease, plan, time.monotonic() + c.resources.timeout_s
+            root,
+            attempt,
+            d,
+            lease,
+            plan,
+            time.monotonic() + c.resources.timeout_s,
+            gpu=reservation,
         )
         try:
             require(not any(d.iterdir()), "stale staging files")
             (d / "run.log").touch(mode=0o600, exist_ok=False)
-            product = _execute(ctx, c)
+            if reservation is not None:
+                try:
+                    reservation.start()
+                    product = _execute(ctx, c)
+                    require(
+                        ctx.index == len(ctx.device_evidence) and ctx.index > 0,
+                        "no verified GPU step",
+                    )
+                finally:
+                    reservation.complete()
+            else:
+                product = _execute(ctx, c)
             require(ctx.index == len(plan["commands"]), "missing native steps")
             result = _commit(ctx, c, product)
         except (Exception, KeyboardInterrupt) as exc:

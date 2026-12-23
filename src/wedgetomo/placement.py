@@ -48,6 +48,7 @@ class Task(Strict):
         "measured-align",
         "measured-imod",
         "measured-relion",
+        "imod.tilt-gpu",
     ]
     memory_mib: Positive
     ranks: Positive = 1
@@ -57,7 +58,16 @@ class Task(Strict):
     @model_validator(mode="after")
     def supported(self) -> Self:
         if self.engine != "probe":
-            require(self.gpus == 0, "native engines are CPU-only")
+            if self.engine == "imod.tilt-gpu":
+                from .profiles import get
+
+                require(self.gpus == 1, "local reconstruction requires one GPU")
+                require(
+                    self.memory_mib >= get(self.engine).memory_mib,
+                    "below the native memory requirement",
+                )
+            else:
+                require(self.gpus == 0, "other native engines are CPU-only")
             require(
                 self.ranks == self.threads_per_rank == 1,
                 "native engines require one rank and one thread",
@@ -124,8 +134,19 @@ def preview(request: Request) -> Preview:
     total = None
     slots = None
     scope: Literal["task", "allocation", "array_element"]
+    physical = request.task.engine == "imod.tilt-gpu"
+    require(
+        not physical or isinstance(lane, Local), "physical GPU execution is local only"
+    )
     if isinstance(lane, Local):
-        require(not lane.budget.gpus and not unit.gpus, "local execution is CPU-only")
+        if physical:
+            require(
+                lane.budget.gpus == 1, "expected one physical GPU in the local budget"
+            )
+        else:
+            require(
+                not lane.budget.gpus and not unit.gpus, "this local task is CPU-only"
+            )
         lane.budget.check_fit(unit)
         slots = lane.budget.slots(unit)
         limit = min(limit, slots)
@@ -163,7 +184,7 @@ def preview(request: Request) -> Preview:
         concurrency_ceiling=limit,
         peak_task_demand=unit.times(limit),
         peak_ranks=request.task.ranks * limit,
-        simulated_gpus=bool(unit.gpus or (total and total.gpus)),
+        simulated_gpus=not physical and bool(unit.gpus or (total and total.gpus)),
     )
 
 

@@ -1,0 +1,229 @@
+"""Reconcile CUDA profiling activity with the supervised process and NVML samples."""
+
+import gzip
+import hashlib
+import os
+import stat
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import BinaryIO
+
+from . import device
+from .geometry import require
+from .storage import Record, regular
+
+TRACE = "kernels.cuda.gz"
+REPORT = "gpu.json"
+
+
+@dataclass(frozen=True)
+class Worker:
+    pid: int
+    parent: int
+    session: int
+    start_ticks: int
+    file_device: int
+    inode: int
+
+
+def identity(pid: int) -> tuple[Worker, int]:
+    """Read process identity, executable and RSS within the same start tick."""
+    path = Path("/proc") / str(pid)
+
+    def stat() -> list[str]:
+        return (path / "stat").read_text().rsplit(") ", 1)[-1].split()
+
+    values = stat()
+    require(len(values) > 21, "incomplete GPU process status")
+    if values[0] in ("Z", "X"):
+        # NVML may retain the final compute context through process exit.
+        # A zombie no longer has /proc/PID/exe and cannot qualify a sample.
+        raise ProcessLookupError("GPU process has exited")
+    info = (path / "exe").stat()
+    final = stat()
+    require(
+        values[1:4] == final[1:4]
+        and values[19] == final[19]
+        and os.path.samestat(info, (path / "exe").stat()),
+        "GPU worker identity changed",
+    )
+    return Worker(
+        pid, int(values[1]), int(values[3]), int(values[19]), info.st_dev, info.st_ino
+    ), int(values[21]) * os.sysconf("SC_PAGE_SIZE")
+
+
+def driver_process(pid: int, driver: os.stat_result) -> tuple[Worker, int] | None:
+    """Observe the specific WSL GPU character device between identity samples."""
+    before, _ = identity(pid)
+    for item in (Path("/proc") / str(pid) / "fd").iterdir():
+        try:
+            opened = item.stat()
+        except FileNotFoundError:
+            continue
+        if not (
+            stat.S_ISCHR(opened.st_mode)
+            and opened.st_rdev == driver.st_rdev
+            and os.path.samestat(opened, driver)
+        ):
+            continue
+        after, resident = identity(pid)
+        require(before == after, "GPU worker changed during kernel observation")
+        return after, resident
+    return None
+
+
+@dataclass
+class Evidence:
+    attempt: str
+    uuid: str
+    worker: Worker
+    low_ns: int
+    high_ns: int
+    vram_mib: int
+    symbols: Counter[str] = field(default_factory=Counter)
+    memory: list[tuple[int, int, int]] = field(default_factory=list)
+    devices: set[tuple[int, str]] = field(default_factory=set)
+    first: int = 0
+    last: int = 0
+    kernel_ns: int = 0
+    complete: bool = False
+
+    def _event(self, words: list[str]) -> None:
+        require(not self.complete and words, "unexpected event after profiler shutdown")
+        if words == ["end"]:
+            self.complete = True
+        elif len(words) == 3 and words[0] == "device":
+            self.devices.add((int(words[1]), words[2]))
+        elif len(words) == 5 and words[:2] == ["kernel", "0"]:
+            start, stop = int(words[2]), int(words[3])
+            require(
+                self.low_ns <= start < stop <= self.high_ns,
+                "kernel outside supervised time window",
+            )
+            self.symbols[words[4]] += 1
+            require(len(self.symbols) <= 8192, "too many distinct CUDA kernels")
+            self.first = min(self.first or start, start)
+            self.last = max(self.last, stop)
+            self.kernel_ns += stop - start
+        elif len(words) == 6 and words[:2] == ["memory", "0"]:
+            pid, t, operation, size = map(int, words[2:])
+            require(
+                pid == self.worker.pid
+                and self.low_ns <= t <= self.high_ns
+                and operation in (1, 2)
+                and size > 0
+                and len(self.memory) < 1_000_000,
+                "invalid CUDA memory event",
+            )
+            self.memory.append((t, operation, size))
+        else:
+            raise ValueError(
+                "incomplete CUDA profiling, dropped records or unexpected device"
+            )
+
+    def parse(
+        self,
+        source: BinaryIO | gzip.GzipFile,
+        archive: BinaryIO | gzip.GzipFile | None,
+        *,
+        require_end: bool = True,
+    ) -> Record:
+        header = source.readline(512)
+        w = self.worker
+        require(
+            header
+            == f"start 1 {self.attempt} {w.pid} {w.parent} {w.file_device} {w.inode}\n".encode(
+                "ascii"
+            ),
+            "CUDA trace does not belong to the leased worker",
+        )
+        checksum = hashlib.sha256(header)
+        if archive is not None:
+            archive.write(header)
+        size = len(header)
+        while line := source.readline(512):
+            require(line.endswith(b"\n"), "incomplete CUDA event")
+            checksum.update(line)
+            size += len(line)
+            require(size <= 2**30, "oversized CUDA activity stream")
+            if archive is not None:
+                archive.write(line)
+            self._event(line.decode("ascii").split())
+        require(self.complete or not require_end, "missing final CUDA activity flush")
+        require(
+            self.devices == {(0, self.uuid[4:].replace("-", ""))},
+            "profiled GPU identity differs from assignment",
+        )
+        require(
+            self.symbols and self.kernel_ns > 0,
+            "no CUDA activity attributable to native operation",
+        )
+        live = peak = 0
+        for _, operation, size in sorted(self.memory):
+            live += size if operation == 1 else -size
+            require(
+                0 <= live <= self.vram_mib * device.MIB,
+                "unbalanced device allocations or exceeded VRAM reservation",
+            )
+            peak = max(live, peak)
+        require(peak > 0, "no observed CUDA device allocations")
+        return dict(
+            raw_sha256=checksum.hexdigest(),
+            kernel_count=sum(self.symbols.values()),
+            symbols=dict(self.symbols),
+            first_kernel_ns=self.first,
+            last_kernel_ns=self.last,
+            kernel_duration_sum_ns=self.kernel_ns,
+            device_allocation_peak_bytes=peak,
+            memory_events=len(self.memory),
+            first_memory_ns=min(t for t, _, _ in self.memory),
+            last_memory_ns=max(t for t, _, _ in self.memory),
+            outstanding_at_last_event_bytes=live,
+            final_flush=self.complete,
+        )
+
+
+def tilt(details: Record, height: int) -> None:
+    symbols = details["symbols"]
+    bp = sum(
+        symbols.get(symbol, 0)
+        for symbol in ("_Z10bpNoXtFastPfiyiiiiififff", "_Z10bpNoXtTestPfiyiiiiiififfff")
+    )
+    filters = sum(n for s, n in symbols.items() if s == "_Z9filterFFTPfS_iif")
+    require(
+        height <= bp <= 3 * height
+        and bp % height == 0
+        and filters == height
+        and details["outstanding_at_last_event_bytes"] == 0
+        and details["first_memory_ns"] <= details["first_kernel_ns"]
+        and details["last_kernel_ns"] <= details["last_memory_ns"],
+        "missing direct CUDA filtering or backprojection evidence",
+    )
+    details.update(backprojection_calls=bp, filter_calls=filters)
+
+
+def archive(
+    path: Path, target: Path, evidence: Evidence, *, require_end: bool = True
+) -> Record:
+    require(
+        regular(path) and path.stat().st_size <= 2**30,
+        "missing, unsafe or oversized CUDA trace",
+    )
+    before = path.stat()
+    with (
+        path.open("rb") as inp,
+        target.open("xb") as raw,
+        gzip.GzipFile(
+            filename="", mode="wb", fileobj=raw, compresslevel=1, mtime=0
+        ) as out,
+    ):
+        report = evidence.parse(inp, out, require_end=require_end)
+    after = path.lstat()
+    require(
+        regular(path)
+        and os.path.samestat(before, after)
+        and (before.st_size, before.st_ctime_ns) == (after.st_size, after.st_ctime_ns),
+        "CUDA trace changed during readback",
+    )
+    return report

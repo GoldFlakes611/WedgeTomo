@@ -10,7 +10,7 @@ from .geometry import require
 from .projections import Stack, rigid_plane
 from .storage import Record
 
-TILT = {"imod.tilt"}
+TILT = {"imod.tilt", "imod.tilt-gpu"}
 OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT
 
 
@@ -104,7 +104,7 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
             and m.history[-1] == s.radial_filter()
             and all(
                 files[name].sha256 == hashlib.sha256(text.encode("ascii")).hexdigest()
-                for name, text in cfg.controls().items()
+                for name, text in cfg.controls(gpu=operation == "imod.tilt-gpu").items()
             ),
             "fixed reconstruction evidence disagrees with the volume or controls",
         )
@@ -175,6 +175,8 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     roles = _roles(operation, member) | {"record.json"}
     if operation in TILT:
         roles.update({"tilt.in", "angles.tlt", "tilt.log", "tilt-raw.mrc"})
+        if operation == "imod.tilt-gpu":
+            roles.update({"gpu.json", "kernels.cuda.gz"})
     require(
         len(header.members) == 1 and outputs.keys() == roles,
         "missing or unexpected image product",
@@ -212,6 +214,23 @@ def _measurements(
         "image record disagrees with producer or projection order",
     )
     assert isinstance(meta, dict)
+    if operation == "imod.tilt-gpu":
+        from . import cuda_events, gpu_record
+
+        report = m.resources()[cuda_events.REPORT]
+        if snapshot.status(root, report) == "verified":
+            with snapshot.open_asset(root, report) as f:
+                content = f.read(snapshot.MAX_DOCS + 1)
+            require(len(content) <= snapshot.MAX_DOCS, "oversized GPU report")
+            doc = parse_json(content.decode("utf8"))
+            gpu_record.Report.model_validate(doc)
+            require(
+                "backprojection_calls" in doc["cuda"]
+                and {"filter_calls", "device_allocation_peak_bytes", "kernel_count"}
+                <= doc["cuda"].keys()
+                and meta["measurements"].get("gpu") == gpu_record.summary(doc),
+                "scientific measurements disagree with GPU record",
+            )
     planes = meta["measurements"].get("plane_sha256")
     if not isinstance(planes, dict) or planes.keys() != _roles(operation, m):
         raise ValueError("missing or unexpected image section records")

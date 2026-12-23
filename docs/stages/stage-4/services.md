@@ -101,4 +101,4 @@ if all(item.eligible for item in preview.members):
     print(result.model_dump_json(indent=2))
 ~~~
 
-The scientific coordinator shares project locks, job roles, attempts, receipts, logs, input guards and snapshot publication with the existing runner. The group tables track immutable submissions and preflight events. This workflow does not submit a Slurm allocation or claim GPU ownership. Respect the existing master ownership rules for a managed project.
+The scientific coordinator shares project locks, job roles, attempts, receipts, logs, input guards and snapshot publication with the existing runner. The group tables track immutable submissions and preflight events. Only the [qualified local GPU profile](gpu.md) claims the physical device. Slurm allocations are outside the scientific service. Respect the existing master ownership rules for a managed project.

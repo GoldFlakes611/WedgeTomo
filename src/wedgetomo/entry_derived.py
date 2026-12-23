@@ -114,7 +114,7 @@ def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
         stack.frame, tuple(v.effective_deg for v in stack.views), depth
     )
     require(
-        volume.producer == "tilt"
+        volume.producer in ("tilt", "tilt-gpu")
         and volume.algorithm == "linear filtered backprojection"
         and volume.weighting == "unweighted"
         and volume.filter == s.RAMP
@@ -128,7 +128,7 @@ def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
         and all(
             name in files
             and files[name].sha256 == hashlib.sha256(text.encode("ascii")).hexdigest()
-            for name, text in cfg.controls().items()
+            for name, text in cfg.controls(gpu=volume.producer == "tilt-gpu").items()
         ),
         "inconsistent native reconstruction geometry, controls or algorithm",
     )

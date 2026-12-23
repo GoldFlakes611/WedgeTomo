@@ -29,13 +29,18 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
         p = Process.model_validate(c.parameters)
         p.require_current()
         profile = profiles.get(p.profile)
+        runtime = profiles.runtime(profile)
+        if runtime.device == "busy":
+            from .gpu_lease import Busy
+
+            raise Busy(runtime.device_detail or "physical GPU busy")
         result = checks.evaluate(
             root,
             graph,
             Target(series=p.series, pins=c.pins),
             profile,
             p.build,
-            profiles.runtime(profile),
+            runtime,
             p.effective,
         )
         require(

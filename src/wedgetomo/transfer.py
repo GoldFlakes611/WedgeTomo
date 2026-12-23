@@ -34,7 +34,7 @@ def _intake(
     data: snapshot.Snapshot, root: Path | None, bound: dict[str, Record]
 ) -> None:
     if root is not None:
-        from . import entry_contract, entry_derived, entry_images
+        from . import entry_contract, entry_derived, entry_images, gpu_record
 
         p = data.header.provenance
         direct = (*p.upstream, p.execution)[0].operation == "intake"
@@ -43,6 +43,7 @@ def _intake(
         for member in data.members.values():
             entry_contract.verify_assets(root, member, present, direct=direct)
         entry_derived.check_record(root, data, present)
+        gpu_record.check(root, data, present)
 
 
 def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:

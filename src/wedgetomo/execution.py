@@ -9,6 +9,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import __version__, diagnostics, process_guard
 from .bundle import parse_json
@@ -18,6 +19,9 @@ from .jobs import PRIMARY, Config
 from .science import Execution as ScientificExecution
 from .science import Member, Missing, Pin, Resource, Source
 from .storage import Record, digest, encode, one, regular, transaction, verified
+
+if TYPE_CHECKING:
+    from .gpu_lease import Lease
 
 
 def probe_plan(config: Config, attempt: str) -> Record:
@@ -80,6 +84,8 @@ class Execution:
 
     captured: bytearray = field(default_factory=bytearray)
     validated_output: str | None = None
+    gpu: "Lease | None" = None
+    device_evidence: list[Record] = field(default_factory=list)
 
     def log_text(self) -> str:
         return self.captured.decode(errors="replace")
@@ -154,6 +160,23 @@ class Execution:
                     self.append(data)
                     cursor += len(data)
 
+            require(
+                ("gpu" in self.plan) == (self.gpu is not None),
+                "GPU reservation and command plan disagree",
+            )
+            env = {**diagnostics.environment(), "HOME": str(self.directory)}
+            capture = None
+            descriptors: tuple[int, ...] = (self.lease,)
+            if self.gpu is not None:
+                from . import gpu_run, profiles
+
+                capture = gpu_run.Capture(
+                    self.gpu, self.index, profiles.get(self.plan["gpu"]["profile"])
+                )
+                env.update(capture.begin(argv))
+                descriptors = (*descriptors, self.gpu.fd)
+                self.check()
+                self.check_receipts()
             with (stdin or Path(os.devnull)).open("rb") as inp:
                 proc = subprocess.Popen(
                     [
@@ -166,20 +189,25 @@ class Execution:
                         *argv,
                     ],
                     cwd=self.directory,
-                    env={**diagnostics.environment(), "HOME": str(self.directory)},
+                    env=env,
                     stdin=inp,
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
-                    pass_fds=(self.lease,),
+                    pass_fds=descriptors,
                 )
             try:
+                next_check = time.monotonic()
                 while proc.poll() is None:
                     try:
-                        proc.wait(timeout=0.1)
+                        proc.wait(timeout=0.01 if capture else 0.1)
                     except subprocess.TimeoutExpired:
-                        drain()
-                        self.check()
+                        if capture:
+                            capture.sample()
+                        if time.monotonic() >= next_check:
+                            drain()
+                            self.check()
+                            next_check = time.monotonic() + 0.09
             except BaseException:
                 if proc.poll() is None:
                     process_guard.request_stop(self.directory)
@@ -200,6 +228,10 @@ class Execution:
             require(
                 received["exit"] == 0, f"{Path(argv[0]).name} exited {received['exit']}"
             )
+            if capture is not None:
+                self.device_evidence.append(
+                    capture.finish(proc.pid, received["leader"])
+                )
         self.check_receipts()
         for name in outputs:
             self.receipts[name] = self.seal(name)

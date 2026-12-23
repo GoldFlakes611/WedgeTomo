@@ -321,6 +321,13 @@ def handle(
             and record["memory_mib"] > coordinator.limits.memory_mib
         ):
             record["blocked"] = "exceeds current memory budget"
+        elif record["state"] == "queued":
+            if record.get("gpus", 0) > coordinator.limits.gpus:
+                record["blocked"] = "physical GPU disabled by current master"
+            elif record.get("gpus", 0) and coordinator.pending_gpu:
+                record["blocked"] = "GPU awaiting owner reconciliation"
+            elif record["ticket"] in coordinator.deferred:
+                record["blocked"] = coordinator.deferred[record["ticket"]][1]
     scheduled = scheduler.summary(root)
     waiting = [r for r in scheduled["active"] if r["sent_ns"] or r["cancelling"]]
     return {
@@ -335,13 +342,15 @@ def handle(
         if coordinator.unresolved or any(r["error"] for r in waiting)
         else "ready",
         "unresolved": coordinator.unresolved,
+        "pending_gpu": sorted(coordinator.pending_gpu),
         "dispatch": "stopping"
         if coordinator.stopping
         else "paused"
         if coordinator.paused
         else "enabled",
         "active": list(coordinator.work),
-        "reserved_mib": sum(m for _, m in coordinator.work.values()),
+        "reserved_mib": sum(m for _, m, _ in coordinator.work.values()),
+        "reserved_gpus": sum(g for _, _, g in coordinator.work.values()),
         "drained": not coordinator.work
         and not coordinator.unresolved
         and not waiting
@@ -390,7 +399,7 @@ def serve(home: Path, root: Path, limits: Limits, paused: bool) -> None:
             if (
                 coordinator.stopping
                 and not coordinator.work
-                and not coordinator.unresolved
+                and not coordinator.processes_uncertain
                 and monitor.future is None
                 and (coordinator.detach or not monitor.pending)
             ):

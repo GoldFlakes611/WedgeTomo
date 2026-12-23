@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import (
+    cuda_events,
     image_products,
     image_steps,
     maps,
@@ -22,7 +23,7 @@ from .geometry import require
 from .projections import Stack, Writer, view_order
 from .recipes import Recipe
 from .requests import Process
-from .storage import Record, digest
+from .storage import Record, digest, encode
 
 if TYPE_CHECKING:
     from .checks import Conversion
@@ -41,7 +42,7 @@ class Parameters:
     angles: tuple[float, ...]
     depth: int
 
-    def controls(self) -> dict[str, str]:
+    def controls(self, *, gpu: bool = False) -> dict[str, str]:
         w, h = self.frame.xy
         config = (
             readers.TILT.replace("aligned.mrc", INPUT)
@@ -50,7 +51,9 @@ class Parameters:
             .replace("THICKNESS 64", f"THICKNESS {self.depth}")
         )
         return {
-            TILT: config + "COSINTERP 0\n",
+            TILT: config
+            + "COSINTERP 0\n"
+            + ("UseGPU 1\nActionIfGPUFails 2,2\n" if gpu else ""),
             ANGLES: "".join(f"{a:.12f}\n" for a in self.angles),
         }
 
@@ -61,10 +64,20 @@ class Parameters:
         return (w - 1) * u, (h - 1) * u, (self.depth - 1) * u
 
 
-def command() -> list[str]:
-    target = profiles.resolve(profiles.TILT[0])
-    if target is None or not profiles.runtime(profiles.get("imod.tilt")).ready:
-        raise ValueError("configure the verified IMOD CPU tilt build and IMOD_DIR")
+def command(key: str = "imod.tilt") -> list[str]:
+    profile = profiles.get(key)
+    require(profile.key in profiles.TILT_KEYS, "not a fixed IMOD reconstruction")
+    target = profiles.resolve(profile.binaries[0])
+    status = profiles.runtime(profile)
+    if status.device == "busy":
+        from .gpu_lease import Busy
+
+        raise Busy(status.device_detail or "physical GPU busy")
+    if target is None or not status.ready:
+        raise ValueError(
+            status.device_detail
+            or "configure the verified IMOD CPU tilt build and IMOD_DIR"
+        )
     return [str(target), "-StandardInput"]
 
 
@@ -80,7 +93,16 @@ def parameters(m: s.Member, p: Record) -> Parameters:
         "expected unweighted projections without CTF correction or prefilter",
     )
     require(
-        not {INPUT, RAW, VOLUME, TILT, ANGLES, LOG}.intersection(m.resources()),
+        not {
+            INPUT,
+            RAW,
+            VOLUME,
+            TILT,
+            ANGLES,
+            LOG,
+            cuda_events.REPORT,
+            cuda_events.TRACE,
+        }.intersection(m.resources()),
         "reserved reconstruction output role already exists",
     )
     rows = view_order(m)
@@ -191,19 +213,40 @@ def _native(directory: Path, role: str) -> s.Resource:
 
 
 def _trace(execution: s.Execution, cfg: Parameters, applied: bool) -> s.Execution:
+    gpu = execution.operation == "imod.tilt-gpu"
     build = s.Build(
-        name="tilt", version=profiles.IMOD_RELEASE, sha256=profiles.TILT[0].sha256
+        name="tilt-gpu" if gpu else "tilt",
+        version=profiles.IMOD_RELEASE,
+        sha256=profiles.TILT_GPU[1].sha256 if gpu else profiles.TILT[0].sha256,
+        launcher_sha256=profiles.TILT_GPU[0].sha256 if gpu else None,
     )
-    traced = image_products.replace_execution(execution, (*execution.builds, build))
+    additions: tuple[s.Build, ...] = (build,)
+    control: tuple[s.Setting, ...] = ()
+    if gpu:
+        additions += (
+            s.Build(name="wedge-trace", version="1", sha256=profiles.PROFILER),
+            s.Build(name="cupti", version="12", sha256=profiles.CUPTI),
+        )
+        control = (
+            s.Setting(name="UseGPU", value=1),
+            s.Setting(name="ActionIfGPUFails", value=(2, 2)),
+            s.Setting(name="logical_device", value=0),
+        )
+    traced = image_products.replace_execution(
+        execution, (*execution.builds, *additions)
+    )
     return s.Execution.model_validate(
         {
             **traced.model_dump(),
-            "producer": "tilt",
+            "producer": build.name,
             "commands": (
-                s.Command(program="tilt", arguments=("-StandardInput",), stdin=TILT),
+                s.Command(
+                    program=build.name, arguments=("-StandardInput",), stdin=TILT
+                ),
             ),
             "effective": (
                 *traced.effective,
+                *control,
                 s.Setting(name="projection_resamplings", value=int(applied)),
                 s.Setting(name="COSINTERP", value=0),
                 s.Setting(name="PERPENDICULAR", value=True),
@@ -228,6 +271,8 @@ def execute(
     execution: s.Execution,
 ) -> Product:
     cfg = parameters(m, p.effective)
+    gpu = p.profile == "imod.tilt-gpu"
+    require(gpu == (ctx.gpu is not None), "local device reservation required")
     work = ctx.directory
     out = Writer(work, ctx.check)
     check = Writer(work, ctx.check, verify=True)
@@ -236,11 +281,11 @@ def execute(
         prepare(ctx.root, m, check) == prepared and out.hashes == check.hashes,
         "projection input changed during replay",
     )
-    for name, content in cfg.controls().items():
+    for name, content in cfg.controls(gpu=gpu).items():
         with (work / name).open("x", encoding="ascii") as f:
             f.write(content)
-    require(ctx.plan["commands"] == [command()], "IMOD launch plan changed")
-    for name, content in cfg.controls().items():
+    require(ctx.plan["commands"] == [command(p.profile)], "IMOD launch plan changed")
+    for name, content in cfg.controls(gpu=gpu).items():
         require(
             (work / name).read_bytes() == content.encode("ascii"),
             "staged control differs",
@@ -256,7 +301,7 @@ def execute(
         staged[INPUT][-1] == prepared.resources()[INPUT].sha256
         and all(
             staged[k][-1] == hashlib.sha256(content.encode("ascii")).hexdigest()
-            for k, content in cfg.controls().items()
+            for k, content in cfg.controls(gpu=gpu).items()
         ),
         "tilt input or control changed at launch",
     )
@@ -266,14 +311,14 @@ def execute(
         all(ctx.seal(name) == seal for name, seal in staged.items())
         and all(
             (work / name).read_bytes() == content.encode("ascii")
-            for name, content in cfg.controls().items()
+            for name, content in cfg.controls(gpu=gpu).items()
         )
         and digest(work / INPUT) == prepared.resources()[INPUT].sha256,
         "staged output changed: tilt input or controls",
     )
     with (work / LOG).open("x", encoding="utf8") as f:
         f.write(text)
-    tilt_control.check_log(text, *cfg.frame.xy, cfg.depth)
+    tilt_control.check_log(text, *cfg.frame.xy, cfg.depth, gpu=gpu)
     details = tilt_control.sample(
         work / INPUT, work / RAW, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
     )
@@ -303,14 +348,31 @@ def execute(
         shape_xyz=(w, h, cfg.depth),
         voxel_A=(pitch,) * 3,
         origin_A=cfg.origin,
-        producer="tilt",
+        producer="tilt-gpu" if gpu else "tilt",
         algorithm="linear filtered backprojection",
         filter=s.RAMP,
         weighting="unweighted",
         included=prepared.included,
         parents=tuple(dict.fromkeys([ids[prepared.aligned].sha256, ids[INPUT].sha256])),
     )
-    roles = (RAW, LOG, TILT, ANGLES)
+    roles: tuple[str, ...] = (RAW, LOG, TILT, ANGLES)
+    if gpu:
+        require(len(ctx.device_evidence) == 1, "missing device observation")
+        report = ctx.device_evidence[0]
+        require(
+            digest(work / cuda_events.TRACE) == report["trace_sha256"],
+            "GPU trace changed",
+        )
+        from . import gpu_record
+
+        cuda_events.tilt(report["cuda"], h)
+        with (work / cuda_events.TRACE).open("rb") as trace:
+            gpu_record.verify(report, trace, h, ctx.attempt)
+        with (work / cuda_events.REPORT).open("x", encoding="utf8") as f:
+            f.write(encode(report) + "\n")
+        details["gpu"] = gpu_record.summary(report)
+        ctx.append((encode(details["gpu"]) + "\n").encode())
+        roles += (cuda_events.REPORT, cuda_events.TRACE)
     density = maps.Density(
         mrc_version=20141,
         grid=maps.Grid(shape_xyz=vol.shape_xyz, angpix=pitch, origin_A=cfg.origin),

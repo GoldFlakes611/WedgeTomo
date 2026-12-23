@@ -25,6 +25,7 @@ from .storage import digest, encode
 CPU = "cpu"
 GPU = "cuda"
 READY: Verdict = "fully-supported"
+TILT_KEYS = frozenset({"imod.tilt", "imod.tilt-gpu"})
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -145,6 +146,9 @@ class Runtime(Record):
     device: Literal[
         "cpu", "unchecked", "available", "unavailable", "busy", "not-applicable"
     ]
+
+    assignment: dict[str, str | int | None] | None = None
+    device_detail: str | None = None
 
     @property
     def ready(self) -> bool:
@@ -340,15 +344,94 @@ def imod_installation() -> FileIdentity:
         return FileIdentity(name=marker, sha256=None, state="unusable")
 
 
+PROFILER = "4f9fbadb10d9bac443a651c2c9d22a0f6a8c6eb95cca170606233823f762ccb9"
+CUPTI = "fccdc5fcc7c32f8cf4b3ed9b17f7f187a185a6fa0a5bcc06e3434cbd1687c808"
+
+
+def _identity(name: str, path: Path | None, expected: str) -> FileIdentity:
+    try:
+        if path is None or not path.exists():
+            return FileIdentity(name=name, sha256=None, state="missing")
+        require(
+            path.is_absolute() and path.is_file(), "expected absolute installation path"
+        )
+        sha = _binary_digest(path)
+        return FileIdentity(
+            name=name,
+            sha256=sha,
+            state="verified" if sha == expected else "different-build",
+        )
+    except (OSError, ValueError, RuntimeError):
+        return FileIdentity(name=name, sha256=None, state="unusable")
+
+
+def gpu_files(profile: Profile) -> list[FileIdentity]:
+    import pwd
+
+    home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
+    observer = os.environ.get("WEDGE_GPU_PROFILER")
+    tracer = Path(observer) if observer else None
+    cupti = tracer.parent / "libcupti.so.12" if tracer else None
+    files = [
+        _identity("wedge-trace.so", tracer, PROFILER),
+        _identity("libcupti.so.12", cupti, CUPTI),
+    ]
+    if profile.key == "imod.tilt-gpu":
+        # The verified shell launcher resolves these exact paths relative
+        # to HOME. Hash them too, regardless of a separate discovery hint.
+        cuda = home / "miniforge3/envs/wedge-cuda/lib"
+        imod = home / "imod-build"
+        files.extend(
+            (
+                _identity("invoked-tilt-gpu", imod / "tilt-gpu", TILT_GPU[1].sha256),
+                _identity(
+                    "tilt.adoc",
+                    imod / "imod/autodoc/tilt.adoc",
+                    "69cc5cec89d49a996d5b668e091e29171f270aadf367877d79f80edba1e6f9d6",
+                ),
+                _identity(
+                    "libcudart.so.12",
+                    cuda / "libcudart.so.12",
+                    "a8fe0bbc9beba7e2f751fcd30ccd7943073b5c2458752acf8a06f4541609960b",
+                ),
+                _identity(
+                    "libcufft.so.11",
+                    cuda / "libcufft.so.11",
+                    "8615db8574ae57b490200964ac25147dd231b3bf82a2bb19c91b619c29034d94",
+                ),
+            )
+        )
+        try:
+            worker = resolve(TILT_GPU[1])
+            require(
+                worker is not None and worker.samefile(imod / "tilt-gpu"),
+                "unexpected IMOD GPU worker",
+            )
+        except (OSError, ValueError):
+            files.append(
+                FileIdentity(
+                    name="launcher-target",
+                    sha256=None,
+                    state="missing"
+                    if not os.environ.get("WEDGE_TILT_WORKER")
+                    else "unusable",
+                )
+            )
+    return files
+
+
 def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
     if profile.key == "imod.tilt":
         files.append(imod_installation())
+    physical = profile.hardware == GPU and profile.verdict == READY
+    if physical:
+        files.extend(gpu_files(profile))
     files.extend(installation())
     states = {item.state for item in files}
-    return Runtime(
+    status = Runtime(
         installation="built-in"
         if not profile.binaries and states == {"verified"}
         else "different-build"
@@ -361,6 +444,25 @@ def runtime(profile: Profile) -> Runtime:
         files=files,
         device="cpu" if profile.hardware == CPU else "unchecked",
     )
+    if physical:
+        from . import gpu_lease
+
+        if status.installation == "available":
+            current = gpu_lease.readiness(profile.memory_mib, profile.vram_mib)
+            return status.model_copy(
+                update={
+                    "device": current.state,
+                    "assignment": current.board.record() if current.board else None,
+                    "device_detail": current.reason,
+                }
+            )
+        return status.model_copy(
+            update={
+                "device": "unavailable",
+                "device_detail": "Configure the qualified launcher, worker and CUPTI profiler.",
+            }
+        )
+    return status
 
 
 WARP = (
@@ -426,6 +528,7 @@ RELION = (
 G0 = "docs/stages/stage-4/baseline.md"
 G2 = "docs/stages/stage-4/services.md"
 G3 = "docs/stages/stage-4/intake.md"
+G4 = "docs/stages/stage-4/gpu.md"
 ADAPTER = "wedge.science/1"
 WARP_RELEASE = "2.0.0dev41"
 RELION_RELEASE = "5.1.1 e7823d2"
@@ -627,10 +730,20 @@ def _profiles() -> tuple[Profile, ...]:
             GPU,
             "alignment",
             Reconstruction,
-            ("tomogram",),
-            "Requires measured CUDA backprojection. CPU fallback is forbidden.",
-            G0,
+            (
+                "reconstruction.mrc",
+                "tilt-raw.mrc",
+                "angles.tlt",
+                "tilt.in",
+                "tilt-input.mrc",
+                "gpu.json",
+                "kernels.cuda.gz",
+            ),
+            "Fixed global alignment, linear unweighted backprojection. Requires a local GPU and attributable CUDA kernels. CPU fallback is forbidden.",
+            G4,
+            verdict=READY,
             binaries=TILT_GPU,
+            memory_mib=1536,
             vram_mib=2048,
             alternatives=("imod.tilt",),
         ),

@@ -446,3 +446,120 @@ def test_tiff_reader_version_is_part_of_the_qualified_profile(project, tmp_path)
             path = _copy(project, rid, tmp_path)
             _rewrite(path, change)
             _reject(dest, path, project)
+
+
+@pytest.mark.parametrize("tiff", [False, True])
+def test_unknown_producer_version_cannot_disable_bound_record(project, tmp_path, tiff):
+    from test_image_steps import request, start
+
+    source = start(project, tmp_path, "movies", tiff=tiff)
+    q = request(source, "wedge.integrate", binning=2)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    bad = tmp_path / "foreign"
+    storage.initialize(bad, "Other")
+    for rid in (source, result.tasks[0].revision, result.publication):
+        for version in ("wedge.science/2", "incompatible/1", "wedge.intake/9"):
+            path = _copy(project, rid, tmp_path)
+            _rewrite(
+                path,
+                lambda m, e, version=version: e.update(adapter=version),
+                new_receipt=True,
+            )
+            _reject(bad, path, project)
+    for operation in ("wedge.results", "unknown.aggregation"):
+
+        def swap(m, execution, operation=operation):
+            execution.update(adapter="wedge.science/2", operation=operation)
+            first, last = m["views"][0], m["views"][-1]
+            assets = {a["role"]: a for a in m["assets"]}
+            a, b = assets[first["image"]], assets[last["image"]]
+            for field in ("path", "sha256"):
+                a[field], b[field] = b[field], a[field]
+            first["plane_sha256"], last["plane_sha256"] = (
+                last["plane_sha256"],
+                first["plane_sha256"],
+            )
+
+        path = _copy(project, result.publication, tmp_path)
+        _rewrite(path, swap, new_receipt=True)
+        _reject(bad, path, project)
+
+
+@pytest.mark.parametrize("tiff", [False, True])
+def test_contradictory_producer_record_blocks_asset_transfer(project, tmp_path, tiff):
+    from test_image_steps import request, start
+
+    source = start(project, tmp_path, "movies", tiff=tiff)
+    q = request(source, "wedge.integrate", binning=2)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    for target in good, bad:
+        storage.initialize(target, "Receiver")
+    for rid, mutations in (
+        (
+            source,
+            [
+                lambda d: d["metadata"]["readers"][-1].update(version="2020.11.11"),
+                lambda d: d["metadata"]["ordered_ids"].reverse(),
+                lambda d: d["metadata"]["inputs"].update({"gain.mrc": "7" * 64}),
+            ],
+        ),
+        (
+            result.tasks[0].revision,
+            [
+                lambda d: d["metadata"]["checks"].update(VALIDATE_PRODUCTS="failed"),
+                lambda d: d["metadata"].update(products=[]),
+                lambda d: d["metadata"].update(receipt="unrecorded"),
+            ],
+        ),
+        (
+            result.publication,
+            [
+                lambda d: d["metadata"]["choices"][0].update(revision="2" * 32),
+                lambda d: d["metadata"]["choices"][0].update(reason="alternative"),
+                lambda d: d["metadata"].update(purpose="selection"),
+            ],
+        ),
+    ):
+        doc = _copy(project, rid, tmp_path)
+        provenance = snapshot.read(doc).header.provenance
+        assert (
+            transfer.ingest(good, doc, assets=project, expected=storage.digest(doc))[
+                "state"
+            ]
+            == "succeeded"
+        )
+        ref = next(a for a in provenance.outputs if a.role == "record.json")
+        for mutate in (
+            *mutations,
+            lambda d: d.pop("metadata"),
+            lambda d: d.update(kind="other"),
+            lambda d: d.update(format="wedge.catalog/2"),
+        ):
+            original = json.loads((project / ref.path).read_bytes())
+            mutate(original)
+            changed = project / "conflicting.json"
+            changed.write_text(json.dumps(original))
+            token = storage.digest(changed)
+
+            def redirect(outputs, changed=changed, token=token):
+                next(a for a in outputs if a["role"] == "record.json").update(
+                    path=changed.name,
+                    size=changed.stat().st_size,
+                    sha256=token,
+                )
+
+            def reseal(m, e, token=token):
+                next(t for t in e["effective"] if t["name"] == entry_contract.PRODUCT)[
+                    "value"
+                ] = token
+
+            doc = _copy(project, rid, tmp_path)
+            _rewrite(doc, lambda m, e: None, change_outputs=redirect)
+            _reject(bad, doc, project)
+            # Even replacing the record digest in the execution cannot make
+            # an inconsistent product agree with its scientific evidence.
+            _rewrite(doc, reseal)
+            _reject(bad, doc, project, portable=False)

@@ -3,14 +3,16 @@
 import hashlib
 import math
 import os
+import re
 from pathlib import Path
 
 from . import entry_contract, image_steps, pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
-from .intake_pixels import MANIFEST
+from .intake_pixels import HISTOGRAM, MANIFEST
 from .projections import Stack, image
+from .storage import Record
 
 
 def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, object]:
@@ -23,7 +25,7 @@ def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, obj
     canonical = execution.model_copy(
         update={
             "effective": tuple(
-                t for t in execution.effective if t.name != entry_contract.RECORDS
+                t for t in execution.effective if t.name not in entry_contract.SEALS
             )
         }
     )
@@ -33,14 +35,86 @@ def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, obj
     }
 
 
+def _collection(
+    meta: Record,
+    execution: s.Execution,
+    members: tuple[s.Member, ...],
+    pins: dict[str, str],
+    missing: tuple[s.Missing, ...],
+) -> Record:
+    from . import processing, requests
+
+    group = requests.Gather.model_validate(meta)
+    values = processing._values(processing._group_values(group))
+    require(
+        execution.operation == f"wedge.{group.purpose}"
+        and execution.producer == "wedgetomo"
+        and not execution.wrappers
+        and not execution.commands
+        and execution.requested == execution.effective[:-2] == values
+        and tuple(v.series for v in group.choices) == tuple(m.series for m in members)
+        and group.pins() == pins
+        and tuple(group.missing) == missing,
+        "scientific selection disagrees with ordered series, revisions or reasons",
+    )
+    return group.model_dump(mode="json")
+
+
+def _individual(
+    meta: Record,
+    execution: s.Execution,
+    m: s.Member,
+    outputs: dict[str, s.Resource],
+) -> tuple[str, Record]:
+    from . import entry_images, profiles, requests
+
+    token = meta.get("receipt")
+    require(
+        isinstance(token, str) and re.fullmatch("[0-9a-f]{64}", token),
+        "missing scientific recipe receipt",
+    )
+    common = {"series_id": m.series, "ordered_ids": list(m.included), "receipt": token}
+    op = execution.operation
+    if op == "intake":
+        files = m.resources()
+        return "intake", {
+            **common,
+            "profile": execution.requested[0].value,
+            "format": execution.adapter,
+            "input_sha256": files[MANIFEST].sha256,
+            "readers": [b.model_dump(mode="json") for b in execution.builds],
+            "inputs": {
+                name: a.sha256
+                for name, a in files.items()
+                if name not in (MANIFEST, HISTOGRAM)
+            },
+        }
+    profile = profiles.get(op)
+    result: Record = {
+        **common,
+        "profile": op,
+        "products": list(profile.products),
+        "checks": dict.fromkeys(requests.POSTCHECKS, "passed"),
+    }
+    if op in entry_images.OPERATIONS:
+        result["measurements"] = meta.get("measurements")
+    elif op in ("wedge.coordinates", "wedge.rigid-table"):
+        role = profile.products[0]
+        require(
+            outputs.keys() == {role, "record.json"}, "missing or unknown table product"
+        )
+        result["table_sha256"] = outputs[role].sha256
+    elif op == "wedge.exclude":
+        require(outputs.keys() == {"record.json"}, "unexpected exclusion product")
+    else:
+        raise ValueError("unrecognized scientific product")
+    return "science-result", result
+
+
 def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
     """A transfer can move paths. Its first producer and members stay unchanged."""
-    from .profiles import ADAPTER
-
     p = data.header.provenance
     execution = (*p.upstream, p.execution)[0]
-    if execution.adapter not in (ADAPTER, "wedge.intake/1"):
-        return
     members = tuple(data.members[spec.series] for spec in data.header.members)
     expected = bind(members, execution)
     if not expected:
@@ -62,11 +136,24 @@ def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None
         "changed scientific job record",
     )
     doc = parse_json(raw.decode("utf8"))
+    from . import catalog, requests
+
+    pins = {pin.role: pin.revision for pin in (*p.upstream_pins, p.pins)[0]}
+    if not isinstance(doc, dict) or not isinstance(meta := doc.get("metadata"), dict):
+        raise ValueError("missing scientific product metadata")
+    if execution.operation in ("wedge.results", "wedge.selection"):
+        require(outputs.keys() == {"record.json"}, "unexpected collection product")
+        kind = "science-" + execution.operation.removeprefix("wedge.")
+        checked = _collection(meta, execution, members, pins, p.missing)
+    else:
+        require(
+            len(members) == 1 and not p.missing,
+            "unexpected individual product membership",
+        )
+        kind, checked = _individual(meta, execution, members[0], outputs)
+    expected.update(format=catalog.PROFILE, kind=kind, metadata=checked, pins=pins)
     require(
-        isinstance(doc, dict)
-        and all(doc.get(k) == v for k, v in expected.items())
-        and doc.get("pins")
-        == {pin.role: pin.revision for pin in (*p.upstream_pins, p.pins)[0]},
+        requests.receipt(doc) == requests.receipt(expected),
         "scientific job record disagrees with members, settings or inputs",
     )
 

@@ -1038,7 +1038,7 @@ def capture(
     members = tuple(bind(m, outputs) for m in payload.members)
     execution = payload.execution or _execution(row["operation"], plan)
     if not payload.transferred_from:
-        execution = entry_contract.record(execution, members)
+        execution = entry_contract.record(execution, members, outputs)
     provenance = s.Provenance(
         source=source,
         execution=execution,

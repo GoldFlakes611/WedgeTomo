@@ -48,14 +48,14 @@ def _roles(operation: str, m: s.Member) -> set[str]:
 def _execution(execution: s.Execution, m: s.Member) -> None:
     """Recover v1 settings from the request and outputs without opening a producer."""
     from . import processing, profiles
-    from .entry_contract import RECORDS, readers
+    from .entry_contract import SEALS, readers
 
     operation = execution.operation
     profile = profiles.get(operation)
     requested = {p.name: p.value for p in execution.requested}
     params = profile.parameters(requested)
     normal = processing._values(params)
-    settings = tuple(p for p in execution.effective if p.name != RECORDS)
+    settings = tuple(p for p in execution.effective if p.name not in SEALS)
     limits = {p.name: p.value for p in execution.resources}
     timeout = limits.get("timeout_s")
     require(

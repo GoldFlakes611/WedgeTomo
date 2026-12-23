@@ -68,6 +68,16 @@ def _values(obj: Record) -> tuple[s.Setting, ...]:
     return tuple(result)
 
 
+def _group_values(group: Gather) -> Record:
+    return {
+        "name": group.name,
+        "series": [v.series for v in group.choices],
+        "revisions": [v.revision for v in group.choices],
+        "reasons": [v.reason for v in group.choices],
+        "previous": group.previous,
+    }
+
+
 def _execution(c: Recipe) -> s.Execution:
     resources = c.resources.model_dump()
     software = profiles.runtime(profiles.get("wedge.coordinates"))
@@ -76,13 +86,7 @@ def _execution(c: Recipe) -> s.Execution:
     if c.kind == "science-set":
         group = Gather.model_validate(c.parameters)
         op = f"wedge.{group.purpose}"
-        requested = effective = {
-            "name": group.name,
-            "series": [v.series for v in group.choices],
-            "revisions": [v.revision for v in group.choices],
-            "reasons": [v.reason for v in group.choices],
-            "previous": group.previous,
-        }
+        requested = effective = _group_values(group)
     else:
         p = Process.model_validate(c.parameters)
         op = p.profile

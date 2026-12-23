@@ -13,6 +13,8 @@ from .intake_pixels import HISTOGRAM, MANIFEST
 from .storage import encode
 
 RECORDS = "intake_series_sha256"
+PRODUCT = "intake_record_sha256"
+SEALS = (PRODUCT, RECORDS)
 
 
 def _token(m: s.Member, *, sizes: bool = True) -> str:
@@ -25,11 +27,22 @@ def _token(m: s.Member, *, sizes: bool = True) -> str:
     return snapshot.fingerprint(encode(fields))
 
 
-def record(execution: s.Execution, members: tuple[s.Member, ...]) -> s.Execution:
+def record(
+    execution: s.Execution,
+    members: tuple[s.Member, ...],
+    outputs: tuple[s.Resource, ...],
+) -> s.Execution:
     if not any(MANIFEST in m.resources() for m in members):
         return execution
     seals = tuple(_token(m) if MANIFEST in m.resources() else "-" for m in members)
-    settings = (*execution.effective, s.Setting(name=RECORDS, value=seals))
+    product = next((a for a in outputs if a.role == "record.json"), None)
+    if not product:
+        raise ValueError("missing scientific job record")
+    settings = (
+        *execution.effective,
+        s.Setting(name=PRODUCT, value=product.sha256),
+        s.Setting(name=RECORDS, value=seals),
+    )
     return s.Execution.model_validate({**execution.model_dump(), "effective": settings})
 
 
@@ -149,8 +162,9 @@ def _direct(
         and execution.producer == "wedgetomo"
         and execution.verdict == "fully-supported"
         and not execution.commands
-        and execution.requested == expected
-        and execution.effective[:-1] == expected,
+        and [snapshot.canonical(x) for x in execution.requested]
+        == [snapshot.canonical(x) for x in expected]
+        and execution.effective[:-2] == execution.requested,
         "intake profile or settings disagree with series",
     )
     table = {a.role: a for a in outputs}
@@ -165,11 +179,34 @@ def _direct(
     )
 
 
+def _producer(execution: s.Execution) -> None:
+    """Select the contract from the recognized operation, never a supplied version."""
+    from . import profiles
+
+    if execution.operation == "intake":
+        require(execution.adapter == "wedge.intake/1", "unsupported intake adapter")
+        return
+    profile = profiles.REGISTRY.get(execution.operation)
+    require(
+        execution.adapter == profiles.ADAPTER
+        and (
+            execution.operation in ("wedge.results", "wedge.selection")
+            or profile is not None
+            and profile.verdict == "fully-supported"
+        )
+        and execution.verdict == "fully-supported"
+        and not execution.losses,
+        "unsupported intake producer operation or adapter version",
+    )
+
+
 def check(header: snapshot.Header, m: s.Member, index: int) -> None:
     p = header.provenance
     execution = (*p.upstream, p.execution)[0]
     attached = MANIFEST in m.resources()
-    settings = tuple(t for t in execution.effective if t.name == RECORDS)
+    settings = tuple(t for t in execution.effective if t.name in SEALS)
+    if attached or settings:
+        _producer(execution)
     if execution.operation == "intake":
         require(
             attached
@@ -186,11 +223,16 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
         return
     if attached:
         _intrinsic(m)
+    outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     require(
-        len(settings) == 1
-        and isinstance(settings[0].value, tuple)
-        and len(settings[0].value) == len(header.members)
-        and settings[0].value[index] == (_token(m) if attached else "-"),
+        tuple(x.name for x in settings) == SEALS
+        and execution.effective[-2:] == settings
+        and all(x.unit is None for x in settings)
+        and "record.json" in outputs
+        and outputs["record.json"].sha256 == settings[0].value
+        and isinstance(settings[1].value, tuple)
+        and len(settings[1].value) == len(header.members)
+        and settings[1].value[index] == (_token(m) if attached else "-"),
         "intake series differs from its recorded execution",
     )
 

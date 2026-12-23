@@ -73,6 +73,7 @@ src/wedgetomo/fit_report.py
 src/wedgetomo/folders.py
 src/wedgetomo/geometry.py
 src/wedgetomo/imports.py
+src/wedgetomo/intake_contract.py
 src/wedgetomo/job_cli.py
 src/wedgetomo/jobs.py
 src/wedgetomo/lane.py

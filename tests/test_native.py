@@ -206,6 +206,11 @@ def test_pair_and_lineage(project, aligned):
     assert report["imod"]["signal"]["max_abs_error"] <= 0.004
     fit = metadata.inspect(project, aligned)
     assert fit["header"]["provenance"]["execution"]["commands"][1]["stdin"] == "fit.in"
+    swapped = fit["members"]["P1"]
+    order = swapped["projection_ids"]
+    order[1], order[2] = order[2], order[1]
+    with pytest.raises(ValueError, match="P1 translation controls"):
+        science.Member.model_validate_json(json.dumps(swapped))
     for engine, rid in (("imod", a), ("relion", b)):
         assert report[engine]["signal"]["samples"] == 1638400
         value = metadata.inspect(project, rid)
@@ -234,6 +239,12 @@ def test_pair_and_lineage(project, aligned):
             "pitch",
             "fit",
             "worst",
+            "index",
+            "dose",
+            "parameters",
+            "branch",
+            "algorithm",
+            "filter",
         ):
             copy = json.loads(json.dumps(member))
             by_name = {x["name"]: x for x in copy["metrics"]}
@@ -258,6 +269,28 @@ def test_pair_and_lineage(project, aligned):
                 copy["fit"]["axis_deg"] = 90.0
             if edit == "worst":
                 by_name["max_z_A"]["worst"] = [12]
+            if edit == "index":
+                by_name["max_spot_error_px"]["worst"][1] = 100000
+            if edit == "dose":
+                copy["history"].append(
+                    {
+                        "operation": "dose",
+                        "branch": "volume",
+                        "state": "applied",
+                        "model": "test",
+                    }
+                )
+            if edit == "parameters":
+                if engine == "imod":
+                    copy["history"][-1]["settings"][0]["value"] = 0.12
+                else:
+                    copy["history"][-1]["model"] = "unspecified"
+            if edit == "branch":
+                copy["volume"]["weighting"] = "different"
+            if edit == "algorithm":
+                copy["volume"]["algorithm"] = "SIRT"
+            if edit == "filter":
+                copy["volume"]["filter"] = None
             with pytest.raises(ValueError):
                 science.Member.model_validate_json(json.dumps(copy))
         with storage.transaction(project, reading=True) as db:

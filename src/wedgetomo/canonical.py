@@ -361,6 +361,8 @@ def _measured(
         processed = sampling(m["sampling"])
         meta = lookup(acq["metadata"])
     acquisition = s.Acquisition(
+        profile=m["source_profile"],
+        serialem=raw or acq["metadata"]["path"].lower().endswith(".mdoc"),
         sampling=source,
         prepared=processed,
         binning=m.get("binning", 1),
@@ -653,37 +655,17 @@ def _filter(
         detail.update(
             producer="relion_tomo_reconstruct_tomogram",
             weighting="unweighted",
-            filter="per-image DC removal",
+            filter=s.DC,
         )
     control = next((a for a in outputs if a.role == "tilt.in"), None)
     if control:
         from .measured_readers import TILT
 
         if control.sha256 in {fingerprint(readers.TILT), fingerprint(TILT)}:
-            detail["filter"] = "RADIAL .35 .035, FalloffIsTrueSigma 1"
-            return detail, (
-                s.Treatment(
-                    operation="filter",
-                    state="applied",
-                    branch="volume",
-                    model="IMOD radial ramp with Gaussian falloff",
-                    evidence="tilt.in",
-                    settings=(
-                        s.Setting(name="cutoff", value=0.35, unit="cycles/px"),
-                        s.Setting(name="sigma", value=0.035, unit="cycles/px"),
-                        s.Setting(name="FalloffIsTrueSigma", value=1),
-                    ),
-                ),
-            )
+            detail["filter"] = s.RAMP
+            return detail, (s.radial_filter(),)
     if kind == "relion":
-        return detail, (
-            s.Treatment(
-                operation="filter",
-                state="applied",
-                branch="volume",
-                model="per-image DC removal",
-            ),
-        )
+        return detail, (s.dc_filter(),)
     return detail, ()
 
 
@@ -800,7 +782,16 @@ def _acquisition_context(
                 acquired_local=view.acquired_local,
                 reported_defocus_A=view.reported_defocus_A,
             )
-        return
+        # A preparation may independently own a second, verified copy of the
+        # same sidecar even when the upstream file was lost before migration.
+        if "original MDOC not available for frame dose readback" not in upstream.gaps:
+            return
+        source = m["acquisition"]["metadata"]["path"]
+        if source not in m["assets"]:
+            m.setdefault("unknown", []).append(
+                "original MDOC not available for frame dose readback"
+            )
+            return
     raw = m["source_profile"] == "wedge.serialem-mdoc/1"
     if raw:
         # ImageFile must match the original spelling, including .MRC. Only
@@ -843,6 +834,21 @@ def _acquisition_context(
             and v["acquisition"] == movie.acquisition
             and v["nominal_deg"] == movie.nominal_deg,
             "source exposure identity mismatch",
+        )
+        require(
+            (
+                v.get("exposure_e_A2") is None
+                or v["exposure_e_A2"] == movie.exposure_e_A2
+            )
+            and (
+                v.get("acquired_local") is None
+                or v["acquired_local"] == movie.acquired_local
+            )
+            and (
+                v.get("frame_dose_e_A2") is None
+                or v["frame_dose_e_A2"] == movie.frame_dose_e_A2
+            ),
+            "inconsistent MDOC readback",
         )
         v.update(
             exposure_e_A2=movie.exposure_e_A2,

@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from . import calibration, mdoc
+from . import calibration, intake_contract, mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
@@ -136,6 +136,8 @@ class Sampling(Record):
 
 
 class Acquisition(Record):
+    profile: Literal["wedge.serialem-mdoc/1", "wedge.measured/1"] | None = None
+    serialem: bool = False
     detector_xy: tuple[Dimension, Dimension]
     sampling: Sampling
     binning: Positive
@@ -986,6 +988,14 @@ class Member(Record):
                 and self.volume.axes_crs == (1, 2, 3),
                 "density and volume grid disagree",
             )
+        intake_contract.check(self)
+        if self.volume:
+            if self.volume.weighting == "unweighted":
+                require(
+                    "dose" not in self.applied("volume"),
+                    "dose treatment conflicts with unweighted volume",
+                )
+            verify_filter(self)
         if self.p1_reference_A or any(
             m.population in ("P1 dark landmarks", "projected P1 landmarks")
             for m in self.metrics
@@ -1196,3 +1206,47 @@ class Provenance(Record):
                     "inconsistent input digests",
                 )
         return self
+
+
+RAMP = "RADIAL .35 .035, FalloffIsTrueSigma 1"
+DC = "per-image DC removal"
+
+
+def radial_filter() -> Treatment:
+    return Treatment(
+        operation="filter",
+        state="applied",
+        branch="volume",
+        model="IMOD radial ramp with Gaussian falloff",
+        evidence="tilt.in",
+        settings=(
+            Setting(name="cutoff", value=0.35, unit="cycles/px"),
+            Setting(name="sigma", value=0.035, unit="cycles/px"),
+            Setting(name="FalloffIsTrueSigma", value=1),
+        ),
+    )
+
+
+def dc_filter() -> Treatment:
+    return Treatment(operation="filter", state="applied", branch="volume", model=DC)
+
+
+def verify_filter(member: Member) -> None:
+    """Enforce the declared interpretation of the two exact CPU controls."""
+    v = member.volume
+    assert v
+    filters = [
+        t
+        for t in member.history
+        if t.operation == "filter" and t.branch == "volume" and t.state == "applied"
+    ]
+    if v.filter == RAMP or any(t.model == radial_filter().model for t in filters):
+        require(
+            v.filter == RAMP and filters == [radial_filter()],
+            "IMOD filter and history disagree",
+        )
+    if v.filter == DC or any(t.model == DC for t in filters):
+        require(
+            v.filter == DC and filters == [dc_filter()],
+            "DC filter and history disagree",
+        )

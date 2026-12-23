@@ -165,7 +165,7 @@ Run the portable, typing, CPU integration and qualified GPU suites. Reproduce th
 | Gate | Status | Evidence to record |
 |---|---|---|
 | G0 | PASS · r4 independent review, frozen readiness only | [Operation trace](baseline.md), [protocol](verification.md), local [r4 review](../../../evidence/stage-4/G0/r4/review.md) and receipts.sha256 |
-| G1 | Corrected after [review 1](../../../evidence/stage-4/G1/review.md), [review 2](../../../evidence/stage-4/G1/production-r2/review.md), [review 3](../../../evidence/stage-4/G1/production-r3/review.md) and [review 4](../../../evidence/stage-4/G1/production-r4/review.md) · re-review pending | [Reader and migration](metadata.md), [Benchmark re-review](../../../evidence/stage-4/G1/r2/benchmark-review.md), [decision](../../design/ARCHITECTURE_DISCUSSIONS.md#g1-decision--one-closed-sqlite-job-snapshot) |
+| G1 | Corrected after [review 1](../../../evidence/stage-4/G1/review.md), [review 2](../../../evidence/stage-4/G1/production-r2/review.md), [review 3](../../../evidence/stage-4/G1/production-r3/review.md), [review 4](../../../evidence/stage-4/G1/production-r4/review.md) and [review 5](../../../evidence/stage-4/G1/production-r5/review.md) · re-review pending | [Reader and migration](metadata.md), [Benchmark re-review](../../../evidence/stage-4/G1/r2/benchmark-review.md), [decision](../../design/ARCHITECTURE_DISCUSSIONS.md#g1-decision--one-closed-sqlite-job-snapshot) |
 | G2 | In progress · awaiting G1 | API and matrix fixtures |
 | G3 | Planned | File profiles and rejection tests |
 | G4 | Planned | Device traces and recovery |

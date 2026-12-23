@@ -293,6 +293,10 @@ def test_external_xf_and_attached_volume(project, inputs):
         and extracted["weighting"] == "test branch 1"
     )
     assert extracted["parents"] == [cfg["stack"]["sha256"]]
+    altered = metadata.inspect(project, vol["revision"])["members"]["A"]
+    altered["volume"].update(shape_xyz=[57, 43, 4], voxel_A=[25.0] * 3)
+    with pytest.raises(ValueError, match="volume grid"):
+        science.Member.model_validate_json(json.dumps(altered))
     assert storage.digest(base / "branch1.mrc") == storage.digest(
         project / vol["folder"] / "attempt-001/outputs/volume.mrc"
     )
@@ -939,3 +943,96 @@ def test_acquisition_recovers_original_imagefile_case(project, inputs, extension
     assert saved["state"] == "succeeded"
     member = metadata.inspect(project, saved["revision"])["members"]["toy"]
     assert all(v["acquired_local"] for v in member["views"])
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "axis",
+        "basename",
+        "identity",
+        "bytes",
+        "missing",
+        "rank",
+        "chronology",
+        "angle",
+        "role",
+        "duplicate",
+    ],
+)
+def test_serialem_profile_remains_in_force_after_publication(project, inputs, case):
+    item = stage(project, inputs / "raw", "acquisition")
+    record = metadata.inspect(project, item["revision"])["members"]["toy"]
+    first, second = record["views"][:2]
+    source = {a["role"]: a for a in record["assets"]}
+    if case == "axis":
+        record["axis_deg"] = 90.0
+    if case == "basename":
+        first["source_label"] = second["source_label"].upper()
+    if case == "identity":
+        first["id"] = first["exposure"] = record["projection_ids"][0] = "v91"
+    if case == "bytes":
+        src = source[first["frames"]["movie"]]
+        other = source[second["frames"]["movie"]]
+        assert src["path"] != other["path"]
+        other["sha256"] = src["sha256"]
+        other["size"] = src["size"]
+    if case == "missing":
+        for v in record["views"]:
+            v["acquisition"] = None
+    if case == "rank":
+        first["acquisition"] = 6
+    if case == "chronology":
+        first["acquired_local"] = None
+    if case == "angle":
+        first["nominal_deg"] += 1.0
+    if case == "role":
+        a, b = first["frames"], second["frames"]
+        a["movie"], b["movie"] = b["movie"], a["movie"]
+    if case == "duplicate":
+        record["views"][0]["id"] = second["id"]
+    with pytest.raises(ValueError):
+        science.Member.model_validate_json(json.dumps(record))
+
+
+def test_verified_preparation_mdoc_restores_missing_original_dose(project, inputs):
+    from wedgetomo import canonical
+    from wedgetomo.snapshot import Snapshot
+
+    path = inputs / "raw/metadata/toy.mrc.mdoc"
+    original = storage.digest(path)
+    path.write_text(
+        path.read_text()
+        .replace("ExposureDose = 0", "ExposureDose = 2")
+        .replace("FrameDosesAndNumber = 0", "FrameDosesAndNumber = 1")
+        .replace("PriorRecordDose = 0", "")
+    )
+    prepared = inputs / "prepared.json"
+    prepared.write_text(prepared.read_text().replace(original, storage.digest(path)))
+    raw = stage(project, path, "acquisition")
+    linked = stage(project, prepared, "tilt-series", {"acquisition": raw["folder"]})
+    with storage.transaction(project, reading=True) as db:
+        before = metadata.load(db, raw["revision"])
+        original = before.members["toy"]
+        views = tuple(
+            v.model_copy(
+                update={"frames": v.frames.model_copy(update={"uniform_e_A2": None})}
+            )
+            for v in original.views
+        )
+        unavailable = original.model_copy(
+            update={
+                "views": views,
+                "gaps": ("original MDOC not available for frame dose readback",),
+            }
+        )
+        parent = Snapshot.freeze(
+            before.header.provenance, (unavailable,), dict(before.blocks)
+        )
+        m = json.loads(
+            storage.one(
+                db, "SELECT metadata FROM revisions WHERE id=?", linked["revision"]
+            )[0]
+        )
+        canonical._acquisition_context(project, db, linked["revision"], m, parent)
+    assert all(v["frame_dose_e_A2"] == 1 for v in m["views"])

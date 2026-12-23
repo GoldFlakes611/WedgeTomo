@@ -1,12 +1,13 @@
 """Cross-check the P1 controls after transfer without the project or its executables."""
 
+import hashlib
 import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from . import bundle, geometry
+from . import bundle, geometry, readers
 from .fields import Block
 from .geometry import require
 
@@ -21,6 +22,15 @@ def check(member: "Member") -> None:
         len(member.p1_reference_A) == 12
         and fit
         and fit.model == "translation"
+        and fit.method == "global fiducial translation"
+        and fit.producer == "tiltalign"
+        and (fit.tracks, fit.transforms, fit.diagnostics)
+        == ("tracks.fid", "canonical.xf", "fit.resid")
+        and member.stack == "raw.mrc"
+        and member.aligned == "aligned.mrc"
+        and member.applied("unweighted") == ("motion", "alignment")
+        and member.included
+        == tuple(k for k in member.aligned_ids if k in set(member.included))
         and fit.axis_deg == member.axis_deg == 0
         and member.frame
         and member.frame.xy == (160, 160)
@@ -36,6 +46,10 @@ def check(member: "Member") -> None:
         and len(member.tracks[0].track_ids) == 8
         and all(
             v.nominal_deg == v.effective_deg
+            and v.id == v.exposure
+            and v.frames is None
+            and v.focus is None
+            and v.motion is None
             and v.projection_A
             and ((v.transform is not None) == (v.id in member.aligned_ids))
             and (not v.transform or v.transform.target.xy == (160, 160))
@@ -52,7 +66,10 @@ def check(member: "Member") -> None:
             raise ValueError(f"inconsistent P1 metric {name}")
         return m
 
-    metric("mean residual", "nm", 31 * 8)
+    require(
+        not metric("mean residual", "nm", 31 * 8).worst,
+        "unexpected worst residual index",
+    )
     for name, unit, count, limit in (
         ("max_translation_error_px", "px", 31, 0.2),
         ("max_spot_error_px", "px", 31 * 12, 0.8),
@@ -63,7 +80,12 @@ def check(member: "Member") -> None:
             m.limit == limit
             and m.value <= limit
             and m.worst
-            and m.worst[0] in member.aligned_ids,
+            and m.worst[0] in member.aligned_ids
+            and (
+                len(m.worst) == 2 and type(m.worst[1]) is int and 0 <= m.worst[1] < 12
+                if name == "max_spot_error_px"
+                else len(m.worst) == 1
+            ),
             "inconsistent P1 alignment check",
         )
     v = member.volume
@@ -78,7 +100,32 @@ def check(member: "Member") -> None:
     ):
         # Another reconstruction may use the same P1 alignment.
         return
+    from .science import DC, RAMP
+
     imod = v.producer == "tilt"
+    if imod:
+        control = member.resources().get("tilt.in")
+        known = (
+            control
+            and control.sha256 == hashlib.sha256(readers.TILT.encode()).hexdigest()
+        )
+        require(
+            v.filter == (RAMP if known else None)
+            and v.algorithm == "radial weighted backprojection"
+            and v.weighting == "interval-weighted backprojection",
+            "inconsistent P1 IMOD filter or weighting",
+        )
+    else:
+        require(
+            v.filter == DC
+            and v.algorithm == "unweighted real-space, per-image DC removed"
+            and v.weighting == "unweighted",
+            "inconsistent P1 RELION filter or weighting",
+        )
+    require(
+        member.applied("volume") == (("motion", "filter") if v.filter else ("motion",)),
+        "unexpected P1 volume correction",
+    )
     require(
         (imod or v.producer == "relion_tomo_reconstruct_tomogram")
         and v.shape_xyz == (160, 160, 64)

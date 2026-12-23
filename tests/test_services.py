@@ -1467,3 +1467,89 @@ def test_retained_native_fit_binds_opaque_evidence_and_all_exposures(project, va
             assert result.compatible and result.metrics[0]["delta"] == 1.1
         else:
             assert not result.compatible and result.warnings and not result.metrics
+
+
+def test_comparison_binds_instrument_and_known_motion(project, variants):
+    base, store, _ = variants
+    left = store(base)
+    v = base.views[1]
+    for update in (
+        {"optics": base.optics.model_copy(update={"voltage_kV": 120.0})},
+        {"optics": base.optics.model_copy(update={"cs_mm": 2.8})},
+        {"optics": base.optics.model_copy(update={"amplitude_contrast": 0.1})},
+        {"optics": base.optics.model_copy(update={"defocus_hand": "negative"})},
+        {
+            "views": (
+                base.views[0],
+                v.model_copy(update={"motion": None, "motion_state": "unknown"}),
+                base.views[2],
+            )
+        },
+        {
+            "views": (
+                base.views[0],
+                v.model_copy(
+                    update={
+                        "motion": v.motion.model_copy(
+                            update={"step_txy": (1.0, 2.0, 1.0)}
+                        )
+                    }
+                ),
+                base.views[2],
+            )
+        },
+    ):
+        right = store(base.model_copy(update=update))
+        report = services.compare(project, "s1", left, right)
+        assert not report.compatible and not report.metrics and report.warnings
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["/root/input", "../input", r"C:\input", "https://domain.test/movie", "~/input"],
+)
+def test_private_identifiers_are_rejected_before_dispatch(rid, value):
+    with pytest.raises(ValueError, match="machine path"):
+        request_for(rid, "wedge.exclude", ("s1",), ids=[value], reason="bad")
+    with pytest.raises(ValueError, match="machine path"):
+        request_for(rid, series=(value,))
+    with pytest.raises(ValueError, match="machine path"):
+        requests.Selection(
+            format="wedge.science-selection/1",
+            name="head",
+            choices=[requests.Choice(series=value, revision=rid, reason="ok")],
+        )
+
+
+def test_slashes_in_human_identifiers_survive_collection(project, variants):
+    base, store, _ = variants
+    observed = "repeat / redo"
+    series = "Batch 1 / Sample 2"
+    m = base.model_copy(
+        update={
+            "series": series,
+            "views": (
+                base.views[0],
+                base.views[1].model_copy(update={"id": observed}),
+                base.views[2],
+            ),
+            "stack_ids": ("v2", observed, "v0"),
+            "tracks": (
+                base.tracks[0].model_copy(update={"view_ids": ("v0", observed)}),
+            ),
+        }
+    )
+    result = run(
+        project,
+        request_for(
+            store(m), "wedge.exclude", (series,), ids=[observed], reason="after fit"
+        ),
+    )
+    assert result.state == "succeeded" and result.publication
+    assert (
+        metadata.inspect(project, result.publication)["members"][series]["views"][1][
+            "id"
+        ]
+        == observed
+    )
+    assert services.resume(project, result.batch).publication == result.publication

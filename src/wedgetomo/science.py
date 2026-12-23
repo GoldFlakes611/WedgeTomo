@@ -57,7 +57,7 @@ class Setting(Record):
                 not isinstance(v, str)
                 or _portable(
                     v.replace(" / ", " ")
-                    if self.name in ("name", "reason", "reasons")
+                    if self.name in ("name", "reason", "reasons", "series", "ids")
                     else v
                 )
                 for v in values

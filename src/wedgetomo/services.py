@@ -88,6 +88,9 @@ def _identity(m: Member, observed: set[str]) -> dict[str, tuple[object, ...]]:
             v.acquired_local,
             v.prior_e_A2,
             v.dose_e_A2,
+            v.motion_state,
+            v.motion,
+            v.reported_defocus_A,
             files[v.dose_evidence].sha256 if v.dose_evidence else None,
         )
     return result
@@ -103,6 +106,9 @@ def _acquisition(m: Member) -> tuple[object, ...]:
     )
     return (
         m.window,
+        m.optics,
+        m.axis_deg,
+        tuple((h, files[h.evidence].sha256) for h in m.hand_evidence),
         acq,
         tuple(files[role].sha256 for role in evidence if role),
         gain,
@@ -125,9 +131,10 @@ def _population(data: Snapshot, series: str) -> tuple[tuple[object, ...], set[st
     for t in member.tracks:
         observations = data.blocks[t.block].decode()
         pairs = sorted(
-            (t.track_ids[int(i)], t.view_ids[int(j)]) for i, j in observations[:, :2]
+            (t.track_ids[int(i)], t.view_ids[int(j)], tuple(float(x) for x in values))
+            for i, j, *values in observations
         )
-        observed.update(uid for _, uid in pairs)
+        observed.update(uid for _, uid, _ in pairs)
         populations.append(
             (t.kind, t.frame, t.residual or "", t.confidence, tuple(pairs))
         )

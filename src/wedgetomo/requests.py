@@ -46,11 +46,17 @@ def read(path: Path, kind: type[T]) -> T:
 
 def unique(series: list[str]) -> None:
     require(len(series) == len(set(series)), "ambiguous repeated series")
+    Setting(name="series", value=tuple(series))
 
 
 class Target(Record):
     series: Name
     pins: dict[Role, Identity] = Field(min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def publishable(self) -> Self:
+        Setting(name="series", value=self.series)
+        return self
 
 
 class Preference(Record):
@@ -148,6 +154,8 @@ class Selection(Record):
     @model_validator(mode="after")
     def consistent(self) -> Self:
         unique([x.series for x in self.choices])
+        Setting(name="name", value=self.name)
+        Setting(name="reasons", value=tuple(c.reason for c in self.choices))
         return self
 
 
@@ -165,6 +173,7 @@ class Process(Record):
     def require_current(self) -> None:
         """Allow inspection of old jobs after changing a default or build."""
         profile = profiles.get(self.profile)
+        Setting(name="series", value=self.series)
         require(
             self.role == profile.role
             and self.build == profile.build

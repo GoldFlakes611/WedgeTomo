@@ -57,6 +57,7 @@ class Exclusions(Record):
     def identities(self) -> Self:
         require(len(self.ids) == len(set(self.ids)), "duplicate exclusion")
         Setting(name="reason", value=self.reason)
+        Setting(name="ids", value=tuple(self.ids))
         return self
 
 

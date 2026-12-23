@@ -64,9 +64,32 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
                     prior.choices != group.choices or prior.missing != group.missing,
                     "no changed task outcomes to publish",
                 )
+        # A saved child may have finished in an earlier process. Confirm its
+        # complete member index against the original publication once per input.
+        # The database remains authoritative for all values we actually gather.
+        witnessed: dict[str, snapshot.Header] = {}
         for choice in group.choices:
-            graph.verify(choice.revision)
-            data = metadata.load(db, choice.revision, choice.series)
+            revision = choice.revision
+            expected = graph.verify(revision)
+            data = metadata.load(db, revision, choice.series)
+            if revision not in witnessed:
+                publication = one(
+                    db, "SELECT * FROM publications WHERE revision=?", revision
+                )
+                path = metadata.location(root, db, publication)
+                try:
+                    frozen = snapshot.read(
+                        path, series=choice.series, expected=expected
+                    )
+                except OSError as error:
+                    raise ValueError(
+                        "missing publication for selected member"
+                    ) from error
+                witnessed[revision] = frozen.header
+            require(
+                witnessed[revision] == data.header,
+                f"{choice.series} disagrees with its published scientific snapshot",
+            )
             member = data.members[choice.series]
             if group.purpose == "results":
                 require(

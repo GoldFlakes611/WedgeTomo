@@ -454,10 +454,12 @@ class Conversion:
                     "Detector orientation or the gain operation is unknown.",
                     "Record the verified gain convention.",
                 )
+            calibrated = set(applied.get("gain", ())) if m.stage == "movies" else set()
+            untreated = [uid for uid in m.included if uid not in calibrated]
             if (
                 p["gain"] == "none"
                 and m.gain is not None
-                and (m.stage != "movies" or "gain" not in applied)
+                and (untreated or not m.included)
             ):
                 self.add(
                     "GAIN_CONFLICT",
@@ -465,6 +467,7 @@ class Conversion:
                     "gain",
                     "Skipping the declared gain changes the correction history.",
                     "Use the declared calibration.",
+                    ids=untreated,
                 )
         if op == "estimate-ctf":
             if m.stage not in ("views", "unaligned", "fitted", "resampled"):

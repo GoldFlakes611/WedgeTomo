@@ -47,7 +47,7 @@ def _publish(root: Path, group: Gather) -> Record:
     return outcome
 
 
-def _identity(m: Member) -> dict[str, tuple[object, ...]]:
+def _identity(m: Member, observed: set[str]) -> dict[str, tuple[object, ...]]:
     files = m.resources()
     stack = m.stack or m.aligned
     sections = {
@@ -56,9 +56,9 @@ def _identity(m: Member) -> dict[str, tuple[object, ...]]:
     result: dict[str, tuple[object, ...]] = {}
     pixels: tuple[object, ...]
     for v in m.views:
-        if v.exclusion:
+        if v.exclusion and v.id not in observed:
             continue
-        if stack:
+        if stack and v.id in sections:
             source = files[stack]
             pixels = (
                 source.sha256,
@@ -109,22 +109,21 @@ def _acquisition(m: Member) -> tuple[object, ...]:
     )
 
 
-def _population(data: Snapshot, series: str) -> tuple[object, ...]:
-    """Compare observations by declared track and view, independent of row order."""
+def _population(data: Snapshot, series: str) -> tuple[tuple[object, ...], set[str]]:
+    """Exclusion after fitting preserves metrics and all underlying observations."""
     member = data.members[series]
-    included = set(member.included)
+    observed: set[str] = set()
     populations = []
     for t in member.tracks:
         observations = data.blocks[t.block].decode()
         pairs = sorted(
-            (t.track_ids[int(i)], t.view_ids[int(j)])
-            for i, j in observations[:, :2]
-            if t.view_ids[int(j)] in included
+            (t.track_ids[int(i)], t.view_ids[int(j)]) for i, j in observations[:, :2]
         )
+        observed.update(uid for _, uid in pairs)
         populations.append(
             (t.kind, t.frame, t.residual or "", t.confidence, tuple(pairs))
         )
-    return tuple(sorted(populations)), member.p1_reference_A
+    return (tuple(sorted(populations)), member.p1_reference_A), observed
 
 
 def _metrics(member: Member) -> dict[tuple[str, str, str, int, str], Metric]:
@@ -156,7 +155,9 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         warnings.append("Unavailable evidence on " + " and ".join(stale) + ".")
     if a.included != b.included:
         warnings.append("Selected projection order or coverage differs.")
-    a_ids, b_ids = _identity(a), _identity(b)
+    a_population, a_observed = _population(x_data, series)
+    b_population, b_observed = _population(y_data, series)
+    a_ids, b_ids = _identity(a, a_observed), _identity(b, b_observed)
     if (
         not a_ids
         or a_ids != b_ids
@@ -167,7 +168,7 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         warnings.append(
             "Matching acquisitions, detector grids, exposure identities and source pixels could not be established."
         )
-    if _population(x_data, series) != _population(y_data, series):
+    if a_population != b_population:
         warnings.append(
             "Observed track populations, residual definitions or calibration landmarks differ."
         )
@@ -195,12 +196,13 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         warnings.append("Some metric methods, units, populations or counts differ.")
     if not metrics:
         warnings.append("No like-for-like metric is available.")
+    selected_a, selected_b = set(a.included), set(b.included)
     coverage = {
         "left": list(a.included),
         "right": list(b.included),
-        "common": [x for x in a.included if x in b_ids],
-        "left_only": [x for x in a.included if x not in b_ids],
-        "right_only": [x for x in b.included if x not in a_ids],
+        "common": [x for x in a.included if x in selected_b],
+        "left_only": [x for x in a.included if x not in selected_b],
+        "right_only": [x for x in b.included if x not in selected_a],
     }
     return Compared(
         series=series,

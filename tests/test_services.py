@@ -918,10 +918,7 @@ def test_assess_treatments_on_requested_pixels(project, variants):
     assert "REPEATED_GAIN" in inspect(movies, "warp.motion", gain="declared")
 
 
-def test_resume_requires_same_canonical_coefficients(project, rid):
-    req = request_for(rid, series=("s1",), points_px=[[32, 31.5]])
-    original = services.preview(project, req).receipt
-    saved = services.execute(project, req, expected=original, save=True)
+def _damage_calibration(project, rid):
     # Model a repair restoring the wrong set of self-consistent SQLite rows.
     # The publication hash and revision id are deliberately unchanged.
     with storage.transaction(project) as db:
@@ -953,6 +950,26 @@ def test_resume_requires_same_canonical_coefficients(project, rid):
             "UPDATE science_jobs SET header=?,sha256=? WHERE revision=?",
             (revised, snapshot.fingerprint(revised), rid),
         )
+
+
+def test_gather_rechecks_the_sealed_task_after_crash(project, rid):
+    saved = run(project, request_for(rid, series=("s1",)), save=True)
+    child = runner.run(project, saved.tasks[0].job)
+    assert child["state"] == "succeeded"
+    _damage_calibration(project, child["revision"])
+    with pytest.raises(
+        ValueError, match="disagrees with its published scientific snapshot"
+    ):
+        services.resume(project, saved.batch)
+    pending = services.status(project, saved.batch)
+    assert pending.publication is None and pending.publication_pending
+
+
+def test_resume_requires_same_canonical_coefficients(project, rid):
+    req = request_for(rid, series=("s1",), points_px=[[32, 31.5]])
+    original = services.preview(project, req).receipt
+    saved = services.execute(project, req, expected=original, save=True)
+    _damage_calibration(project, rid)
     assert services.preview(project, req).receipt != original
     with pytest.raises(requests.Refused, match="preview"):
         services.execute(project, req, expected=original)
@@ -1306,3 +1323,88 @@ def test_mixed_correction_diagnostics_name_only_affected_views(project, variants
     assert not report.eligible
     codes = {finding.code: finding.affected for finding in report.members[0].findings}
     assert codes["UNWEIGHTED_REQUIRED"] == codes["CTF_ALREADY_CORRECTED"] == ["v1"]
+
+
+@pytest.mark.parametrize("uncalibrated", [0, 1])
+def test_skip_gain_requires_every_selected_movie_to_be_calibrated(
+    project, variants, uncalibrated
+):
+    from science_fixtures import resource
+
+    base, store, _ = variants
+    raw = tuple(
+        resource(v.frames.movie, "movie").model_copy(
+            update={"branch": "original" if i == uncalibrated else "unweighted"}
+        )
+        for i, v in enumerate(base.views)
+    )
+    record = base.model_copy(
+        update=dict(
+            stage="movies",
+            assets=(*base.assets[1:], *raw),
+            stack=None,
+            stack_ids=(),
+            tracks=(),
+            history=(base.history[0].model_copy(update={"branch": "unweighted"}),),
+            views=tuple(
+                v.model_copy(
+                    update=dict(
+                        transform=None,
+                        transform_state="absent",
+                        motion=None,
+                        motion_state="absent",
+                        focus=None,
+                    )
+                )
+                for v in base.views
+            ),
+        )
+    )
+    rid = store(record)
+    for option, code, index in (
+        ("none", "GAIN_CONFLICT", uncalibrated),
+        ("declared", "REPEATED_GAIN", 1 - uncalibrated),
+    ):
+        req = request_for(rid, "warp.motion", ("s1",), gain=option)
+        preview = services.preview(project, req)
+        (finding,) = (f for f in preview.members[0].findings if f.code == code)
+        assert finding.affected == [f"v{index}"] and finding.status == "unsupported"
+        with pytest.raises(requests.Refused):
+            services.execute(project, req, expected=preview.receipt)
+
+
+def test_retained_fit_metrics_still_bind_observations_and_sources(project, variants):
+    base, store, _ = variants
+
+    def omit_second(member):
+        rid = store(member)
+        req = request_for(
+            rid, "wedge.exclude", ("s1",), ids=["v1"], reason="after fitting"
+        )
+        return run(project, req).tasks[0].revision
+
+    left = omit_second(base)
+    control = base.model_copy(
+        update={"metrics": (base.metrics[0].model_copy(update={"value": 1.5}),)}
+    )
+    result = services.compare(project, "s1", left, omit_second(control))
+    assert result.metrics[0]["delta"] == 1.1
+    assert result.coverage["common"] == ["v0"]
+    for update in [
+        {"tracks": (base.tracks[0].model_copy(update={"view_ids": ("v0", "v2")}),)},
+        {
+            "views": (
+                base.views[0],
+                base.views[1].model_copy(update={"exposure": "other"}),
+                base.views[2],
+            )
+        },
+        {"stack_ids": ("v1", "v2", "v0")},
+    ]:
+        right = omit_second(control.model_copy(update=update))
+        diff = services.compare(project, "s1", left, right)
+        assert (
+            not diff.compatible
+            and not diff.metrics
+            and diff.coverage["common"] == ["v0"]
+        )

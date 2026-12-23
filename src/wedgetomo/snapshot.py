@@ -151,7 +151,7 @@ class Snapshot:
         for asset in self.assets():
             if asset.size is not None:
                 require(
-                    lengths.setdefault(asset.path, asset.size) == asset.size,
+                    lengths.setdefault(asset.sha256, asset.size) == asset.size,
                     "conflicting portable asset sizes",
                 )
             require(
@@ -161,8 +161,23 @@ class Snapshot:
 
     def assets(self) -> Iterator[Resource]:
         yield from self.header.provenance.outputs
+        for outputs in self.header.provenance.upstream_outputs:
+            yield from outputs
         for m in self.members.values():
             yield from m.assets
+
+    def locations(self) -> dict[str, Resource]:
+        """Check each unique file using the strongest known length, even across aliases."""
+        files: dict[str, Resource] = {}
+        sizes: dict[str, int] = {}
+        for asset in self.assets():
+            files[asset.path] = asset
+            if asset.size is not None:
+                sizes[asset.sha256] = asset.size
+        return {
+            path: a.model_copy(update={"size": sizes.get(a.sha256)})
+            for path, a in files.items()
+        }
 
     def export(self) -> Result:
         return {
@@ -181,7 +196,15 @@ class Snapshot:
         return (
             self.header == other.header
             and self.members == other.members
-            and self.blocks == other.blocks
+            and self.blocks.keys() == other.blocks.keys()
+            and all(
+                b.spec == other.blocks[k].spec
+                and (
+                    b.data == other.blocks[k].data
+                    or b.decode().tobytes() == other.blocks[k].decode().tobytes()
+                )
+                for k, b in self.blocks.items()
+            )
         )
 
 
@@ -362,6 +385,7 @@ def read(
 def open_asset(root: Path, asset: Resource) -> Iterator[BinaryIO]:
     """Resolve every untrusted path component relative to a caller-chosen directory."""
     asset = Resource.model_validate(asset)
+    require(asset.locator == "portable", "unresolved asset has no file binding")
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         parts = asset.path.split("/")
@@ -389,6 +413,8 @@ def open_asset(root: Path, asset: Resource) -> Iterator[BinaryIO]:
 
 
 def status(root: Path | None, asset: Resource) -> str:
+    if asset.locator == "unresolved":
+        return "missing"
     if root is None:
         return "unresolved"
     try:
@@ -412,7 +438,7 @@ def describe(
     series: str | None = None,
 ) -> Result:
     data = read(path, series=series, expected=expected)
-    items = {a.path: a for a in data.assets()}
+    items = data.locations()
     return {
         "format": data.header.format,
         "provenance": data.header.provenance.model_dump(mode="json"),

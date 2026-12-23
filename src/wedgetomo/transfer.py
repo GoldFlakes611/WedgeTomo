@@ -7,13 +7,14 @@ from pathlib import Path
 from . import catalog, jobs, runner, snapshot
 from .execution import Execution, Payload, Product
 from .geometry import require
+from .measured import Asset
 from .recipes import Recipe, Transfer
 from .science import Member, Resource
 from .storage import Record, digest, encode, transaction
 
 
 def _bindings(data: snapshot.Snapshot, root: Path | None) -> dict[str, Record]:
-    files = {asset.path: asset for asset in data.assets()}
+    files = data.locations()
     bindings = {}
     for i, (path, asset) in enumerate(sorted(files.items())):
         state = snapshot.status(root, asset)
@@ -72,25 +73,38 @@ def plan(c: Recipe) -> Record:
     }
 
 
-def _remap(member: Member, bindings: dict[str, Record]) -> Member:
-    resources = []
-    for resource in member.assets:
-        role = bindings[resource.path]["role"]
-        # Never interpret a source project's object locator as a local one.
-        path = f"staged/{role}" if role else f"unresolved/{resource.sha256}"
-        resources.append(resource.model_copy(update={"path": path}))
-    return Member.model_validate({**member.model_dump(), "assets": tuple(resources)})
+def _remap(resource: Resource, bindings: dict[str, Record]) -> Resource:
+    role = bindings[resource.path]["role"]
+    # Never interpret a source project's object locator as a local one.
+    return Resource.model_validate(
+        {
+            **resource.model_dump(),
+            "path": f"staged/{role}" if role else f"unresolved/{resource.sha256}",
+            "locator": "portable" if role else "unresolved",
+            "origin": resource.origin
+            or Asset(path=resource.path, sha256=resource.sha256),
+        }
+    )
+
+
+def _member(member: Member, bindings: dict[str, Record]) -> Member:
+    resources = tuple(_remap(a, bindings) for a in member.assets)
+    return Member.model_validate({**member.model_dump(), "assets": resources})
 
 
 def _payload(data: snapshot.Snapshot, bindings: dict[str, Record]) -> Payload:
     origin = data.header.provenance
     return Payload(
-        tuple(_remap(m, bindings) for m in data.members.values()),
+        tuple(_member(m, bindings) for m in data.members.values()),
         dict(data.blocks),
         missing=origin.missing,
         transferred_from=(*origin.transferred_from, origin.source),
         upstream=(*origin.upstream, origin.execution),
         upstream_pins=(*origin.upstream_pins, origin.pins),
+        upstream_outputs=tuple(
+            tuple(_remap(a, bindings) for a in group)
+            for group in (*origin.upstream_outputs, origin.outputs)
+        ),
     )
 
 
@@ -105,7 +119,7 @@ def _copy(root: Path, asset: Resource, dest: Path) -> None:
 def execute(ctx: Execution, c: Recipe) -> Product:
     data, bindings = _read(c)
     files = {}
-    for asset in data.assets():
+    for asset in data.locations().values():
         name = bindings[asset.path]["role"]
         if name is None or name in files:
             continue

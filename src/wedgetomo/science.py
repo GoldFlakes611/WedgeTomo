@@ -1,6 +1,7 @@
 """Versioned scientific records. Values and field references have no storage dependencies."""
 
 import math
+import re
 from collections.abc import Mapping as Index
 from typing import Annotated, Literal, Self
 
@@ -8,6 +9,7 @@ from pydantic import Field, model_validator
 
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
+from .maps import Density
 from .measured import Angle, Asset, Name, Pair, Positive, Record, Sha, Size
 
 Identity = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
@@ -21,10 +23,33 @@ Status = Literal["absent", "unknown", "known"]
 Hand = Literal["positive", "negative", "unknown"]
 
 
+def _portable(value: str) -> bool:
+    return not re.search(r"(?:^|[=\s])(?:/|~[/\\]|[a-zA-Z]:[/\\]|\\\\)", value)
+
+
+def _secret(name: str) -> bool:
+    return bool(
+        re.search(
+            r"(?:^|[-_.])(?:password|passwd|secret|credentials?|token|api[-_]?key|private[-_]?key)(?:$|[-_.=])",
+            name.casefold(),
+        )
+    )
+
+
 class Setting(Record):
     name: Name
     value: Scalar | tuple[Scalar, ...]
     unit: Name | None = None
+
+    @model_validator(mode="after")
+    def portable(self) -> Self:
+        require(not _secret(self.name), "private setting")
+        values = self.value if isinstance(self.value, tuple) else (self.value,)
+        require(
+            all(not isinstance(v, str) or _portable(v) for v in values),
+            "machine path in portable setting",
+        )
+        return self
 
 
 def _unique(names: tuple[str, ...], label: str) -> None:
@@ -50,6 +75,8 @@ class Resource(Asset):
         "mask",
     ]
     size: Annotated[int, Field(ge=0, lt=2**63)] | None = None
+    locator: Literal["portable", "unresolved"] = "portable"
+    origin: Asset | None = None
     branch: Literal["original", "unweighted", "weighted", "unknown"] = "unknown"
 
     @model_validator(mode="after")
@@ -58,7 +85,65 @@ class Resource(Asset):
             not self.path.startswith("~") and len(self.path.encode("utf8")) <= 1024,
             "invalid asset locator",
         )
+        require(
+            (self.locator == "portable" and not self.path.startswith("unresolved/"))
+            or (
+                self.locator == "unresolved"
+                and self.path == f"unresolved/{self.sha256}"
+                and self.origin is not None
+            ),
+            "invalid unresolved locator",
+        )
+        require(
+            self.origin is None or self.origin.sha256 == self.sha256,
+            "changed source digest",
+        )
         return self
+
+
+class Sampling(Record):
+    angpix: Positive
+    origin: Literal["measured", "derived", "assumed", "override", "MDOC", "supplied"]
+    evidence: Name | None
+    prior_angpix: Positive | None = None
+    reason: Name | None = None
+
+    @model_validator(mode="after")
+    def justified(self) -> Self:
+        require(
+            (self.origin == "override") == (self.prior_angpix is not None),
+            "sampling override mismatch",
+        )
+        if self.origin in ("assumed", "derived", "override"):
+            require(self.reason, "sampling needs reason")
+        return self
+
+
+class Acquisition(Record):
+    detector_xy: tuple[Dimension, Dimension]
+    sampling: Sampling
+    binning: Positive
+    prepared: Sampling
+    metadata: Name
+    nominal_axis_deg: Rotation | None
+
+
+class Fit(Record):
+    model: Name
+    axis_deg: Rotation
+    method: Name
+    producer: Name
+    tracks: Name | None = None
+    transforms: Name | None = None
+    diagnostics: Name | None = None
+
+
+class HandEvidence(Record):
+    hand: Literal["defocus", "specimen"]
+    result: Literal["positive", "negative"]
+    method: Name
+    evidence: Name
+    correction: Name
 
 
 class Window(Record):
@@ -217,7 +302,7 @@ class Treatment(Record):
         require(
             self.operation != "dose"
             or self.state != "applied"
-            or self.branch != "unweighted",
+            or self.branch in ("weighted", "volume"),
             "unweighted branch cannot be dose weighted",
         )
         return self
@@ -287,6 +372,9 @@ class Exposure(Record):
     exclusion: Name | None
     plane_sha256: Sha | None = None
     image: Name | None = None
+    source_label: Name | None = None
+    acquired_local: Name | None = None
+    dose_evidence: Name | None = None
     frames: Frames | None = None
     prior_e_A2: Nonnegative | None = None
     dose_e_A2: Nonnegative | None = None
@@ -343,6 +431,8 @@ class Volume(Record):
     axes_crs: tuple[int, int, int] = (1, 2, 3)
     algorithm: Name | None
     filter: Name | None
+    producer: Name | None = None
+    weighting: Name | None = None
     included: tuple[Name, ...]
     parents: tuple[Sha, ...]
     halves: tuple[Name, Name] | None = None
@@ -387,6 +477,10 @@ class Member(Record):
     assets: tuple[Resource, ...]
     views: tuple[Exposure, ...] = Field(default=(), max_length=100000)
     frame: Detector | None = None
+    acquisition: Acquisition | None = None
+    fit: Fit | None = None
+    hand_evidence: tuple[HandEvidence, ...] = ()
+    density: Density | None = None
     window: Window | None = None
     gain: Gain | None = None
     optics: Optics = Optics()
@@ -395,10 +489,12 @@ class Member(Record):
     projection_ids: tuple[Name, ...] = ()
     axis_deg: Rotation | None = None
     aligned: Name | None = None
+    aligned_ids: tuple[Name, ...] = ()
     tracks: tuple[Tracks, ...] = ()
     history: tuple[Treatment, ...] = ()
     metrics: tuple[Metric, ...] = ()
     volume: Volume | None = None
+    associated: tuple[Volume, ...] = ()
     gaps: tuple[Name, ...] = ()
     coordinates: Literal["xyz-right-handed,tilt-y-positive-z-to-x"] = (
         "xyz-right-handed,tilt-y-positive-z-to-x"
@@ -450,11 +546,56 @@ class Member(Record):
         files = self.resources()
         require(len(files) == len(self.assets), "duplicate asset role")
         paths: dict[str, str] = {}
+        _unique(
+            tuple(
+                (a.origin.path if a.locator == "unresolved" and a.origin else a.path)
+                for a in self.assets
+            ),
+            "asset locator",
+        )
         for file in self.assets:
             require(
                 paths.setdefault(file.path, file.sha256) == file.sha256,
                 "conflicting asset identity",
             )
+        if self.acquisition:
+            acq = self.acquisition
+            require(
+                acq.metadata in files
+                and self.frame is not None
+                and math.isclose(acq.prepared.angpix, self.frame.angpix, rel_tol=1e-6),
+                "acquisition sampling or metadata mismatch",
+            )
+            for sampling in (acq.sampling, acq.prepared):
+                require(
+                    sampling.evidence is None or sampling.evidence in files,
+                    "missing sampling evidence",
+                )
+            if "resample" not in self.applied("unweighted"):
+                require(
+                    math.isclose(
+                        acq.sampling.angpix * acq.binning,
+                        acq.prepared.angpix,
+                        rel_tol=1e-6,
+                    ),
+                    "inconsistent acquisition binning",
+                )
+        if self.fit:
+            require(any(v.transform for v in self.views), "fit lacks transforms")
+            for evidence in (
+                self.fit.tracks,
+                self.fit.transforms,
+                self.fit.diagnostics,
+            ):
+                require(evidence is None or evidence in files, "missing fit evidence")
+        _unique(tuple(x.hand for x in self.hand_evidence), "hand evidence")
+        for h in self.hand_evidence:
+            hand = (
+                self.optics.defocus_hand
+                if h.hand == "defocus"
+                else self.optics.specimen_hand
+            )
+            require(h.evidence in files and h.result == hand, "invalid hand evidence")
         if self.window:
             require(self.frame is not None, "window lacks output frame")
             if self.frame is not None:
@@ -472,6 +613,26 @@ class Member(Record):
                     applied.index("gain") < applied.index("motion"), "gain after motion"
                 )
         for treatment in self.history:
+            if treatment.operation == "dose" and treatment.state == "applied":
+                if treatment.branch == "volume":
+                    require(self.volume is not None, "volume weighting lacks volume")
+                else:
+                    weighted = {
+                        x.path
+                        for x in self.assets
+                        if x.kind in ("view", "stack", "aligned", "half")
+                        and x.branch == "weighted"
+                    }
+                    plain = {
+                        x.path
+                        for x in self.assets
+                        if x.kind in ("view", "stack", "aligned", "half")
+                        and x.branch == "unweighted"
+                    }
+                    require(
+                        weighted and plain and weighted.isdisjoint(plain),
+                        "dose weighting requires separate weighted and unweighted assets",
+                    )
             require(
                 treatment.evidence is None or treatment.evidence in files,
                 "missing correction evidence",
@@ -500,9 +661,16 @@ class Member(Record):
             require(not self.stack_ids, "unexpected stack identities")
         if self.aligned is not None:
             require(
-                self.aligned in files and files[self.aligned].kind == "aligned",
-                "missing aligned stack",
+                self.aligned in files
+                and files[self.aligned].kind == "aligned"
+                and set(self.included)
+                <= set(self.aligned_ids)
+                <= {v.id for v in self.views},
+                "missing aligned stack or section identities",
             )
+            _unique(self.aligned_ids, "aligned view")
+        else:
+            require(not self.aligned_ids, "unexpected aligned identities")
         if self.stage in ("acquisition", "movies", "views", "unaligned"):
             require(
                 not self.aligned
@@ -540,21 +708,22 @@ class Member(Record):
             (self.volume is not None) == (self.stage == "volume"),
             "volume stage mismatch",
         )
-        if self.volume:
+        _unique(tuple(v.asset for v in self.associated), "associated volume")
+        for volume in self.associated:
             require(
-                self.volume.asset in files
-                and files[self.volume.asset].kind == "volume",
+                self.aligned is not None
+                and files[self.aligned].sha256 in volume.parents,
+                "unlinked associated volume",
+            )
+        for volume in (*self.associated, *((self.volume,) if self.volume else ())):
+            require(
+                volume.asset in files and files[volume.asset].kind == "volume",
                 "missing volume asset",
             )
-            require(
-                self.volume.included == self.included, "volume and view order disagree"
-            )
-            if self.volume.halves:
+            require(volume.included == self.included, "volume and view order disagree")
+            if volume.halves:
                 require(
-                    all(
-                        a in files and files[a].kind == "half"
-                        for a in self.volume.halves
-                    ),
+                    all(a in files and files[a].kind == "half" for a in volume.halves),
                     "missing half-set",
                 )
             if not self.views:
@@ -607,7 +776,13 @@ class Member(Record):
                 )
             if self.stage == "views":
                 require(view.image, "corrected views require image identities")
-            if self.stage == "movies":
+            if view.dose_evidence:
+                require(view.dose_evidence in files, "missing dose evidence")
+            if view.frames and view.frames.movie in files:
+                require(
+                    files[view.frames.movie].kind == "movie", "wrong movie asset kind"
+                )
+            if self.stage in ("movies", "acquisition"):
                 require(
                     view.frames
                     and view.frames.movie in files
@@ -662,6 +837,21 @@ class Command(Record):
     arguments: tuple[Name, ...]
     stdin: Name | None = None
 
+    @model_validator(mode="after")
+    def portable(self) -> Self:
+        require(
+            "/" not in self.program and "\\" not in self.program, "machine program path"
+        )
+        require(
+            all(
+                _portable(value) and not _secret(value.split("=", 1)[0])
+                for value in self.arguments
+            )
+            and (self.stdin is None or _portable(self.stdin)),
+            "private or machine-specific command",
+        )
+        return self
+
 
 class Execution(Record):
     operation: Name
@@ -709,22 +899,41 @@ class Provenance(Record):
     transferred_from: tuple[Source, ...] = ()
     upstream: tuple[Execution, ...] = ()
     upstream_pins: tuple[tuple[Pin, ...], ...] = ()
+    upstream_outputs: tuple[tuple[Resource, ...], ...] = ()
     missing: tuple[Missing, ...] = ()
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
         require(
-            len(self.transferred_from) == len(self.upstream) == len(self.upstream_pins),
+            len(self.transferred_from)
+            == len(self.upstream)
+            == len(self.upstream_pins)
+            == len(self.upstream_outputs),
             "incomplete transfer lineage",
         )
-        _unique(tuple(x.role for x in self.pins), "input role")
-        _unique(tuple(x.role for x in self.outputs), "output role")
         _unique(tuple(x.series for x in self.missing), "missing series")
         _unique(
             tuple(x.revision for x in (self.source, *self.transferred_from)),
             "transfer revision",
         )
-        require(
-            all(self.source.revision != x.revision for x in self.pins), "self-reference"
-        )
+        lineage = (*self.transferred_from, self.source)
+        _unique(tuple(x.attempt for x in lineage), "transfer attempt")
+        order = {source.revision: i for i, source in enumerate(lineage)}
+        checksums: dict[str, str] = {}
+        for i, (pins, outputs) in enumerate(
+            zip(
+                (*self.upstream_pins, self.pins),
+                (*self.upstream_outputs, self.outputs),
+                strict=True,
+            )
+        ):
+            _unique(tuple(x.role for x in pins), "input role")
+            _unique(tuple(x.role for x in outputs), "output role")
+            for pin in pins:
+                require(pin.revision != lineage[i].revision, "self-reference")
+                require(order.get(pin.revision, -1) < i, "cycle in transfer lineage")
+                require(
+                    checksums.setdefault(pin.revision, pin.sha256) == pin.sha256,
+                    "inconsistent input digests",
+                )
         return self

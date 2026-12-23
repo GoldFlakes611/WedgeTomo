@@ -6,14 +6,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, metadata
+from . import catalog, maps, metadata
 from . import science as s
 from .execution import Payload
 from .fields import Block, Detector, Mapping, projection
 from .geometry import require
-from .measured import Transform
+from .measured import Transform, read_series
 from .snapshot import Snapshot, fingerprint
-from .storage import Record, encode, one
+from .storage import Record, availability, encode, location, one
 
 
 def artifacts(db: sqlite3.Connection, revision: str) -> tuple[s.Resource, ...]:
@@ -228,6 +228,7 @@ def _calibration(
         stack="raw.mrc",
         stack_ids=tracks.view_ids,
         aligned="aligned.mrc",
+        aligned_ids=tuple(transforms),
         projection_ids=tuple(transforms),
         tracks=(tracks,),
         optics=s.Optics(
@@ -285,6 +286,141 @@ def _measured(
                 role = f"input-{len(resources)}"
                 names[a.sha256] = role
                 resources[role] = a.model_copy(update={"role": role})
+
+    def lookup(asset: Record, kind: str | None = None) -> str:
+        # Preserve declared roles for separate branches with equal pixel bytes.
+        local = m.get("assets", {}).get(asset["path"])
+        role = local if local in resources else names[asset["sha256"]]
+        require(resources[role].sha256 == asset["sha256"], "wrong evidence digest")
+        if kind:
+            resources[role] = resources[role].model_copy(update={"kind": kind})
+        return str(role)
+
+    def sampling(cal: Record) -> s.Sampling:
+        return s.Sampling.model_validate({**cal, "evidence": lookup(cal["evidence"])})
+
+    gaps = list(m.get("unknown", ()))
+    if raw:
+        source = s.Sampling(
+            angpix=m["angpix"],
+            origin=m["sampling_source"],
+            evidence="source.mdoc" if m["sampling_source"] == "MDOC" else None,
+        )
+        processed = source
+        meta = "source.mdoc"
+    else:
+        source = sampling(acq["sampling"])
+        processed = sampling(m["sampling"])
+        meta = lookup(acq["metadata"])
+    acquisition = s.Acquisition(
+        sampling=source,
+        prepared=processed,
+        binning=m.get("binning", 1),
+        metadata=meta,
+        detector_xy=tuple(acq["detector_xy"]),
+        nominal_axis_deg=acq.get("nominal_axis_deg"),
+    )
+    hands = tuple(
+        s.HandEvidence.model_validate(
+            {**item, "hand": label, "evidence": lookup(item["evidence"])}
+        )
+        for label, key in (("defocus", "defocus_hand"), ("specimen", "physical_hand"))
+        if (item := m.get(key))
+    )
+    fit = None
+    metrics: list[s.Metric] = []
+    history: list[s.Treatment] = []
+    if detail := m.get("fit"):
+        fit = s.Fit(
+            model=detail["model"],
+            axis_deg=detail["axis_deg"],
+            method=detail["method"],
+            producer=detail["producer"],
+            tracks=lookup(detail["tracks"]),
+            transforms=lookup(detail["transforms"]),
+            diagnostics=lookup(detail["diagnostics"]),
+        )
+        metrics.append(
+            s.Metric(
+                name="mean residual",
+                unit="nm",
+                value=detail["mean_residual_nm"],
+                count=detail["observations"],
+                method=detail["method"],
+                population="reported fit observations",
+            )
+        )
+        gaps.append("native track coordinates and residual distribution not decoded")
+    for op in m["applied"]:
+        if op == "alignment":
+            continue
+        evidence = (
+            lookup(m[op], "gain" if op == "gain" else None) if m.get(op) else None
+        )
+        history.append(
+            s.Treatment.model_validate(
+                dict(
+                    operation=op,
+                    state="applied",
+                    model=m["source_profile"],
+                    evidence=evidence,
+                )
+            )
+        )
+        if op in ("gain", "motion") and evidence is None:
+            gaps.append(f"historical {op} evidence role unavailable")
+    if m.get("binning", 1) != 1:
+        history.insert(
+            next(
+                (i for i, t in enumerate(history) if t.operation == "resample"),
+                len(history),
+            ),
+            s.Treatment(
+                operation="bin",
+                state="applied",
+                model=m["source_profile"],
+                settings=(s.Setting(name="factor", value=m["binning"]),),
+            ),
+        )
+    if fit:
+        history.append(
+            s.Treatment(
+                operation="alignment",
+                state="estimated",
+                model=fit.model,
+                evidence=fit.transforms,
+            )
+        )
+    if aligned:
+        history.append(
+            s.Treatment(
+                operation="alignment",
+                state="applied",
+                model=m["source_profile"],
+                evidence="aligned.mrc",
+            )
+        )
+    if not raw:
+        stack = "aligned.mrc" if aligned else "stack.mrc"
+        resources[stack] = resources[stack].model_copy(update={"branch": "unweighted"})
+    associated = tuple(
+        s.Volume(
+            asset=lookup(v["file"], "volume"),
+            shape_xyz=tuple(v["shape_xyz"]),
+            voxel_A=(v["angpix"],) * 3,
+            origin_A=None,
+            producer=v["producer"],
+            weighting=v["weighting"],
+            algorithm=None,
+            filter=None,
+            parents=(v["stack_sha256"],),
+            included=tuple(v["included_ids"]),
+        )
+        for v in m.get("volumes", ())
+    )
+    if associated:
+        gaps.append("associated volume origins unknown until map inspection")
+        gaps.append("no separate reconstruction algorithm or filter reported")
     for i, v in enumerate(m["views"]):
         angle = v.get("effective_deg", v["nominal_deg"])
         transform = None
@@ -302,10 +438,9 @@ def _measured(
                 azimuth_deg=ctf["astigmatism_deg"],
                 phase_rad=None,
                 gradient_A_per_A=None,
-                evidence=names[ctf["evidence"]["sha256"]],
+                evidence=lookup(ctf["evidence"]),
             )
-        movie = v["role"] if raw else names[v["movie"]["sha256"]]
-        resources[movie] = resources[movie].model_copy(update={"kind": "movie"})
+        movie = v["role"] if raw else lookup(v["movie"], "movie")
         views.append(
             s.Exposure(
                 id=v["id"],
@@ -320,18 +455,26 @@ def _measured(
                 prior_e_A2=v.get("pre_exposure_e_A2"),
                 dose_e_A2=v.get("exposure_e_A2"),
                 frames=s.Frames(movie=movie, count=v["frames"]),
+                source_label=v.get("filename")
+                if raw
+                else Path(v["movie"]["path"]).name,
+                acquired_local=v.get("acquired_local"),
+                dose_evidence=(
+                    lookup(v["dose_evidence"])
+                    if v.get("dose_evidence")
+                    else "source.mdoc"
+                    if raw and v.get("exposure_e_A2") is not None
+                    else None
+                ),
+                reported_defocus_A=v["readout_defocus_um"] * 10000
+                if v.get("readout_defocus_um") is not None
+                else None,
                 transform=transform,
                 transform_state="known" if transform else "absent",
-                projection_A=projection(angle) if aligned else None,
+                projection_A=projection(angle) if fit else None,
                 focus=focus,
             )
         )
-    treatments = tuple(
-        s.Treatment.model_validate(
-            dict(operation=op, state="applied", model=m["source_profile"])
-        )
-        for op in m["applied"]
-    )
     optics = s.Optics.model_validate(
         dict(
             voltage_kV=acq.get("voltage_kv"),
@@ -339,16 +482,24 @@ def _measured(
             specimen_hand=(m.get("physical_hand") or {}).get("result", "unknown"),
         )
     )
-    gaps = list(m.get("unknown", ()))
     if aligned and "prepared_xy" not in m:
         gaps.append(
             "historical source dimensions unverified, map only in the reported detector grid"
         )
-    if "gain" in m["applied"]:
+    if "gain" in m["applied"] or "gain.mrc" in resources:
         gaps.append("imported gain orientation unknown")
+    if "motion" in m["applied"]:
+        gaps.append("imported motion trajectories unknown")
     member = s.Member(
         series=m["series_id"],
-        stage="acquisition" if raw else ("resampled" if aligned else "unaligned"),
+        stage="acquisition"
+        if raw
+        else ("resampled" if aligned else "fitted" if fit else "unaligned"),
+        acquisition=acquisition,
+        fit=fit,
+        metrics=tuple(metrics),
+        hand_evidence=hands,
+        associated=associated,
         assets=tuple(resources.values()),
         views=tuple(views),
         frame=frame,
@@ -357,8 +508,9 @@ def _measured(
         stack=None if raw or aligned else "stack.mrc",
         stack_ids=() if raw or aligned else tuple(v.id for v in views),
         aligned="aligned.mrc" if aligned else None,
+        aligned_ids=tuple(v.id for v in views) if aligned else (),
         projection_ids=tuple(m["ordered_ids"]),
-        history=treatments,
+        history=tuple(history),
         gaps=tuple(gaps),
     )
     return Payload((member,), {})
@@ -385,6 +537,7 @@ def _volume(
         origin = tuple(grid.get("origin_A", [0.0, 0.0, 0.0]))
         if "center_xyz_px" in m:
             origin = tuple(-a * pitch for a in m["center_xyz_px"])
+    detail = m.get("volume", m)
     volume = s.Volume.model_validate(
         dict(
             asset="volume.mrc",
@@ -392,11 +545,17 @@ def _volume(
             voxel_A=(pitch,) * 3,
             axes_crs=axes,
             origin_A=origin,
-            algorithm=m.get("algorithm", m.get("producer")),
-            filter=m.get("weighting"),
+            producer=detail.get("producer"),
+            weighting=detail.get("weighting"),
+            algorithm=detail.get("algorithm"),
+            filter=detail.get("filter"),
             included=prior.included if prior else (),
-            parents=tuple(
-                a.sha256 for a in prior.assets if a.kind in ("stack", "aligned")
+            parents=(detail["stack_sha256"],)
+            if "stack_sha256" in detail
+            else tuple(
+                a.sha256
+                for a in prior.assets
+                if a.role == (prior.aligned or prior.stack)
             )
             if prior
             else (),
@@ -409,7 +568,13 @@ def _volume(
                 **prior.model_dump(),
                 "stage": "volume",
                 "volume": volume,
-                "assets": (*prior.assets, *files),
+                "associated": (),
+                "gaps": tuple(
+                    g
+                    for g in prior.gaps
+                    if g != "associated volume origins unknown until map inspection"
+                ),
+                "assets": (*(a for a in prior.assets if a.kind != "volume"), *files),
             }
         )
     else:
@@ -417,13 +582,23 @@ def _volume(
             series=m.get("series_id", rid),
             stage="volume",
             volume=volume,
+            density=_density(m),
             assets=outputs,
             gaps=("prior projections and corrections unknown",),
         )
     return Payload((member,), dict(parent.blocks) if parent else {})
 
 
+def _density(m: Record) -> maps.Density | None:
+    if "values" not in m:
+        return None
+    return maps.Density.model_validate_json(
+        encode({k: m[k] for k in maps.Density.model_fields})
+    )
+
+
 def _legacy(
+    root: Path,
     db: sqlite3.Connection,
     rid: str,
     kind: str,
@@ -454,10 +629,30 @@ def _legacy(
                 **original.model_dump(),
                 "views": views,
                 "projection_ids": tuple(m["ordered_ids"]),
+                "associated": (),
+                "assets": tuple(a for a in original.assets if a.kind != "volume"),
             }
         )
         return Payload((updated,), dict(data.blocks))
     if kind in catalog.MEASURED:
+        # The legacy catalogue omitted two evidence roles. Resolve them only
+        # from the exact immutable record, retaining the original plan schema.
+        if kind in ("tilt-series", "measured-alignment"):
+            row = one(
+                db,
+                "SELECT * FROM artifacts WHERE revision=? AND role='record.json'",
+                rid,
+            )
+            if availability(root, row) == "available":
+                series = read_series(location(root, row), row["sha256"])
+                require(
+                    series.series_id == m["series_id"]
+                    and series.stack.sha256 == m["stack_sha256"],
+                    "measured evidence disagrees with project",
+                )
+                for key, ref in (("gain", series.gain), ("motion", series.motion)):
+                    if ref is not None:
+                        m[key] = ref.model_dump(mode="json")
         prepared = metadata.load(db, pins["series"]) if "series" in pins else None
         return _measured(m, outputs, prepared)
     require(
@@ -470,6 +665,7 @@ def _legacy(
             s.Member(
                 series=rid,
                 stage="context",
+                density=_density(m),
                 assets=outputs,
                 gaps=(f"{kind} without projection evidence",),
             ),
@@ -478,17 +674,22 @@ def _legacy(
     )
 
 
+def _bind(asset: s.Resource, table: dict[str, s.Resource]) -> s.Resource:
+    if not asset.path.startswith("staged/"):
+        return asset
+    ref = table[asset.path.removeprefix("staged/")]
+    require(
+        asset.sha256 == ref.sha256 and asset.size in (None, ref.size),
+        "staged resource digest or size mismatch",
+    )
+    return asset.model_copy(update={"path": ref.path, "size": ref.size})
+
+
 def bind(member: s.Member, outputs: tuple[s.Resource, ...]) -> s.Member:
     """Replace stage-local role links only after the actual copies were verified."""
-    assets = []
     table = {a.role: a for a in outputs}
-    for asset in member.assets:
-        if asset.path.startswith("staged/"):
-            ref = table[asset.path.removeprefix("staged/")]
-            require(asset.sha256 == ref.sha256, "staged resource digest mismatch")
-            asset = asset.model_copy(update={"path": ref.path, "size": ref.size})
-        assets.append(asset)
-    return s.Member.model_validate({**member.model_dump(), "assets": tuple(assets)})
+    assets = tuple(_bind(a, table) for a in member.assets)
+    return s.Member.model_validate({**member.model_dump(), "assets": assets})
 
 
 def inputs(
@@ -525,7 +726,7 @@ def check_links(db: sqlite3.Connection, provenance: s.Provenance) -> None:
 
 
 def capture(
-    db: sqlite3.Connection, revision: str, payload: Payload | None = None
+    root: Path, db: sqlite3.Connection, revision: str, payload: Payload | None = None
 ) -> Snapshot:
     row = one(
         db,
@@ -539,8 +740,9 @@ def capture(
     outputs = artifacts(db, revision)
     if payload is None:
         payload = _legacy(
-            db, revision, row["kind"], json.loads(row["metadata"]), pins, outputs
+            root, db, revision, row["kind"], json.loads(row["metadata"]), pins, outputs
         )
+    table = {a.role: a for a in outputs}
     provenance = s.Provenance(
         source=source,
         execution=payload.execution or _execution(row["operation"], plan),
@@ -550,6 +752,9 @@ def capture(
         missing=payload.missing,
         upstream=payload.upstream,
         upstream_pins=payload.upstream_pins,
+        upstream_outputs=tuple(
+            tuple(_bind(a, table) for a in group) for group in payload.upstream_outputs
+        ),
     )
     return Snapshot.freeze(
         provenance, tuple(bind(m, outputs) for m in payload.members), payload.blocks

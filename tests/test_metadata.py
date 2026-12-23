@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import zlib
 from contextlib import closing
 from pathlib import Path
 
@@ -77,7 +78,31 @@ def test_transfer_keeps_source_ids_assets_and_history(project, candidate, tmp_pa
         assert view["members"]["s2"]["views"] == data.export()["members"]["s2"]["views"]
         assert view["blocks"] == data.export()["blocks"]
         missing = sum(x == "missing" for x in view["availability"].values())
-        assert missing == (6 if item == first else 0)
+        assert missing == (7 if item == first else 0)
+        (output,) = header["upstream_outputs"][0]
+        assert output["role"] == "evidence" and output["kind"] == "native"
+        assert output["origin"] == {
+            "path": "s1/evidence.mrc",
+            "sha256": src.outputs[0].sha256,
+        }
+        if item == first:
+            # A coincidental filesystem match cannot bind the transferred history.
+            assert output["locator"] == "unresolved"
+            guessed = project / output["path"]
+            guessed.parent.mkdir()
+            guessed.write_text("s1/evidence.mrc")
+            assert storage.digest(guessed) == output["sha256"]
+            assert (
+                metadata.inspect(project, item["revision"])["availability"][
+                    output["path"]
+                ]
+                == "missing"
+            )
+            guessed.unlink()
+            guessed.parent.rmdir()
+        else:
+            assert output["locator"] == "portable"
+            assert storage.digest(project / output["path"]) == output["sha256"]
         assert str(tmp_path) not in json.dumps(view["header"])
         assert str(tmp_path) not in json.dumps(view["members"])
     assert storage.digest(source) == receipt
@@ -357,3 +382,59 @@ def test_import_preview_and_asset_recheck(project, candidate):
     with pytest.raises(ValueError, match="inventory changed"):
         runner.run(project, result["job"])
     assert len(jobs.status(project, result["job"])["attempts"]) == 1
+
+
+def test_recompressed_array_is_the_same_block(project, candidate):
+    data, source, _ = candidate
+    first = transfer.ingest(project, source)
+    with closing(sqlite3.connect(source)) as db, db:
+        block = next(b for b in data.blocks.values() if b.spec.encoding == "zlib")
+        alternate = zlib.compress(block.decode().tobytes(), level=1)
+        assert alternate != block.data
+        db.execute("UPDATE block SET data=? WHERE id=?", (alternate, block.spec.id))
+    assert snapshot.read(source).equivalent(data)
+    second = transfer.ingest(project, source)
+    with storage.transaction(project, reading=True) as db:
+        assert db.execute("SELECT count(*) FROM science_blocks").fetchone()[0] == len(
+            data.blocks
+        )
+        for entry in (first, second):
+            receipt = entry["metadata_snapshot"]
+            result = snapshot.read(
+                project / receipt["path"], expected=receipt["sha256"]
+            )
+            assert result.blocks == data.blocks
+
+
+def test_retransfer_preserves_unresolved_history(project, candidate, tmp_path):
+    data, file, _ = candidate
+    result = transfer.ingest(project, file)
+    source = project / result["metadata_snapshot"]["path"]
+    second = tmp_path / "second"
+    storage.initialize(second, "new")
+    imported = transfer.ingest(second, source, assets=project)
+    record = metadata.inspect(second, imported["revision"])
+    outputs = record["header"]["provenance"]["upstream_outputs"]
+    assert len(outputs) == 2
+    assert outputs[0][0]["origin"]["path"] == data.header.provenance.outputs[0].path
+    assert outputs[0][0]["locator"] == "unresolved"
+    assert outputs[1][0]["role"] == "record.json"
+    assert list(record["availability"].values()).count("missing") == 7
+
+
+def test_verification_uses_all_declared_asset_sizes(project, candidate):
+    data, file, _ = candidate
+    original = data.header.provenance
+    asset = data.members["s1"].assets[0].model_copy(update={"size": 123})
+    bad = snapshot.Snapshot.freeze(
+        original.model_copy(update={"outputs": (asset,)}),
+        tuple(data.members.values()),
+        data.blocks,
+    )
+    path = file.with_name("aliases.wtmd")
+    snapshot.write(path, bad)
+    info = snapshot.describe(path, assets=file.parent)
+    entry = next(a for a in info["assets"] if a["path"] == asset.path)
+    assert entry["size"] == 123 and entry["state"] == "unsafe-or-damaged"
+    with pytest.raises(ValueError, match="invalid transfer asset"):
+        transfer.ingest(project, path, assets=file.parent)

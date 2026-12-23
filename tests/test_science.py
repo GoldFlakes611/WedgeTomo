@@ -114,3 +114,111 @@ def test_forbid_pin_cycles_and_conflated_identities():
         )
     with pytest.raises(ValueError, match="identity"):
         provenance(attempt="d" * 32)
+
+
+def test_read_only_transferred_commands_and_settings():
+    with pytest.raises(ValueError, match="private"):
+        s.Setting(name="password", value="synthetic")
+    with pytest.raises(ValueError, match="private"):
+        s.Command(program="fit", arguments=("--api-key=hidden",))
+    with pytest.raises(ValueError, match="machine"):
+        s.Setting(name="argument", value=("-i", "/private/path"))
+    with pytest.raises(ValueError, match="machine"):
+        s.Command(program="fit", arguments=("--in=/nonexistent/absolute/path",))
+
+
+def test_historical_edges_cannot_refer_to_current_or_future_revisions():
+    original = provenance()
+    current = provenance("1" * 32, "2" * 32)
+    complete = {
+        **current.model_dump(),
+        "transferred_from": (original.source,),
+        "upstream": (original.execution,),
+        "upstream_pins": (original.pins,),
+        "upstream_outputs": (original.outputs,),
+    }
+    s.Provenance.model_validate(complete)
+    for invalid, expected in (
+        ({"upstream_outputs": ()}, "incomplete"),
+        ({"upstream_pins": (2 * original.pins,)}, "duplicate input role"),
+        ({"upstream_outputs": (2 * original.outputs,)}, "duplicate output role"),
+        (
+            {
+                "upstream_pins": (
+                    (
+                        original.pins[0].model_copy(
+                            update={"revision": original.source.revision}
+                        ),
+                    ),
+                )
+            },
+            "self-reference",
+        ),
+        (
+            {
+                "pins": (
+                    current.pins[0].model_copy(
+                        update={"revision": original.source.revision}
+                    ),
+                ),
+                "upstream_pins": (
+                    (
+                        original.pins[0].model_copy(
+                            update={"revision": current.source.revision}
+                        ),
+                    ),
+                ),
+            },
+            "cycle",
+        ),
+        (
+            {
+                "upstream_pins": (
+                    (original.pins[0].model_copy(update={"sha256": "6" * 64}),),
+                )
+            },
+            "inconsistent input digests",
+        ),
+    ):
+        with pytest.raises(ValueError, match=expected):
+            s.Provenance.model_validate({**complete, **invalid})
+
+
+def test_members_must_retain_raw_ledger_and_weighted_branches():
+    original, _ = fitted()
+    obj = original.model_dump()
+    obj["assets"][0]["branch"] = "unweighted"
+    obj["history"][-1].update(branch="all", state="applied")
+    with pytest.raises(ValueError, match="unweighted branch"):
+        s.Member.model_validate(obj)
+    obj["history"][-1].update(branch="weighted")
+    with pytest.raises(ValueError, match="separate weighted"):
+        s.Member.model_validate(obj)
+    weighted = resource("weighted", "stack").model_copy(update={"branch": "weighted"})
+    obj.update(assets=(*obj["assets"], weighted))
+    assert "dose" in s.Member.model_validate(obj).applied("weighted")
+    assert "dose" not in s.Member.model_validate(obj).applied("unweighted")
+    obj.update(
+        stage="acquisition",
+        stack=None,
+        stack_ids=(),
+        tracks=(),
+        gain=None,
+        assets=(),
+        history=(),
+    )
+    for v in obj["views"]:
+        v.update(
+            transform=None,
+            transform_state="absent",
+            motion=None,
+            motion_state="absent",
+            focus=None,
+            frames=None,
+        )
+    with pytest.raises(ValueError, match="movie ledger"):
+        s.Member.model_validate(obj)
+    obj["views"][0].update(frames=s.Frames(movie="orig", count=5))
+    obj.update(assets=original.assets)
+    with pytest.raises(ValueError, match="wrong movie asset"):
+        s.Member.model_validate(obj)

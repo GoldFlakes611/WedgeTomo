@@ -303,7 +303,7 @@ def activate(root: Path, db: sqlite3.Connection) -> None:
         )
     )
     for row in rows:
-        store(root, db, capture(db, row[0]))
+        store(root, db, capture(root, db, row[0]))
     integrity(db)
 
 
@@ -343,7 +343,8 @@ def inspect(
                 **data.export(),
                 "loaded_blocks": len(data.blocks),
                 "availability": {
-                    a.path: snapshot.status(root, a) for a in data.assets()
+                    path: snapshot.status(root, a)
+                    for path, a in data.locations().items()
                 },
             }
         check(db)

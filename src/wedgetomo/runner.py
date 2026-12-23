@@ -241,7 +241,7 @@ def _commit(
             from .canonical import capture
 
             result["metadata_snapshot"] = metadata.store(
-                ctx.root, db, capture(db, rev, product.payload)
+                ctx.root, db, capture(ctx.root, db, rev, product.payload)
             )
         return {**result, "revision": rev}
 

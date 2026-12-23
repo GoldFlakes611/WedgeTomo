@@ -9,7 +9,7 @@ import mrcfile
 import pytest
 from PIL import Image
 
-from wedgetomo import jobs, operations, projects, series, storage
+from wedgetomo import jobs, metadata, operations, projects, series, storage
 from wedgetomo.recipes import Resources
 
 
@@ -80,6 +80,16 @@ def test_raw_association_and_complete_transfer(project, inputs, tmp_path):
     assert data["pins"] == {"acquisition": rid}
     assert data["metadata"]["raw_revision"] == rid
     assert data["metadata"]["applied"] == ["gain", "motion"]
+    # Historical summary and native proof serialization must remain unchanged.
+    assert not {"gain", "motion"} & data["metadata"].keys()
+    item = next(iter(metadata.inspect(project, linked["revision"])["members"].values()))
+    assets = {a["role"]: a for a in item["assets"]}
+    gain, motion = item["history"]
+    assert assets[gain["evidence"]]["kind"] == "gain"
+    assert (
+        assets[motion["evidence"]]["sha256"]
+        == json.loads((inputs / "prepared.json").read_text())["motion"]["sha256"]
+    )
     assert data["metadata"]["ordered_ids"] == raw["metadata"]["ordered_ids"]
     assert source == inventory(inputs)
     projects.backup(project, tmp_path / "archive")
@@ -257,6 +267,32 @@ def test_external_xf_and_attached_volume(project, inputs):
         project, "extract-volume", ["1"], {}, {"index": 1}, Resources()
     )
     vol = operations.submit(project, req)
+    member = metadata.inspect(project, out["revision"])["members"]["A"]
+    assert member["aligned_ids"] == [v["id"] for v in cfg["views"]]
+    assert member["fit"]["method"] == "identity"
+    assert member["fit"]["producer"] == "synthetic fixture"
+    (metric,) = member["metrics"]
+    assert (metric["name"], metric["count"], metric["unit"], metric["value"]) == (
+        "mean residual",
+        4,
+        "nm",
+        0,
+    )
+    assert (
+        member["acquisition"]["sampling"]["angpix"]
+        == cfg["acquisition"]["sampling"]["angpix"]
+    )
+    assert member["acquisition"]["binning"] == cfg["binning"]
+    assert [a["weighting"] for a in member["associated"]] == [
+        "test branch 0",
+        "test branch 1",
+    ]
+    extracted = metadata.inspect(project, vol["revision"])["members"]["A"]["volume"]
+    assert (
+        extracted["producer"] == "synthetic fixture"
+        and extracted["weighting"] == "test branch 1"
+    )
+    assert extracted["parents"] == [cfg["stack"]["sha256"]]
     assert storage.digest(base / "branch1.mrc") == storage.digest(
         project / vol["folder"] / "attempt-001/outputs/volume.mrc"
     )
@@ -716,3 +752,29 @@ def test_disqualified_historical_reference_cannot_supply_a_new_mask(
                 preview=preview,
             )
         assert before == inventory(project)
+
+
+def test_unapplied_fit_and_binned_detector(project, inputs):
+    base = inputs / "aligned"
+    file = base / "series.json"
+    data = json.loads(file.read_text())
+    data.update(applied=[], volumes=[], binning=2)
+    data["acquisition"]["sampling"]["angpix"] = 1.25
+    data["acquisition"]["detector_xy"] = [18, 14]
+    file.write_text(json.dumps(data))
+    result = stage(project, base, "tilt-series")
+    member = metadata.inspect(project, result["revision"])["members"]["A"]
+    assert member["stage"] == "fitted" and not member["aligned"]
+    assert member["views"][0]["transform"]["rigid"] == data["views"][0]["transform"]
+    assert member["stack"] == "stack.mrc"
+    assert member["acquisition"]["binning"] == 2
+    assert member["acquisition"]["sampling"]["angpix"] == 1.25
+    assert member["acquisition"]["detector_xy"] == [18, 14]
+    assert member["frame"]["angpix"] == 2.5
+    assert [v["state"] for v in member["history"] if v["operation"] == "alignment"] == [
+        "estimated"
+    ]
+    assert (
+        next(a["sha256"] for a in member["assets"] if a["role"] == "stack.mrc")
+        == data["stack"]["sha256"]
+    )

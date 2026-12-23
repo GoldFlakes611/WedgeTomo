@@ -16,7 +16,7 @@ from .fields import Block
 from .geometry import require
 from .jobs import PRIMARY, Config
 from .science import Execution as ScientificExecution
-from .science import Member, Missing, Pin, Source
+from .science import Member, Missing, Pin, Resource, Source
 from .storage import Record, digest, encode, one, regular, transaction, verified
 
 
@@ -49,6 +49,7 @@ class Payload:
     transferred_from: tuple[Source, ...] = ()
     upstream: tuple[ScientificExecution, ...] = ()
     upstream_pins: tuple[tuple[Pin, ...], ...] = ()
+    upstream_outputs: tuple[tuple[Resource, ...], ...] = ()
     execution: ScientificExecution | None = None
 
 

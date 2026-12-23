@@ -1,5 +1,6 @@
 """Stage 4 service entry points. All persisted operations share normal job attempts."""
 
+import math
 import sqlite3
 from pathlib import Path
 from typing import Literal
@@ -147,9 +148,43 @@ def _population(data: Snapshot, series: str) -> tuple[tuple[object, ...], set[st
     return (tuple(sorted(populations)), member.p1_reference_A, evidence), observed
 
 
-def _metrics(member: Member) -> dict[tuple[str, str, str, int, str], Metric]:
+def _grids(member: Member) -> tuple[object, ...] | None:
+    """Physical populations are ordered by volume role, not fitted to one another."""
+    volumes = (*((member.volume,) if member.volume else ()), *member.associated)
+    if any(v.origin_A is None for v in volumes):
+        return None
+    return (
+        member.volume is not None,
+        member.density.grid if member.density else None,
+        tuple(
+            (
+                v.shape_xyz,
+                v.voxel_A,
+                v.origin_A,
+                v.axes_crs,
+                v.convention,
+                v.included,
+                v.landmarks_A,
+            )
+            for v in volumes
+        ),
+    )
+
+
+def _metrics(
+    member: Member,
+) -> dict[tuple[str, str, str, int, str, bool, float], Metric]:
     metrics = {
-        (m.name, m.unit, m.population, m.count, m.method): m for m in member.metrics
+        (
+            m.name,
+            m.unit,
+            m.population,
+            m.count,
+            m.method,
+            m.limit is not None,
+            m.limit or 0.0,
+        ): m
+        for m in member.metrics
     }
     require(len(metrics) == len(member.metrics), "ambiguous metric definitions")
     return metrics
@@ -193,12 +228,20 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         warnings.append(
             "Observed track populations, residual definitions or calibration landmarks differ."
         )
+    grids = _grids(a)
+    if grids is None or grids != _grids(b):
+        warnings.append(
+            "Volume grids, voxel origins, axes or identification of sample positions differ or are unknown."
+        )
     compatible = not warnings
     old, new = _metrics(a), _metrics(b)
     metrics: list[Record] = []
     if compatible:
         for key in sorted(old.keys() & new.keys()):
             x, y = old[key], new[key]
+            if not math.isfinite(y.value - x.value):
+                warnings.append("A difference exceeds the finite measurement range.")
+                continue
             metrics.append(
                 {
                     "name": x.name,
@@ -206,6 +249,7 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
                     "method": x.method,
                     "count": x.count,
                     "population": x.population,
+                    "limit": x.limit,
                     "left": x.value,
                     "right": y.value,
                     "delta": y.value - x.value,
@@ -214,9 +258,13 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
                 }
             )
     if old.keys() != new.keys():
-        warnings.append("Some metric methods, units, populations or counts differ.")
+        warnings.append(
+            "Some metric methods, units, populations, limits or counts differ."
+        )
     if not metrics:
         warnings.append("No like-for-like metric is available.")
+        if old or new:
+            compatible = False
     selected_a, selected_b = set(a.included), set(b.included)
     coverage = {
         "left": list(a.included),

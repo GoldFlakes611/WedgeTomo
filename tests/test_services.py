@@ -101,6 +101,7 @@ def artifact(project, rid, role):
 
 
 def test_registry_schema_matrix_and_cli(monkeypatch):
+    monkeypatch.delenv("IMOD_DIR", raising=False)
     monkeypatch.setenv("PATH", "")
     for binary in profiles.WARP:
         if binary.variable:
@@ -1553,3 +1554,93 @@ def test_slashes_in_human_identifiers_survive_collection(project, variants):
         == observed
     )
     assert services.resume(project, result.batch).publication == result.publication
+
+
+def test_metric_voxel_populations_require_a_common_physical_grid(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+
+    def volume(label, value, **changes):
+        output = resource(label, "volume")
+        v = s.Volume(
+            asset=label,
+            shape_xyz=(5, 4, 3),
+            voxel_A=(2.5,) * 3,
+            origin_A=(0.0,) * 3,
+            algorithm="wbp",
+            filter=None,
+            included=base.included,
+            parents=(base.resources()[base.stack].sha256,),
+        )
+        metric = s.Metric(
+            name="rms",
+            unit="density",
+            count=60,
+            method="RMS at voxel centers",
+            population="reconstructed voxels",
+            value=value,
+        )
+        return store(
+            base.model_copy(
+                update={
+                    "assets": (*base.assets, output),
+                    "stage": "volume",
+                    "volume": v.model_copy(update=changes),
+                    "metrics": (metric,),
+                }
+            )
+        )
+
+    left = volume("a", 0.125)
+    same = services.compare(project, "s1", left, volume("b", 0.375))
+    assert same.compatible and same.metrics[0]["delta"] == 0.25
+    for change in (
+        {"origin_A": (250.0, 0.0, 0.0)},
+        {"origin_A": None},
+        {"voxel_A": (5.0,) * 3},
+        {"axes_crs": (-1, 2, 3)},
+        {"shape_xyz": (3, 4, 5)},
+        {"landmarks_A": ((2.5, 0.0, 0.0),)},
+    ):
+        result = services.compare(project, "s1", left, volume("c", 0.375, **change))
+        assert not result.compatible and not result.metrics
+        assert any("Volume grids" in w for w in result.warnings)
+    assert not services.compare(
+        project,
+        "s1",
+        volume("d", 0.125, origin_A=None),
+        volume("e", 0.375, origin_A=None),
+    ).compatible
+
+
+def test_deltas_do_not_subtract_different_thresholds(project, variants):
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+
+    def counts(limit):
+        count = sum(v > limit for v in (0.5, 1.5)) if limit is not None else 2
+        m = s.Metric(
+            name="exceedances",
+            unit="observations",
+            population="bead observations",
+            method="residual greater than limit in Å",
+            count=2,
+            value=float(count),
+            limit=limit,
+        )
+        return store(base.model_copy(update={"metrics": (m,)}))
+
+    left = counts(0.375)
+    same = services.compare(project, "s1", left, counts(0.375))
+    assert (
+        same.compatible
+        and same.metrics[0]["delta"] == 0
+        and same.metrics[0]["limit"] == 0.375
+    )
+    for x, y in ((1.0, 0.375), (None, 0.0), (0.375, None)):
+        result = services.compare(project, "s1", counts(x), counts(y))
+        assert not result.compatible and not result.metrics and result.warnings

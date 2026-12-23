@@ -877,6 +877,19 @@ def test_assess_treatments_on_requested_pixels(project, variants):
     assert {"UNWEIGHTED_REQUIRED", "MISSING_EXPOSURE"} <= inspect(
         only, "warp.ctf", voltage_kV=300, cs_mm=2.7, amplitude_contrast=0.08
     )
+    corrected = base.model_copy(
+        update={
+            "history": (
+                *base.history,
+                s.Treatment(
+                    operation="ctf", state="applied", model="phase", branch="unweighted"
+                ),
+            )
+        }
+    )
+    assert {"REPEATED_CTF", "BRANCH_UNKNOWN"} <= inspect(
+        corrected, "relion.cpu", ctf=True
+    )
     movies = base.model_copy(
         update=dict(
             stage="movies",
@@ -903,3 +916,206 @@ def test_assess_treatments_on_requested_pixels(project, variants):
         )
     )
     assert "REPEATED_GAIN" in inspect(movies, "warp.motion", gain="declared")
+
+
+def test_resume_requires_same_canonical_coefficients(project, rid):
+    req = request_for(rid, series=("s1",), points_px=[[32, 31.5]])
+    original = services.preview(project, req).receipt
+    saved = services.execute(project, req, expected=original, save=True)
+    # Model a repair restoring the wrong set of self-consistent SQLite rows.
+    # The publication hash and revision id are deliberately unchanged.
+    with storage.transaction(project) as db:
+        for (name,) in db.execute(
+            "SELECT name FROM sqlite_schema WHERE type='trigger' "
+            "AND tbl_name IN ('science_members','science_jobs')"
+        ).fetchall():
+            db.execute(f'DROP TRIGGER "{name}"')
+        member = storage.one(
+            db,
+            "SELECT document FROM science_members WHERE revision=? AND series='s1'",
+            rid,
+        )[0]
+        header = storage.one(
+            db, "SELECT header FROM science_jobs WHERE revision=?", rid
+        )[0]
+        edit = member.replace(
+            '"shift_px":[0.125,-1.375]', '"shift_px":[0.625,-1.375]', 1
+        )
+        revised = header.replace(
+            snapshot.fingerprint(member), snapshot.fingerprint(edit)
+        )
+        assert edit != member and revised != header
+        db.execute(
+            "UPDATE science_members SET document=? WHERE revision=? AND series='s1'",
+            (edit, rid),
+        )
+        db.execute(
+            "UPDATE science_jobs SET header=?,sha256=? WHERE revision=?",
+            (revised, snapshot.fingerprint(revised), rid),
+        )
+    assert services.preview(project, req).receipt != original
+    with pytest.raises(requests.Refused, match="preview"):
+        services.execute(project, req, expected=original)
+    blocked = services.resume(project, saved.batch)
+    assert blocked.tasks[0].state == "blocked" and blocked.tasks[0].number == 0
+
+
+def test_older_resident_code_invalidates_installation(project, rid, monkeypatch):
+    req = request_for(rid, series=("s1",))
+    initial = services.preview(project, req)
+    batch = services.execute(project, req, expected=initial.receipt, save=True)
+    monkeypatch.setattr(profiles, "_loaded_sources", profiles._loaded_sources[:-1])
+    preview = services.preview(project, req)
+    assert preview.receipt != initial.receipt and not preview.eligible
+    assert preview.runtime.installation == "different-build"
+    blocked = services.resume(project, batch.batch)
+    assert blocked.tasks[0].state == "blocked" and blocked.tasks[0].number == 0
+
+
+def test_compare_requires_same_measured_observable_and_acquisition(project, variants):
+    from science_fixtures import resource
+
+    base, store, _ = variants
+    raw = tuple(resource(v.frames.movie, "movie") for v in base.views)
+    first = base.model_copy(update={"assets": (*base.assets, *raw)})
+    left = store(first)
+    swapped = tuple(
+        resource(a.role + "alt", "movie").model_copy(update={"role": a.role})
+        for a in raw
+    )
+    for changes in (
+        {"assets": (*base.assets, *swapped)},
+        {
+            "tracks": (
+                base.tracks[0].model_copy(
+                    update={"residual": "horizontal component only"}
+                ),
+            )
+        },
+    ):
+        other = store(first.model_copy(update=changes))
+        report = services.compare(project, "s1", left, other)
+        assert not report.compatible and not report.metrics and report.warnings
+
+
+@pytest.mark.parametrize("reference", [True, False])
+def test_exclude_detaches_only_dependent_maps(project, variants, reference):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+    from wedgetomo.maps import Density, Grid
+
+    _, store, resampled = variants
+    item = resampled()
+    volume = s.Volume(
+        asset="full",
+        halves=("first", "second"),
+        shape_xyz=(65, 64, 12),
+        voxel_A=(2.5,) * 3,
+        origin_A=(0.0,) * 3,
+        algorithm="wbp",
+        filter=None,
+        included=item.included,
+        parents=(item.resources()[item.aligned].sha256,),
+    )
+    maps = (
+        resource("full", "volume"),
+        resource("first", "half"),
+        resource("second", "half"),
+    )
+    if reference:
+        maps += (resource("independent", "reference"),)
+    density = Density(
+        mrc_version=20141,
+        grid=Grid(shape_xyz=(65, 64, 12), angpix=2.5),
+        values="density",
+        minimum=-2.0,
+        maximum=1.152,
+        sampling_source="header",
+    )
+    source = store(
+        item.model_copy(
+            update={
+                "assets": (*item.assets, *maps),
+                "associated": (volume,),
+                "density": density,
+            }
+        )
+    )
+    outcome = run(
+        project, request_for(source, "wedge.exclude", ("s1",), ids=["v1"], reason="bad")
+    )
+    assert outcome.state == "succeeded"
+    with storage.transaction(project, reading=True) as db:
+        later = metadata.load(db, outcome.publication, "s1").members["s1"]
+        prior = metadata.load(db, source, "s1").members["s1"]
+    assert prior.associated and prior.density == density
+    assert later.included == ("v0",) and not later.associated
+    assert later.density == (density if reference else None)
+    assert not {"full", "first", "second"} & later.resources().keys()
+    assert ("independent" in later.resources()) == reference
+
+
+def test_weighted_sibling_does_not_treat_original_movies(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+    raw = tuple(
+        resource(v.frames.movie, "movie").model_copy(update={"branch": "original"})
+        for v in base.views
+    )
+    weight = resource("wd", "stack").model_copy(update={"branch": "weighted"})
+    plain = resource("ud", "stack").model_copy(update={"branch": "unweighted"})
+    dose = s.Treatment(
+        operation="dose", model="exp", state="applied", branch="weighted"
+    )
+    ctf = s.Treatment(
+        operation="ctf", model="phase", state="applied", branch="weighted"
+    )
+    views = tuple(
+        v.model_copy(
+            update=dict(
+                transform=None,
+                transform_state="absent",
+                motion=None,
+                motion_state="absent",
+                focus=None,
+            )
+        )
+        for v in base.views
+    )
+
+    def codes(item, profile, **opts):
+        req = request_for(store(item), profile, ("s1",), **opts)
+        preview = services.preview(project, req)
+        assert not preview.eligible
+        return {x.code for x in preview.members[0].findings}
+
+    movies = base.model_copy(
+        update=dict(
+            stage="movies",
+            assets=(*base.assets[1:], *raw, weight, plain),
+            stack=None,
+            stack_ids=(),
+            views=views,
+            tracks=(),
+            history=(dose,),
+        )
+    )
+    assert "REPEATED_DOSE" not in codes(movies, "warp.motion", dose_weight=True)
+    stack = base.model_copy(
+        update=dict(
+            assets=(plain, weight, *base.assets[1:]),
+            stack="ud",
+            history=(*base.history, ctf),
+        )
+    )
+    assert "CTF_ALREADY_CORRECTED" not in codes(
+        stack, "warp.ctf", amplitude_contrast=0.08
+    )
+    weighted = stack.model_copy(update={"stack": "wd"})
+    assert {"UNWEIGHTED_REQUIRED", "CTF_ALREADY_CORRECTED"} <= codes(
+        weighted, "warp.ctf", amplitude_contrast=0.08
+    )

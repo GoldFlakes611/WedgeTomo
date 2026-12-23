@@ -32,6 +32,7 @@ class Graph:
     db: sqlite3.Connection
     visited: set[str] = field(default_factory=set)
     hashes: dict[str, str] = field(default_factory=dict)
+    bindings: dict[str, str] = field(default_factory=dict)
     checked: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def verify(self, revision: str) -> str:
@@ -43,10 +44,18 @@ class Graph:
             schema.has_metadata(self.db), "upgrade the project with metadata migrate"
         )
         active: set[str] = set()
+        parents: dict[str, list[str]] = {}
         work = [(revision, False)]
         while work:
             rid, leave = work.pop()
             if leave:
+                self.bindings[rid] = receipt(
+                    [
+                        self.hashes[rid],
+                        self.bindings[rid],
+                        [(p, self.bindings[p]) for p in sorted(parents.pop(rid))],
+                    ]
+                )
                 self.visited.add(rid)
                 active.remove(rid)
                 continue
@@ -66,6 +75,7 @@ class Graph:
                     row["kind"] == "prepared" and row["parent"] is None,
                     "unknown unversioned input",
                 )
+                self.bindings[rid] = receipt([rid, row["kind"]])
                 active.remove(rid)
                 self.visited.add(rid)
                 continue
@@ -102,6 +112,10 @@ class Graph:
                 set(children) == {x.revision for x in source.pins},
                 "missing pinned role",
             )
+            # A publication pins the original file. Bind the live canonical header
+            # (including ordered member and block digests) at every dependency too.
+            self.bindings[rid] = row["sha256"]
+            parents[rid] = children
             work.append((rid, True))
             work.extend((x, False) for x in children)
         require(revision in self.hashes, "expected published scientific input")
@@ -128,6 +142,54 @@ class Graph:
             state = availability(root, row)
             self.checked[key] = "verified" if state == "available" else state
         return self.checked[key]
+
+
+def exclude(m: Member, parameters: Record) -> Member:
+    p = profiles.Exclusions.model_validate(parameters)
+    ids = set(p.ids)
+    require(
+        ids < set(m.included) and m.stage not in ("context", "volume"),
+        "invalid exclusion",
+    )
+    invalidated = {
+        role for vol in m.associated for role in (vol.asset, *(vol.halves or ()))
+    }
+    assets = tuple(a for a in m.assets if a.role not in invalidated)
+    density = m.density
+    if (
+        density
+        and density.values == "density"
+        and not any(a.kind in ("reference", "volume") for a in assets)
+    ):
+        density = None
+    return Member.model_validate(
+        {
+            **m.model_dump(),
+            "views": tuple(
+                v.model_copy(update={"exclusion": p.reason}) if v.id in ids else v
+                for v in m.views
+            ),
+            "projection_ids": tuple(x for x in m.included if x not in ids),
+            "associated": (),
+            "density": density,
+            "assets": assets,
+        }
+    )
+
+
+def selected_branches(member: Member, operation: str) -> set[str]:
+    """Treat only the images the operation would actually consume."""
+    files = member.resources()
+    if operation == "motion":
+        return {
+            files[v.frames.movie].branch
+            for v in member.views
+            if not v.exclusion and v.frames and v.frames.movie in files
+        }
+    primary = member.aligned or member.stack
+    if primary:
+        return {files[primary].branch}
+    return {files[v.image].branch for v in member.views if not v.exclusion and v.image}
 
 
 @dataclass
@@ -269,6 +331,14 @@ class Conversion:
         m = self.member
         profile = self.profile
         op = profile.operation
+        branches = selected_branches(m, op)
+        # Older records can describe an unweighted correction and omit the
+        # primary branch tag. Its application cannot be excluded. A separate
+        # explicitly weighted product still has its own correction history.
+        relevant = set(branches) or {"unknown"}
+        if "unknown" in relevant:
+            relevant.add("unweighted")
+        applied = {item for branch in relevant for item in m.applied(branch)}
         self.add(
             "PROFILE_SCOPE",
             profile.verdict,
@@ -299,13 +369,15 @@ class Conversion:
         if op in ("export", "evaluate"):
             self.geometry(p)
         if op == "exclude":
-            if m.stage in ("context", "volume") or not set(p["ids"]) < set(m.included):
+            try:
+                exclude(m, p).check_blocks(self.data.blocks)
+            except ValueError:
                 self.add(
                     "INVALID_EXCLUSION",
                     "unsupported",
                     "ids",
-                    "The requested exclusion is absent or removes every projection.",
-                    "Choose a nonempty proper subset of included view IDs.",
+                    "Exclusion would remove every projection or invalidate the input record.",
+                    "Choose a proper subset of included views with valid remaining data.",
                     ids=p["ids"],
                 )
             else:
@@ -346,7 +418,7 @@ class Conversion:
                     "Motion requires original movie pixels.",
                     "Import the exact original movies.",
                 )
-            if "motion" in m.applied("unweighted"):
+            if "motion" in applied:
                 self.add(
                     "REPEATED_MOTION",
                     "unsupported",
@@ -354,7 +426,7 @@ class Conversion:
                     "Motion has already been applied.",
                     "Use raw movies.",
                 )
-            if p["gain"] == "declared" and "gain" in m.applied("unweighted"):
+            if p["gain"] == "declared" and "gain" in applied:
                 self.add(
                     "REPEATED_GAIN",
                     "unsupported",
@@ -373,7 +445,7 @@ class Conversion:
             if (
                 p["gain"] == "none"
                 and m.gain is not None
-                and (m.stage != "movies" or "gain" not in m.applied("unweighted"))
+                and (m.stage != "movies" or "gain" not in applied)
             ):
                 self.add(
                     "GAIN_CONFLICT",
@@ -404,12 +476,6 @@ class Conversion:
                     "Provide a measured exposure for each included view.",
                     ids=missing,
                 )
-            files = m.resources()
-            primary = m.aligned or m.stack
-            view_roles = (
-                [primary] if primary else [v.image for v in selected if v.image]
-            )
-            branches = {files[k].branch for k in view_roles}
             if branches != {"unweighted"}:
                 self.add(
                     "UNWEIGHTED_REQUIRED",
@@ -419,7 +485,7 @@ class Conversion:
                     "Select a verified unweighted source.",
                     values={"branches": sorted(branches)},
                 )
-            if "ctf" in m.applied("unweighted"):
+            if "ctf" in applied:
                 self.add(
                     "CTF_ALREADY_CORRECTED",
                     "unsupported",
@@ -473,20 +539,23 @@ class Conversion:
         for parameter, correction in (("dose_weight", "dose"), ("ctf", "ctf")):
             if not p.get(parameter):
                 continue
-            pixels = m.aligned or m.stack
-            branch = m.resources()[pixels].branch if pixels else "unknown"
-            applied = (
-                m.applied(branch)
-                if branch in ("weighted", "unweighted")
-                else tuple(t.operation for t in m.history if t.state == "applied")
-            )
-            if correction in applied or (correction == "dose" and branch == "weighted"):
+            if correction in applied or (
+                correction == "dose" and "weighted" in branches
+            ):
                 self.add(
                     "REPEATED_" + correction.upper(),
                     "unsupported",
                     correction,
                     "The correction has already been applied.",
                     "Choose the uncorrected branch.",
+                )
+            if "unknown" in branches:
+                self.add(
+                    "BRANCH_UNKNOWN",
+                    "unverified",
+                    correction,
+                    "The treatment history of the selected pixels is ambiguous.",
+                    "Identify the branch that supplied these pixels.",
                 )
             absent = [
                 v.id
@@ -578,6 +647,7 @@ def evaluate(
             parameters,
             runtime.model_dump(mode="json"),
             data.header.provenance.source.project,
+            graph.bindings[rid],
             report,
         ]
     )

@@ -79,6 +79,13 @@ def _identity(m: Member) -> dict[str, tuple[object, ...]]:
             v.nominal_deg,
             *pixels,
             v.plane_sha256,
+            (files[v.frames.movie].sha256, v.frames.count)
+            if v.frames and v.frames.movie in files
+            else None,
+            files[v.image].sha256 if v.image else None,
+            v.acquired_local,
+            v.prior_e_A2,
+            v.dose_e_A2,
         )
     return result
 
@@ -95,7 +102,9 @@ def _population(data: Snapshot, series: str) -> tuple[object, ...]:
             for i, j in observations[:, :2]
             if t.view_ids[int(j)] in included
         )
-        populations.append((t.kind, t.frame, tuple(pairs)))
+        populations.append(
+            (t.kind, t.frame, t.residual or "", t.confidence, tuple(pairs))
+        )
     return tuple(sorted(populations)), member.p1_reference_A
 
 
@@ -139,7 +148,9 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
             "Matching source exposures, pixel digests and frame could not be established."
         )
     if _population(x_data, series) != _population(y_data, series):
-        warnings.append("Observed track populations or calibration landmarks differ.")
+        warnings.append(
+            "Observed track populations, residual definitions or calibration landmarks differ."
+        )
     compatible = not warnings
     old, new = _metrics(a), _metrics(b)
     metrics: list[Record] = []

@@ -15,7 +15,7 @@ import numpy as np
 import pydantic
 from pydantic import Field, model_validator
 
-from . import __version__
+from . import __version__, _loaded_sources, _source_inventory
 from .geometry import require
 from .measured import Name, Record, Sha
 from .science import Setting, Verdict
@@ -259,10 +259,7 @@ def _binary_digest(path: Path) -> str:
 
 def installation() -> list[FileIdentity]:
     """Bind every adapter and numerical helper, independent of installation path."""
-    root = Path(__file__).resolve().parent
-    sources = [
-        (p.relative_to(root).as_posix(), digest(p)) for p in sorted(root.rglob("*.py"))
-    ]
+    sources = _source_inventory(__file__)
     modules = (
         "numpy._core._multiarray_umath",
         "numpy.linalg._umath_linalg",
@@ -284,22 +281,26 @@ def installation() -> list[FileIdentity]:
         FileIdentity(
             name=name,
             sha256=hashlib.sha256(encode(value).encode()).hexdigest(),
-            state="verified",
+            state="different-build"
+            if name == "wedgetomo" and sources != _loaded_sources
+            else "verified",
         )
-        for name, value in (("wedgetomo", sources), ("python-runtime", runtime))
+        for name, value in (
+            ("wedgetomo", (sources, _loaded_sources)),
+            ("python-runtime", runtime),
+        )
     ]
 
 
 def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
-    if not profile.binaries:
-        return Runtime(installation="built-in", files=installation(), device="cpu")
     files = [identify(item) for item in profile.binaries]
+    files.extend(installation())
     states = {item.state for item in files}
     return Runtime(
         installation="built-in"
-        if not files
+        if not profile.binaries and states == {"verified"}
         else "different-build"
         if "different-build" in states
         else "unusable"
@@ -307,7 +308,7 @@ def runtime(profile: Profile) -> Runtime:
         else "missing"
         if "missing" in states
         else "available",
-        files=[*files, *installation()],
+        files=files,
         device="cpu" if profile.hardware == CPU else "unchecked",
     )
 

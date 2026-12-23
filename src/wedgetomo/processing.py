@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, catalog, links, profiles, snapshot
+from . import __version__, catalog, checks, links, profiles, snapshot
 from . import science as s
 from .execution import Execution, Payload, Product
 from .geometry import require
@@ -143,27 +143,6 @@ def _mapping(p: Process, member: s.Member, data: snapshot.Snapshot) -> Record:
     return {"format": f"{p.profile}/1", "series": member.series, "rows": rows}
 
 
-def _exclude(m: s.Member, parameters: Record) -> s.Member:
-    p = profiles.Exclusions.model_validate(parameters)
-    ids = set(p.ids)
-    require(
-        ids < set(m.included) and m.stage not in ("context", "volume"),
-        "invalid exclusion",
-    )
-    return s.Member.model_validate(
-        {
-            **m.model_dump(),
-            "views": tuple(
-                v.model_copy(update={"exclusion": p.reason}) if v.id in ids else v
-                for v in m.views
-            ),
-            "projection_ids": tuple(x for x in m.included if x not in ids),
-            "associated": (),
-            "assets": tuple(a for a in m.assets if a.kind != "volume"),
-        }
-    )
-
-
 def expected(
     db: sqlite3.Connection, c: Recipe, product: Record
 ) -> tuple[Payload, Record, dict[str, str]]:
@@ -177,7 +156,7 @@ def expected(
         meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
         member, data = links.load(db, p, c)
         if p.profile == "wedge.exclude":
-            member = _exclude(member, p.effective)
+            member = checks.exclude(member, p.effective)
             meta["ordered_ids"] = list(member.included)
         else:
             table = _mapping(p, member, data)

@@ -104,6 +104,7 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
             "kind": one(db, "SELECT kind FROM revisions WHERE id=?", rid)[0],
             "revision": rid,
             "sha256": graph.verify(rid),
+            "lineage_sha256": graph.bindings[rid],
         }
         for role, rid in c.pins.items()
     }

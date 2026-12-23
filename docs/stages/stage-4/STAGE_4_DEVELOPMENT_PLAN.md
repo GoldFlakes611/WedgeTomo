@@ -1,0 +1,141 @@
+# Stage 4 development plan
+
+## GPU integration and interoperable tomogram construction
+
+**Draft for review · 22 December 2026 · No implementation started**
+
+[Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
+
+## 1. Researcher outcome
+
+Start with raw movies, corrected views, an unaligned stack, an aligned stack or a finished volume. Use one project to process two or more series, try competing alignments, inspect the differences and select a different winner for each series. Submit one reconstruction batch from those selections. Repeat a failed member without rerunning its siblings. Reopen the project on a machine without the producers installed and explain exactly how a voxel relates to the original views, to the extent the input evidence allows.
+
+The release demonstration starts with Warp motion correction, compares AreTomo3 global alignment against IMOD patch tracking, then reconstructs the selected geometries in RELION on CPU and a qualified GPU engine. Use the same included views and physical frame for comparison. Demonstrate IMOD fiducial fitting separately. Also demonstrate a route with CTF and dose treatment explicitly enabled. Publish the exact working recipes and the reasons any routes were refused.
+
+This stage covers a tested subset of each operation. [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) expands the parameter and conversion coverage. Both stages end at reconstructed tomograms. They defer GUI, TUI, a visual pipeline editor, particle picking, template matching, extraction, subtomogram averaging, segmentation and replacement PyTorch algorithms. The older [Stage 2 roadmap](../stage-2/STAGE_2_DEVELOPMENT_PLAN.md#13-phase-b--nvidia-workstation-and-wsl-ubuntu) supplies research leads. Its downstream tasks and Stage 3 S8 compute sessions remain separate.
+
+## 2. Starting evidence and questions to resolve on the workstation
+
+Baseline 0.3.0, checkout 5dea11a. Read the [import limits](../../imports.md), [measured format](../../measured.md), [execution contracts](../stage-3/execution-contracts.md), [compatibility research](../../../reverse_engineer/compatibility/README.md) and [AreTomo3 report](../../../reverse_engineer/ARETOMO_ALIGNMENT.md). Preserve the original scopes of those results. A local inventory on 22 December found the following leads. Paths below are relative to the developer home directory. They are discovery hints, never installation defaults.
+
+| Evidence | Implication for qualification |
+|---|---|
+| WSL 2, one RTX 2080, 8192 MiB VRAM, approximately 7.7 GiB WSL RAM at inventory. Driver 610.88. Prior stress test used up to a 2 GiB single allocation. | Recheck available memory and host pressure before each workload size increase. Neither reported capacity nor the stress test determines safe production dimensions. |
+| Local wedge-checks/README.md, warp.log and warp/motion.log record WarpTools 2.0.0dev41, help banner 2.0.0 and synthetic fs_motion. | Pin the actual package and worker binaries. Probe fs_ctf, ts_ctf, ts_import_alignments and ts_reconstruct independently. Distinguish ts_aretomo3 from ts_aretomo and the Etomo wrappers. |
+| Local at/ contains AreTomo3 2.2.2 and a 2.2.0 manual. wedge-checks/test-at used command 1 with alignment and CTF correction disabled. TIFF loader warning and incomplete-prefix crash reported. | Require an actual alignment run. Stage exact filenames in an isolated directory. Test TIFF separately before enabling it. Do not infer command 2 restoration or standalone CTF support. |
+| RELION 5.1.1 checkout under wedge-cpu/relion-e7823d2650c1ee752f819f27ab173c1839a05b47. See src/motioncorr_runner.cpp and src/jaz/tomography/programs/reconstruct_tomogram.cpp. | The motion runner passes GPU IDs to external MotionCor2. The local CUDA smoke test ran relion_refine classification. Neither establishes GPU tomogram reconstruction. Retain the verified CPU path. |
+| IMOD 5.1.12 CPU baseline, separate tilt-gpu smoke test in wedge-checks/tilt.log. | Compare with the CPU control. Disable silent CPU fallback and verify actual device execution. |
+
+The historical Warp and AreTomo3 source revisions in the research library have not been matched to these installations. Their full source checkouts were not located during planning. Record exact source paths when available, distinguish manuals from source and test the installed binaries. Report unresolved behavior as unverified. Never modify reference trees.
+
+## 3. Scientific contract to freeze before adding producers
+
+Extend the [project catalog](../../catalog.md) and existing revision, role and attempt records. WedgeTomo owns every accepted scientific value. Import a native file into a new validated revision, export from pinned WedgeTomo values into disposable native inputs, then parse and validate native results into new revisions. A changed XML, STAR or ALN file cannot update existing history. Preserve native evidence by digest and record what cannot yet be interpreted. Opaque data alone cannot qualify a conversion.
+
+| Record | Minimum information required when applicable |
+|---|---|
+| Acquisition and view ledger | Stable series, exposure, movie, frame and view IDs. Record acquisition, stack and tilt order separately, repeat angles, exclusions with reason, gain orientation, detector coordinates, frame groups, original sampling and exposure before each view including excluded doses. |
+| Geometry and sampling | Named source and destination frames, axis directions, handedness, pixel centers, volume origin, angle order and sign, physical units, crops, flips, binning and transform composition order. Distinguish a fitted transform from an already resampled image. |
+| Motion and alignment | Trajectories, patch or bead tracks, confidence, residual definitions, global transforms, projection matrices and local models. Describe grid domain, basis, knot order, interpolation, boundary behavior, direction and precision. Distinguish absent, unknown and explicitly zero. |
+| Optics and corrections | Voltage, Cs, contrast, U/V defocus, astigmatism direction, phase, tilt-dependent gradients, defocus hand, dose units and weighting model. Track estimated, requested and actually applied operations in order, including gain, motion, CTF, filtering and resampling. Preserve weighted and unweighted assets separately. |
+| Volume and quality | Dimensions, voxel spacing, orientation, origin, algorithm, filter, included view IDs, parent digests and available half-set history. Store metric units, population, method and uncertainty. Do not infer missing acquisition data from a volume. |
+| Execution and transfer | Operation, adapter and schema versions, wrapper and actual producer, resolved defaults, environment identity, native arguments, resource assignment, conversion verdict, losses and artifact hashes. Link each result to one attempt and immutable input pins. |
+
+Keep searchable fields in project-local SQLite. Store compact typed arrays in versioned binary blocks where useful, with shape, axis labels, dtype, byte order, compression, checksum and bounded decoding. Prefer native mathematical coefficients over sampled dense fields when equivalent. Share unchanged blocks across revisions. Keep movies, images, volumes and bulky evidence as managed or tracked assets outside the metadata payload. Define portable relative references and explicit missing-asset states. Document the wire format with independent reader examples that need no backend installation.
+
+Measure SQLite plus all required blocks, indexes and revision overhead separately from image and evidence bytes. Proposed planning target is about 1 MB per series for a typical workflow. Measure fixed costs and worst cases too. Never meet a size target by discarding model parameters, reducing precision silently or moving essential metadata into the excluded evidence category.
+
+## 4. Service and compatibility contract
+
+Extend the typed Python services behind the CLI. Keep numerical transforms independent of storage. Map existing recipes, operations, placement, batch submission and master APIs before adding commands. Supply versioned JSON request and result schemas, stable reason codes, human summaries and saved configurations. The following are proposed service responsibilities, not current commands.
+
+1. **Discover** lists operation, implementation, wrapper chain, build, hardware, parameters, defaults, units, ranges, interactions, required roles and output variants. Flag missing installations separately from scientific incompatibility.
+2. **Preview** resolves a recipe against exact series and revisions without writing a project or launching a job. Return per-member conversion checks, missing evidence, effective settings, resource demand and alternatives. A result-dependent check remains pending until that result exists.
+3. **Execute** rechecks pins, hashes, executable identity and compatibility before launch. Use the existing stage, validate, publish sequence. Model a coupled executable as one attempt with explicit products. Never imply each internal step is independently callable.
+4. **Compare and select** returns like-for-like metrics, coverage and warnings. Save a versioned series-to-revision selection. Freeze it at batch submission. A new selection changes future defaults only. Existing outputs remain queryable with their original dependencies.
+5. **Inspect and recover** exposes task status, logs, lineage, cancellation, partial success and targeted retries. A saved recipe can target earlier products by role. The engine validates dependencies and cycles. Interactive chain design and approval dialogs belong to a later UI.
+
+Evaluate each directional conversion for a specific operation, build, model, parameters, actual asset state and downstream requirements. Emit one overall status plus field-level findings with source, destination, affected IDs, preserved values, transformation, discarded information, likely consequence, mitigation and evidence reference. Return every finding even if another already blocks execution.
+
+| Status | Example and proposed dispatch policy |
+|---|---|
+| Fully supported | A validated global transform round-trips at the required physical coordinates. Eligible after normal resource and input checks. |
+| Partially supported | A tested approximation can retain the global fit while dropping a local field. Report the lost displacement and its implications. Block automatic execution by default. |
+| Unsupported | The consumer needs original unresampled images and only a resampled stack survives. Block the route. |
+| Unverified | A build, convention or parameter range lacks applicable evidence. Block the route. |
+
+A known impossibility takes precedence over unknown behavior, then documented loss, then full fidelity. Separate a missing executable or busy GPU from the scientific verdict. Do not silently omit a blocked series. Let the operator explicitly submit a named eligible subset. Lossy execution and the granularity of consent remain open product decisions. Until resolved, exercise approximations only in isolated validation fixtures. Keep the original canonical revision intact.
+
+## 5. Milestones and acceptance criteria
+
+All gates include the [common checks](STAGE_4_DELIVERABLES.md#common-checks). Dependencies below govern sign-off. Independent research and fixtures can proceed earlier. Record actual verdicts in section 6.
+
+### G0 · Establish the baseline and test oracles
+
+- Reproduce the portable suite, CPU synthetic proof and available measured checks. Inventory exact dataset availability, host resources, package versions, executable hashes, dynamic dependencies, device visibility and known failures. Preserve previous releases and projects.
+- Build a table by operation for IMOD, Warp, AreTomo3 and RELION. Separate native, delegated, coupled and unavailable modes. For each in-scope RELION CUDA candidate trace the executable to the actual compute implementation. If available, require its integration and device proof in G5 or G6. If none exists, publish the evidence and limitation. An inconclusive search stays open.
+- Freeze fixtures, physical conventions, expected outputs, numerical tolerances with justification and quality failure rules before running candidates. Include asymmetric landmarks, withheld points, fractional shifts, odd/even dimensions, nonuniform doses, repeated angles, frame remainders and a deliberate mirror. Inventory measured movie, gain, MDOC, EER and bead-track inputs and identify missing test data early.
+
+### G1 · Canonical metadata and persistence · requires G0
+
+- Implement section 3, document extensions and unsupported versions. Migrate copies of prior projects transactionally. Verify crash rollback, read-only preview, backup, relocation, missing assets, corrupt blocks and old-client behavior. Preserve all old identities.
+- Round-trip one global model and one small nonuniform local model through an independent reader. Evaluate off-grid points, boundaries and inverse direction where defined. Query one series without inflating unrelated arrays. Mutate preserved native copies and demonstrate unchanged canonical values with explicit evidence warnings.
+
+### G2 · Operations and conversion checks · requires G1
+
+- Implement section 4 with a registry shared by CLI, Python and generated matrix documentation. Supply example requests and JSON snapshots for all four verdicts, mixed batches and post-output rechecks. Confirm dry runs create no jobs or native files.
+- Reject contradictory corrections, unsupported flags, defaults that change with the build and invalid combinations. Detect stale plans, changed files and ambiguous order even after a successful preview. Verify that rejected conversions never launch.
+
+### G3 · Entry points · requires G1 and G2
+
+| Input | Required demonstration and rejection case |
+|---|---|
+| MRC and TIFF movies | Process a documented movie profile of each with linked exposure metadata and known gain operation. Check axis mapping, frame count, binning and sums. Reject mismatched gain, ambiguous stack type and truncated frames. |
+| EER movies | Decode one actual EER profile through a pinned reader. Compare frame grouping, final incomplete group, rendered sampling and dose accounting with an independent reference. Reject unsupported variants and silent frame loss. A missing sample leaves this gate partial. |
+| Unaligned series | Import ordered corrected views and a stack with explicit identity mapping. Enter at alignment. Refuse angle-only joins with duplicate or missing identities. |
+| Aligned series | Import a global transform with its exact source or an already resampled stack with its frame and angle ledger. Reconstruct without double application. Refuse unsupported reverse mapping. |
+| Reconstructed tomograms | Import standalone and linked MRC volumes, verify physical axes and scale, inspect, export and relocate. Preserve unknown provenance and block operations requiring absent projections. |
+
+### G4 · Physical GPU execution · requires G0 and G2
+
+- Extend local placement, dispatch, worker, master and recovery together. Keep CPU jobs usable without CUDA. Distinguish real devices from Slurm probes. Start with one native GPU task at a time on this workstation. Coordinate reservations across projects sharing the device. Respect inherited visibility and map the selected physical device to the child index.
+- Record device identity, available and peak VRAM, system memory, elapsed time, native logs and independent evidence of device activity. Check host pressure before scaling. Use bounded fixtures and controlled failure injection. Reconcile worker descendants and device ownership before reuse after cancellation, restart, memory failure or lost contact.
+- Demonstrate contention between two projects, concurrent CPU progress within budget, hidden GPU, unavailable telemetry and attempted silent fallback. Never advertise a CPU run as GPU. Leave production Slurm GPU qualification outside this gate.
+
+### G5 · Movies, assembly and corrections · requires G3 and G4
+
+- Run WarpTools motion on both synthetic and measured movies. Verify shifts, gain, detector orientation, frames, average intensity, sampling and dose with independent sums or known motion. Assemble tilt series with exclusions and preserve acquisition order. Compare an IMOD CPU control.
+- Qualify a Warp CTF estimation route, including series estimation after alignment if required. Use synthetic spectra with known anisotropy and measured fit diagnostics. Verify unit, angle, phase and hand conversion. Test dose weighting and retain an unweighted branch. Reject applying the same correction twice. A post-alignment test may use a known imported G3 alignment.
+- Evaluate any applicable RELION GPU preprocessing identified by G0. Pin the real producer for delegated work. Compare direct native runs on identical inputs with adapter results.
+
+### G6 · Alignment and reconstruction · requires G5
+
+- Fit known fiducials with IMOD and exercise fiducial-less IMOD patch tracking and AreTomo3 global alignment. Verify trajectory IDs, included views, dark exclusions, tilt signs and residuals. For AreTomo3 command 1 start with an explicit global mode, matching stack, recorded patch settings and acquisition table. Qualify additional export modes independently.
+- Transfer the same alignment to RELION CPU and a GPU reconstruction path. Qualify Warp ts_import_alignments and ts_reconstruct on staged inputs, reload XML and check offsets in physical units against original movie identities. Exercise AreTomo3 reconstruction with verified geometry and document whether it can reuse external fits. Test IMOD tilt-gpu against its CPU control. Include any applicable RELION CUDA reconstruction identified by G0.
+- Prove one complete CTF-corrected, dose-weighted reconstruction and one uncorrected control. Check orientation, spacing, intensity bounds and withheld landmark errors without post hoc fitting. Record the actual engine behind wrappers. Attempts that refit cannot count as reuse.
+
+### G7 · Branches, batching and scientific demonstration · requires G6
+
+- Deliver section 1 from saved CLI configurations, including a measured mixed-backend run, the same-selection comparison and an independent synthetic round trip. Repeat with changed exclusions, one broken input, a stale selection, cancellation and selective retry. Verify parent pins, successful siblings and previous volumes remain intact.
+- Compare independently evaluated physical mappings through producer → WedgeTomo → consumer → readback. Test non-central points in multiple planes. Require the negative controls to fail. Compare native and adapted execution with the same settings. Judge measured data by residual distributions, reprojections, CTF diagnostics and structural checks. Published volumes provide context only. Pixel agreement across algorithms is never a release gate.
+- Exercise 5, 30 and 100 series with generated metadata and multiple branches. Report storage breakdown, peak memory, list and selection latency, number of loaded blocks and actual native workload separately. Investigate unexpected growth before G8.
+
+### G8 · Reproducible delivery · requires G0–G7
+
+Run the portable, typing, CPU integration and qualified GPU suites. Reproduce the demonstration from a clean Ubuntu installation on the qualified host with separately installed dependencies. Test missing-backend diagnostics on a CPU-only profile. Publish the format guide, recipes, matrix by build, evidence, limitations, migration and recovery guide, allowlisted archive, checksum and independent review. Record unresolved coverage for Stage 5 without moving failed G gates there.
+
+## 6. Review ledger
+
+| Gate | Status | Evidence to record |
+|---|---|---|
+| G0 | Planned | Inventory, frozen protocols, RELION decision |
+| G1 | Planned | Migration and reader tests |
+| G2 | Planned | API and matrix fixtures |
+| G3 | Planned | File profiles and rejection tests |
+| G4 | Planned | Device traces and recovery |
+| G5 | Planned | Motion, CTF and dose controls |
+| G6 | Planned | Fits, transfer and volumes |
+| G7 | Planned | Mixed batch, scientific comparisons and scale |
+| G8 | Planned | Clean installation, archive and review |
+
+For each gate keep a fresh independent review under evidence/stage-4/Gn/ using the actual ID. Follow [repository instructions](../../../AGENTS.md). Record exact candidate, environment, commands, criteria, expected and observed results, failures, skips and reproduction steps. Update this ledger with evidence links during implementation. A missing required test, prerequisite or independent sign-off prevents PASS.

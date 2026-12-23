@@ -471,3 +471,20 @@ On 19 December 2026 the independent Xi trial (local `evidence/stage-3/S4/review-
 For a started fixed allocation, compare all returned allocation fields across both observations before resolving any member. Validate raw identity and the submit, start and end interval. Even a legitimate update to the accounting signal or cancellation actor should settle on a later check. A contradictory or unavailable second observation holds all remaining members and counts as a miss. Only a complete poll resets the counter. A queued allocation withdrawn before launch has no steps. Accept that case only without a start, assigned node, execution resources or worker files.
 
 Once the allocation agrees, keep every step row until checking for duplicate names and IDs. Require the correct cluster, account, terminal interval and exit record. Slurm may omit step owner, UID or partition in the qualified version. When present those fields must agree with the allocation. A defective step holds only the affected member. Keep successful siblings available. Neither recovery path submits another job.
+
+## 2026-12-22 · Interoperability through reconstructed tomograms
+
+The researcher wants to select providers for individual operations, compare competing branches, choose results per series and submit those choices as a batch. The [Stage 4 draft](../stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md) establishes an end-to-end subset. The [Stage 5 draft](../stages/stage-5/STAGE_5_DEVELOPMENT_PLAN.md) extends coverage across pinned backend capabilities. This sequencing takes priority over the earlier proposal to include picking with preprocessing. Neither plan has been invoked.
+
+### Confirmed direction
+
+- WedgeTomo owns the scientific description. Preserve the full model even if only its producer can presently reuse it. Native metadata remains evidence and a means of exchange. New implementations should be able to evaluate documented scientific records without installing the original suite.
+- Use operation-level adapters. Identify both a calling package and the actual algorithm when alignment is delegated. Expose scientifically relevant options including advanced ones. A coupled workflow can expose several results without promising separate execution.
+- Distinguish native capability from directional conversion fidelity. Evaluate actual models, options, view identities and correction histories. Describe every loss or approximation. Preserve canonical values and record derived changes separately.
+- Test equivalent mappings at independently chosen physical coordinates. Use synthetic truth and direct backend controls. External tomograms from different pipelines provide independent context. Pixel agreement with them cannot establish accuracy.
+- Support MRC, TIFF and EER movies, corrected and aligned series, and completed tomograms. Design for five to hundreds of series, typically 30–100. Keep compact scientific metadata separate from large assets. Preserve immutable branches and selections.
+- Keep a reusable service layer and CLI. Leave visual chaining, warning dialogs, GUI and TUI work for a later project. Defer downstream particle workflows, segmentation and independent PyTorch implementations.
+
+### Proposed details for review
+
+Use versioned typed numerical blocks alongside SQLite. Measure a typical budget near 1 MB per series and stress-test 500 generated series before setting limits. Treat unverified transfers separately from demonstrated incompatibilities. Keep partial conversions out of automatic dispatch until consent rules are decided. The GPU qualification target depends on each installed operation, particularly for RELION. The local classification smoke test does not qualify tomogram reconstruction.

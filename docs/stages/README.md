@@ -4,6 +4,8 @@
 
 | Stage | Scope | Plan | Checklist | Overnight prompt | Results |
 |---|---|---|---|---|---|
+| 5 | Comprehensive compatibility and production readiness | [Plan](stage-5/STAGE_5_DEVELOPMENT_PLAN.md) | [Checklist](stage-5/STAGE_5_DELIVERABLES.md) | [Prompt](stage-5/STAGE_5_OVERNIGHT_PROMPT.md) | Draft, pending Stage 4 |
+| 4 | GPU integration and interoperable tomogram construction | [Plan](stage-4/STAGE_4_DEVELOPMENT_PLAN.md) | [Checklist](stage-4/STAGE_4_DELIVERABLES.md) | [Prompt](stage-4/STAGE_4_OVERNIGHT_PROMPT.md) | Draft for review |
 | 3 | Persistent master and Slurm | [Plan](stage-3/STAGE_3_DEVELOPMENT_PLAN.md) | [Checklist](stage-3/STAGE_3_DELIVERABLES.md) | [Prompt](stage-3/STAGE_3_OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-3) · [Operator guide](stage-3/operator.md) |
 | 2 | Measured processing and portable projects | [Plan](stage-2/STAGE_2_DEVELOPMENT_PLAN.md) | [Checklist](stage-2/STAGE_2_DELIVERABLES.md) | [Prompt](stage-2/STAGE_2_OVERNIGHT_PROMPT.md) | [Phase A results](../../SUMMARY.md#stage-2) |
 | 1 | Synthetic CPU proof of concept | [Plan](stage-1/DEVELOPMENT_PLAN.md) | [Checklist](stage-1/DELIVERABLES.md) | [Prompt](stage-1/OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-1) |

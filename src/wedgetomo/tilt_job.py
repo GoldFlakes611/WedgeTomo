@@ -275,7 +275,7 @@ def execute(
         f.write(text)
     tilt_control.check_log(text, *cfg.frame.xy, cfg.depth)
     details = tilt_control.sample(
-        work / INPUT, work / RAW, cfg.frame, cfg.depth, cfg.angles
+        work / INPUT, work / RAW, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
     )
 
     def store(target: Writer) -> s.Resource:

@@ -2,7 +2,8 @@
 
 import math
 import struct
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import mrcfile
@@ -124,51 +125,65 @@ def _weights(angles: tuple[float, ...]) -> NDArray[np.float64]:
     return values
 
 
+def _positions(width: int, depth: int, angle: float) -> NDArray[np.float64]:
+    """Project every X,Z pair. Apply the native half-open detector boundary.
+
+    IMOD 5.1.12 quantizes the angle, the bounds, and the first sample
+    before accumulating increments in double precision. At the right edge
+    the interpolation needs one more pixel, even for zero fractional weight.
+    """
+    mid = (width - 1) / 2
+    x = np.arange(width, dtype=np.float64)
+    z = np.arange(depth, dtype=np.float32)[:, None] - np.float32((depth - 1) / 2)
+    theta = np.float32(angle) * np.float32(math.pi / 180)
+    cosine = np.float32(math.cos(float(theta)))
+    sine = np.float32(math.sin(float(theta)))
+    center = np.float32(mid + 1)
+    zero = z * sine + center
+    left = np.maximum(0, np.ceil((np.float32(1) - zero) / cosine + center) - 1)
+    stop = np.minimum(width, np.ceil((np.float32(width) - zero) / cosine + center) - 1)
+    first = ((left - np.float32(mid)) * cosine + zero).astype(np.float64) - 1
+    locations: NDArray[np.float64] = (
+        np.clip(first, 0, width - 1.001) + (x - left) * cosine
+    )
+    np.clip(locations, 0, width - 1, out=locations)
+    locations[(x < left) | (x >= stop)] = -1
+    return locations
+
+
 def sample(
     projections: Path,
     raw: Path,
     frame: Detector,
     depth: int,
     angles: tuple[float, ...],
+    *,
+    check: Callable[[], None] | None = None,
 ) -> Record:
-    """Predict widely separated voxels without fitting a transform to the output."""
+    """Predict the entire native volume, including areas outside detector coverage."""
     w, h = frame.xy
     header(raw, frame, depth)
+    # Retain both historical RMS checks in addition to the complete domain.
     ix = np.linspace(w * 0.23, w * 0.73, 7).astype(int)
     anchor = np.linspace(0, h - 1, 7).astype(int)
     dz = min(w / 6, (depth - 1) / 2)
     iz = np.unique(np.rint(np.linspace(-dz, dz, 7) + (depth - 1) / 2).astype(int))
-    x, z = ix - (w - 1) / 2, iz - (depth - 1) / 2
-    expected = np.zeros((h, len(iz), len(ix)), np.float64)
     ramp, pad = _ramp(w)
-    with mrcfile.mmap(projections, mode="r") as orig:
+    weights = _weights(angles)
+    x = np.arange(w, dtype=np.float64)
+    # At most 32 MiB for one float64 accumulator. No second volume or
+    # analytical result is published. Only the measured native map survives.
+    strip = min(256, (1 << 22) // (depth * w))
+    require(strip > 0, "excessive reconstruction size")
+    worst = squares = interior = anchors = signal = 0.0
+    next_check = 0.0
+    with (
+        mrcfile.mmap(projections, mode="r") as orig,
+        mrcfile.mmap(raw, mode="r") as rec,
+    ):
         require(
             orig.data.shape == (len(angles), h, w), "incorrect backprojection input"
         )
-        for index, (theta, weight) in enumerate(
-            zip(np.deg2rad(angles), _weights(angles), strict=True)
-        ):
-            u = (
-                x[None, :] * math.cos(theta)
-                + z[:, None] * math.sin(theta)
-                + (w - 1) / 2
-            )
-            start = np.floor(u).astype(int)
-            t = u - start
-            # Use bounded strips, covering every row even when all seven
-            # original Y positions happen to miss the specimen.
-            for first in range(0, h, 128):
-                slab = slice(first, first + 128)
-                rows = orig.data[index, slab, :].astype(np.float64)
-                edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
-                spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
-                filtered = np.fft.irfft(spectrum * ramp)[:, :w]
-                expected[slab] += weight * (
-                    (1 - t) * filtered[:, start] + t * filtered[:, start + 1]
-                )
-    expected /= len(angles)
-    with mrcfile.mmap(raw, mode="r") as rec:
-        observed = rec.data[np.ix_(np.arange(h), depth - 1 - iz, ix)].astype(np.float64)
         low, high = float(rec.data.min()), float(rec.data.max())
         require(
             math.isfinite(low)
@@ -182,21 +197,51 @@ def sample(
             ),
             "constant, nonfinite or incorrectly scaled volume",
         )
-    scale = max(abs(low), abs(high))
-    err = (observed - expected) / scale
-    worst = float(np.abs(err).max())
-    rms = float(np.sqrt(np.mean(err * err)))
-    anchor_rms = float(np.sqrt(np.mean(err[anchor] ** 2)))
+        scale = max(abs(low), abs(high))
+        fill = float(orig.header.dmean) * float(ramp[0]) * float(weights.mean())
+        for first in range(0, h, strip):
+            stop = min(first + strip, h)
+            expected = np.zeros((stop - first, depth, w), dtype=np.float64)
+            for i, (angle, weight) in enumerate(zip(angles, weights, strict=True)):
+                if check is not None and time.monotonic() >= next_check:
+                    check()
+                    next_check = time.monotonic() + 0.25
+                coords = _positions(w, depth, angle)
+                rows = orig.data[i, first:stop].astype(np.float64)
+                edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
+                spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
+                filtered = np.fft.irfft(spectrum * ramp)[:, :w] * weight
+                for j, values in enumerate(filtered):
+                    expected[j] += np.interp(coords, x, values, left=fill, right=fill)
+            expected /= len(angles)
+            signal = max(signal, float(np.abs(expected).max()))
+            expected -= rec.data[first:stop, ::-1, :]
+            expected /= scale
+            np.square(expected, out=expected)
+            require(np.isfinite(expected).all(), "nonfinite independent reconstruction")
+            worst = max(worst, float(np.max(expected)))
+            squares += float(expected.sum())
+            points = expected[:, iz[:, None], ix]
+            interior += float(points.sum())
+            anchors += float(
+                points[anchor[(first <= anchor) & (anchor < stop)] - first].sum()
+            )
+    worst = math.sqrt(worst)
+    count = w * h * depth
+    rms = math.sqrt(squares / count)
+    interior_rms = math.sqrt(interior / (h * len(iz) * len(ix)))
+    anchor_rms = math.sqrt(anchors / (len(anchor) * len(iz) * len(ix)))
     require(
         worst <= 0.001
-        and max(rms, anchor_rms) <= 0.0002
-        and np.abs(expected).max() > 0.001 * scale,
-        f"IMOD linear backprojection disagrees with projection ledger (peak {worst:.6g}, RMS {rms:.6g}, anchor RMS {anchor_rms:.6g})",
+        and max(rms, interior_rms, anchor_rms) <= 0.0002
+        and signal > 0.001 * scale,
+        f"IMOD linear backprojection disagrees with projection ledger (peak {worst:.6g}, RMS {rms:.6g}, interior RMS {interior_rms:.6g}, anchor RMS {anchor_rms:.6g})",
     )
     return dict(
-        samples=expected.size,
+        samples=count,
         peak_error=worst,
         rms_error=rms,
+        interior_rms_error=interior_rms,
         anchor_rms_error=anchor_rms,
         minimum=low,
         maximum=high,

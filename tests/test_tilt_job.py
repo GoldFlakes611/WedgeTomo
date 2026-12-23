@@ -375,3 +375,64 @@ def test_native_radial_half_bins_and_small_angle_steps(
 
     source_id = start(project, source, "resampled", replace)
     run(project, source_id)
+
+
+@native
+def test_projection_at_far_edge_must_keep_signed_depth(project, tmp_path, monkeypatch):
+    source = tmp_path / "input"
+    width = 512
+    angles = (-40.0, -20.0, 0.0, 20.0, 40.0)
+
+    def replace(item):
+        # Off-axis point on a constant background, visible in all five views.
+        x = np.arange(width)[None, None, :]
+        y = np.arange(H)[None, :, None]
+        theta = np.deg2rad(angles)[:, None, None]
+        u = (width - 1) / 2 - 218 * np.cos(theta) + 9 * np.sin(theta)
+        stack = (2 + 8 * np.exp(-((x - u) ** 2 + (y - 13) ** 2) / 8)).astype("<f4")
+        item["file"] = mrc(source / "outer.mrc", stack)
+        item["xy"] = [width, H]
+        item["views"] = item["views"][: len(angles)]
+        item["planes"] = item["planes"][: len(angles)]
+        for v, p, a, im in zip(
+            item["views"], item["planes"], angles, stack, strict=True
+        ):
+            v.update(tilt_deg=a, exclusion=None)
+            p["sha256"] = sha(im.tobytes())
+
+    rid = start(project, source, "resampled", replace)
+    _, member, _ = run(project, rid)
+    paths = {a.role: project / a.path for a in member.assets}
+    with mrcfile.open(paths[member.volume.asset]) as f:
+        z, y, x = np.unravel_index(f.data.argmax(), f.data.shape)
+        assert abs(z - (D - 1) / 2 - 9) <= 0.5
+        assert y == 13 and abs(x - (width - 1) / 2 + 218) <= 0.5
+    raw = paths["tilt-raw.mrc"]
+    frame = Detector(name="edge", xy=(width, H), angpix=PITCH)
+    report = tilt_control.sample(paths["tilt-input.mrc"], raw, frame, D, angles)
+    assert report["samples"] == width * H * D
+    changed = tmp_path / "copy.mrc"
+    changed.write_bytes(raw.read_bytes())
+    with mrcfile.mmap(changed, mode="r+") as f:
+        # A single unsampled location, with unchanged extrema.
+        f.data[11, 7, 3] += np.ptp(f.data) * 0.01
+    with pytest.raises(ValueError, match="backprojection disagrees"):
+        tilt_control.sample(paths["tilt-input.mrc"], changed, frame, D, angles)
+
+    original = Execution.run
+
+    def mirror(ctx, stdin):
+        log = original(ctx, stdin)
+        with mrcfile.mmap(ctx.directory / raw.name, mode="r+") as f:
+            f.data[:] = f.data[:, ::-1, :].copy()
+        ctx.receipts[raw.name] = ctx.seal(raw.name)
+        return log
+
+    monkeypatch.setattr(Execution, "run", mirror)
+    query = request(rid)
+    result = services.execute(
+        project, query, expected=services.preview(project, query).receipt
+    )
+    assert result.state == "failed" and not result.publication
+    assert "backprojection disagrees" in result.tasks[0].detail
+    assert result.tasks[0].revision is None

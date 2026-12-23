@@ -630,3 +630,62 @@ def test_rehashed_native_pair_and_physical_report_require_projection_replay(
             transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
     with storage.transaction(dest, reading=True) as db:
         assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+
+
+@native
+def test_collected_volume_retains_density_and_native_axes_without_manifest(
+    project, tmp_path
+):
+    import struct
+
+    from test_entry_contract import _copy, _rebind, _reject
+
+    from wedgetomo import snapshot, transfer
+
+    source = start(project, tmp_path / "input", "resampled")
+    q = request(source)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    rid = result.publication
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Receiver")
+    for tag in ("no-density", "rename", "axes", "pitch", "origin", "mode", "signed"):
+
+        def corrupt(row, engine, meta, assets, replace, tag=tag):
+            role = "reconstruction.mrc"
+            if tag == "rename":
+                row["volume"]["asset"] = assets[role]["role"] = "adopted.mrc"
+                row["history"].pop()
+                row["volume"]["filter"] = None
+                return
+            row["density"] = None
+            if tag == "signed":
+                row["volume"]["axes_crs"] = [1, 2, -3]
+            elif tag != "no-density":
+                raw = bytearray((project / assets[role]["path"]).read_bytes())
+                fmt, offset, value = {
+                    "axes": ("<3i", 64, (3, 2, 1)),
+                    "pitch": ("<3f", 40, (W, H, D)),
+                    "origin": ("<3f", 196, (20.0, 30.0, 40.0)),
+                    "mode": ("<i", 12, (1,)),
+                }[tag]
+                struct.pack_into(fmt, raw, offset, *value)
+                replace(role, raw)
+
+        path = _copy(project, rid, tmp_path)
+        _rebind(project, path, corrupt)
+        _reject(dest, path, project)
+
+    def mirror(row, engine, meta, assets, replace):
+        role = "reconstruction.mrc"
+        raw = (project / assets[role]["path"]).read_bytes()
+        a = np.frombuffer(raw, dtype="<f4", offset=1024).reshape(D, H, W)
+        replace(role, raw[:1024] + a[::-1].tobytes())
+        # Withhold only the intake document, leaving both volume files available.
+        assets["intake.json"]["path"] = "absent.json"
+
+    path = _copy(project, rid, tmp_path)
+    _rebind(project, path, mirror)
+    snapshot.read(path)
+    with pytest.raises(ValueError, match="canonical voxels"):
+        transfer.ingest(dest, path, assets=project, expected=storage.digest(path))

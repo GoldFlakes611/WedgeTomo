@@ -17,6 +17,8 @@ from .storage import Record, availability, encode, location, one
 
 
 def artifact_kind(role: str) -> str:
+    if role.startswith("exclusion-"):
+        return "metadata"
     roles = {
         "raw.mrc": "stack",
         "stack.mrc": "stack",

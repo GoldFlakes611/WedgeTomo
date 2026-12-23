@@ -5,6 +5,9 @@ from . import science as s
 from .fields import Detector, Mapping, projection
 from .intake_pixels import MANIFEST, image_name, movie_name
 
+NO_MOVIES = "Original movie frames and motion trajectories unavailable"
+HISTORICAL_VOLUME = "Historical corrections and reconstruction settings unverified"
+
 
 def detector(
     series: str,
@@ -155,7 +158,7 @@ def _series(
         source, entry.Views | entry.Fitted | entry.Unaligned | entry.Resampled
     )
     history = []
-    gaps = ["Original movie frames and motion trajectories unavailable"]
+    gaps = [NO_MOVIES]
     if source.gain_applied:
         history.append(
             s.Treatment(
@@ -254,7 +257,7 @@ def regular(
             "density": density,
             "gaps": (
                 *gaps,
-                "Historical corrections and reconstruction settings unverified",
+                HISTORICAL_VOLUME,
             ),
         }
     )

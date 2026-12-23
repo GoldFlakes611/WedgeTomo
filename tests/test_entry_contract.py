@@ -755,3 +755,110 @@ def test_intake_tables_replay_reported_physical_mapping(project, tmp_path, opera
     _rebind(project, path, change)
     with pytest.raises(ValueError, match="original physical mappings"):
         transfer.ingest(dest, path, assets=project, expected=storage.digest(path))
+
+
+def test_prior_exclusions_do_not_authorize_new_omissions(project, tmp_path):
+    from test_image_steps import load, request, start
+
+    rev = start(project, tmp_path, "views")
+    clean = tmp_path / "receiver"
+    bad = tmp_path / "rejected"
+    for dest in (clean, bad):
+        storage.initialize(dest, "Receiver")
+
+    def exclude(rid, uid, reason):
+        q = request(rid, "wedge.exclude", ids=[uid], reason=reason)
+        result = services.execute(
+            project, q, expected=services.preview(project, q).receipt
+        )
+        assert result.state == "succeeded"
+        return result.tasks[0].revision, result.publication
+
+    first, group = exclude(rev, "minus", "drift")
+    for mode in ("no-op", "already excluded", "both", "extra"):
+
+        def change(row, engine, meta, assets, replace, mode=mode):
+            if mode == "extra":
+                row["views"][3]["exclusion"] = "unrequested removal"
+            else:
+                if mode == "no-op":
+                    row["views"][1]["exclusion"] = None
+                if mode == "both":
+                    row["views"][1]["exclusion"] = "poor contrast"
+                for settings in (engine["requested"], engine["effective"]):
+                    for setting in settings:
+                        if setting["name"] == "ids":
+                            setting["value"] = (
+                                ["repeat", "minus"] if mode == "both" else ["repeat"]
+                            )
+                        elif setting["name"] == "reason":
+                            setting["value"] = "poor contrast"
+            meta["ordered_ids"] = row["projection_ids"] = [
+                v["id"] for v in row["views"] if v["exclusion"] is None
+            ]
+
+        path = _copy(project, first, tmp_path)
+        _rebind(project, path, change)
+        _reject(bad, path, project)
+
+    second, results = exclude(group, "plus", "drift")
+    for rid in (first, group, second, results):
+        path = _copy(project, rid, tmp_path)
+        received = transfer.ingest(
+            clean, path, assets=project, expected=storage.digest(path)
+        )
+        assert received["state"] == "succeeded"
+        current = load(clean, received["revision"])
+        assert current.included == (
+            ("plus", "center") if rid in (first, group) else ("center",)
+        )
+        assert current.views[2].exclusion == "poor contrast"
+        assert len([a for a in current.assets if a.role.startswith("exclusion-")]) == (
+            1 if rid in (first, group) else 2
+        )
+
+    def rewrite_prior(row, engine, meta, assets, replace):
+        row["views"][1]["exclusion"] = "modified first reason"
+
+    path = _copy(project, results, tmp_path)
+    _rebind(project, path, rewrite_prior)
+    _reject(bad, path, project, portable=False)
+
+    def recast(row, engine, meta, assets, replace):
+        role = "exclusion-000001.json"
+        record = json.loads((project / assets[role]["path"]).read_bytes())
+        record["request"]["ids"] = ["repeat"]
+        record["request"]["reason"] = "poor contrast"
+        replace(role, (storage.encode(record) + "\n").encode())
+
+    path = _copy(project, group, tmp_path)
+    _rebind(project, path, recast)
+    _reject(bad, path, project, portable=False)
+
+
+def test_view_products_keep_intake_and_job_roles_on_transfer(project, tmp_path):
+    from test_image_steps import request, start
+
+    rid = start(project, tmp_path, "views")
+    q = request(rid, "wedge.exclude", ids=["minus"], reason="drift")
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    bad = tmp_path / "rejected"
+    storage.initialize(bad, "Receiver")
+
+    def swap(row, engine):
+        row.update(
+            json.loads(json.dumps(row).replace('"intake.json"', '"ledger.json"'))
+        )
+        del engine["effective"][-2:]
+        first, last = row["views"][0], row["views"][-1]
+        for key in ("image", "plane_sha256"):
+            first[key], last[key] = last[key], first[key]
+
+    def rename(outputs):
+        next(r for r in outputs if r["role"] == "record.json")["role"] = "other.json"
+
+    for rev in (result.tasks[0].revision, result.publication):
+        path = _copy(project, rev, tmp_path)
+        _rewrite(path, swap, change_outputs=rename)
+        _reject(bad, path, project)

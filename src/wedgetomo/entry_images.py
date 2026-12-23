@@ -9,7 +9,7 @@ from . import pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
-from .projections import Stack, rigid_plane
+from .projections import Stack, image, rigid_plane
 from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
@@ -206,6 +206,15 @@ def check(header: snapshot.Header, member: s.Member) -> None:
             operation in TABLES or operation == "wedge.exclude"
         ):
             _execution(execution, member)
+            if operation == "wedge.exclude":
+                from . import entry_exclusions, profiles
+
+                entry_exclusions.check(
+                    member,
+                    profiles.Exclusions.model_validate(arguments(execution)),
+                    (*p.upstream_pins, p.pins)[0],
+                    {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]},
+                )
         return
     outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     files = member.resources()
@@ -355,6 +364,26 @@ def verify_record(
                     f"output section {i} disagrees with image record for {name}",
                 )
     return values
+
+
+def verify_originals(root: Path, m: s.Member, present: set[str]) -> None:
+    """If intake.json is unavailable, still check the original sections supplied."""
+    files = m.resources()
+    for view in m.views:
+        if view.image and files[view.image].path in present:
+            image(root, m, view)
+    if m.aligned and not m.stack and files[m.aligned].path in present:
+        stack = Stack.from_member(m, aligned=True)
+        by_id = {v.id: v for v in m.views}
+        with snapshot.open_asset(root, stack.asset) as f:
+            planes = pixelio.mrc_planes(
+                f, stack.frame.xy, len(stack.ids), stack.frame.angpix
+            )
+            for uid, plane in zip(stack.ids, planes, strict=True):
+                require(
+                    pixelio.plane_sha256(plane) == by_id[uid].plane_sha256,
+                    "original aligned section differs from ledger",
+                )
 
 
 def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:

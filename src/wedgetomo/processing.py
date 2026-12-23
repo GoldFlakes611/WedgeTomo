@@ -162,7 +162,7 @@ def expected(
     db: sqlite3.Connection, c: Recipe, product: Record
 ) -> tuple[Payload, Record, dict[str, str]]:
     """Compute the exact numerical product from authoritative inputs only."""
-    outputs = {}
+    outputs: dict[str, str] = {}
     meta = dict(product["metadata"])
     if c.kind == "science-set":
         payload = links.gather(db, Gather.model_validate(c.parameters))
@@ -171,7 +171,14 @@ def expected(
         meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
         member, data = links.load(db, p, c)
         if p.profile == "wedge.exclude":
-            member = checks.exclude(member, p.effective)
+            from . import entry_exclusions
+
+            member, outputs = entry_exclusions.attach(
+                member,
+                checks.exclude(member, p.effective),
+                c.pins["series"],
+                profiles.Exclusions.model_validate(p.effective),
+            )
             meta["ordered_ids"] = list(member.included)
         else:
             table = mapping(p.profile, p.effective, member, data)

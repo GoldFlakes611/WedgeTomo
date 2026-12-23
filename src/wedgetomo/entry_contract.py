@@ -77,9 +77,12 @@ def chronology(m: s.Member) -> None:
 
 
 def _intrinsic(m: s.Member) -> None:
+    from . import entry_exclusions
+
     chronology(m)
     files = m.resources()
     require(files[MANIFEST].kind == "metadata", "missing intake document")
+    entry_exclusions.records(m)
     ids = tuple(v.id for v in m.views)
     require(
         m.included == tuple(v.id for v in m.views if not v.exclusion),
@@ -107,8 +110,28 @@ def _intrinsic(m: s.Member) -> None:
     if m.volume and m.volume.asset == "volume.mrc":
         require(
             m.volume.parents == ((files[m.aligned].sha256,) if m.aligned else ())
-            and m.density is not None,
+            and m.density is not None
+            and intake_records.HISTORICAL_VOLUME in m.gaps
+            and not any(a.kind == "native" for a in m.assets)
+            and "tilt-input.mrc" not in files,
             "invalid intake volume parent",
+        )
+    elif m.volume:
+        require(
+            m.volume.asset == "reconstruction.mrc"
+            and m.density
+            and m.density.values == "density"
+            and m.density.mrc_version == 20141
+            and m.density.sampling_source == "header"
+            and m.volume.producer in ("tilt", "tilt-gpu")
+            and m.volume.filter == s.RAMP
+            and m.volume.axes_crs == (1, 2, 3)
+            and not m.volume.landmarks_A
+            and m.history
+            and m.history[-1] == s.radial_filter()
+            and {"tilt-raw.mrc", "tilt-input.mrc", "tilt.log", "tilt.in", "angles.tlt"}
+            <= files.keys(),
+            "missing reconstruction evidence, density or fixed geometry",
         )
 
 
@@ -202,10 +225,35 @@ def _producer(execution: s.Execution) -> None:
 
 
 def check(header: snapshot.Header, m: s.Member, index: int) -> None:
+    from . import entry_exclusions, profiles
+
     p = header.provenance
     execution = (*p.upstream, p.execution)[0]
-    attached = MANIFEST in m.resources()
+    files = m.resources()
+    attached = MANIFEST in files
     settings = tuple(t for t in execution.effective if t.name in SEALS)
+    outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
+    if execution.operation in profiles.REGISTRY or execution.operation in (
+        "wedge.results",
+        "wedge.selection",
+    ):
+        require("record.json" in outputs, "missing original scientific job record")
+    if (
+        any(a.role.startswith(entry_exclusions.PREFIX) for a in m.assets)
+        or intake_records.NO_MOVIES in m.gaps
+        or intake_records.HISTORICAL_VOLUME in m.gaps
+        or (
+            not m.acquisition
+            and any(
+                step.operation == "motion"
+                and step.evidence
+                and step.evidence in files
+                and files[step.evidence].kind == "metadata"
+                for step in m.history
+            )
+        )
+    ):
+        require(attached, "missing original series intake role")
     # A path is relocatable. The role naming the versioned intake document
     # is part of the format, including in later selections and result sets.
     if isinstance(m.acquisition, s.MovieAcquisition | s.FalconAcquisition):
@@ -236,7 +284,6 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
         return
     if attached:
         _intrinsic(m)
-    outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     require(
         tuple(x.name for x in settings) == SEALS
         and execution.effective[-2:] == settings
@@ -305,6 +352,10 @@ def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
     if isinstance(item, entry.Eer):
         if not isinstance(m.acquisition, s.FalconAcquisition):
             raise ValueError("missing EER acquisition")
+        require(
+            m.resources().keys() == {MANIFEST, HISTOGRAM, "movie.eer"},
+            "unexpected detector assets",
+        )
         r = m.acquisition.readout
         require(
             (
@@ -407,7 +458,7 @@ def verify_assets(
     files = m.resources()
     if MANIFEST not in files:
         return
-    from . import entry_images
+    from . import entry_derived, entry_exclusions, entry_images
 
     entry_images.verify_projections(root, m, available)
     if m.volume and m.density and files[m.volume.asset].path in available:
@@ -425,6 +476,8 @@ def verify_assets(
         require(
             actual == m.density, "transferred density or physical grid differs from MRC"
         )
+    if m.volume and m.volume.asset != "volume.mrc":
+        entry_derived.perpendicular(root, m, available, measurements)
     if isinstance(m.acquisition, s.FalconAcquisition):
         info = m.acquisition.readout
         require(
@@ -438,14 +491,22 @@ def verify_assets(
             with snapshot.open_asset(root, files[info.movie]) as f:
                 falcon.replay(f, info)
     if files[MANIFEST].path not in available:
+        entry_exclusions.replay(root, m, available, None)
+        if isinstance(m.acquisition, s.MovieAcquisition) and m.stage != "movies":
+            expected = entry_derived.integrated(root, m, available)
+            require(
+                m.history[: len(expected)] == expected,
+                "integrated history differs from the detector ledger",
+            )
+        else:
+            entry_images.verify_originals(root, m, available)
         return
     doc = _original(root, m)
     base = _baseline(m, doc)
     match(m, base, direct=direct)
     if not direct:
-        from . import entry_derived
-
-        entry_derived.verify(root, m, base, available, measurements)
+        entry_exclusions.replay(root, m, available, base)
+        entry_derived.verify(root, m, base, available)
     inputs = {
         name: files[name]
         for name in intake_pixels.files(doc)

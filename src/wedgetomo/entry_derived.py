@@ -106,9 +106,7 @@ def _individual(
             outputs.keys() == {role, "record.json"}, "missing or unknown table product"
         )
         result["table_sha256"] = outputs[role].sha256
-    elif op == "wedge.exclude":
-        require(outputs.keys() == {"record.json"}, "unexpected exclusion product")
-    else:
+    elif op != "wedge.exclude":
         raise ValueError("unrecognized scientific product")
     return "science-result", result
 
@@ -183,7 +181,7 @@ def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None
     )
 
 
-def _integrated(
+def integrated(
     root: Path, member: s.Member, available: set[str]
 ) -> tuple[s.Treatment, ...]:
     acq = member.acquisition
@@ -249,7 +247,7 @@ def _integrated(
     return image_steps.integration_history(gain, acq, factor)
 
 
-def _perpendicular(
+def perpendicular(
     root: Path, member: s.Member, available: set[str], measurements: Record | None
 ) -> None:
     """Check the exact on-disk permutation without trusting paths from the document."""
@@ -267,7 +265,9 @@ def _perpendicular(
     )
     tilt_job.check_geometry(cfg)
     require(
-        volume.producer in ("tilt", "tilt-gpu")
+        volume.asset == tilt_job.VOLUME
+        and member.density is not None
+        and volume.producer in ("tilt", "tilt-gpu")
         and volume.algorithm == "linear filtered backprojection"
         and volume.weighting == "unweighted"
         and volume.filter == s.RAMP
@@ -373,22 +373,63 @@ def _perpendicular(
                 )
 
 
+def _products(m: s.Member, baseline: s.Member) -> None:
+    """Account for all stored images, controls and intermediate products."""
+    from . import entry_exclusions, tilt_job
+
+    expected = {r.role: (r.kind, r.branch) for r in baseline.assets}
+    expected.update(
+        (r.role, ("metadata", "unknown")) for r in entry_exclusions.records(m)
+    )
+    if baseline.stage == "movies" and m.stage != "movies":
+        for i in range(len(m.views)):
+            expected[f"sum-{i:04}.mrc"] = ("view", "unweighted")
+    if m.stack and not baseline.stack:
+        require(
+            baseline.stage in ("movies", "views") and m.stack == "stack.mrc",
+            "unexpected assembled stack",
+        )
+        expected["stack.mrc"] = ("stack", "unweighted")
+    if m.aligned and not baseline.aligned:
+        require(
+            baseline.fit
+            and (
+                m.aligned == "aligned.mrc" or m.volume and m.aligned == tilt_job.INPUT
+            ),
+            "unexpected resampled projection role",
+        )
+        expected[m.aligned] = ("aligned", "unweighted")
+    if m.volume and not baseline.volume:
+        expected[tilt_job.VOLUME] = ("volume", "unweighted")
+        expected[tilt_job.INPUT] = ("aligned", "unweighted")
+        native = [tilt_job.RAW, tilt_job.LOG, tilt_job.TILT, tilt_job.ANGLES]
+        if m.volume.producer == "tilt-gpu":
+            from . import cuda_events
+
+            native.extend((cuda_events.REPORT, cuda_events.TRACE))
+        expected.update((name, ("native", "unknown")) for name in native)
+    require(
+        expected == {r.role: (r.kind, r.branch) for r in m.assets},
+        "missing or unexpected scientific product role, kind or branch",
+    )
+
+
 def verify(
     root: Path,
     m: s.Member,
     baseline: s.Member,
     available: set[str],
-    measurements: Record | None = None,
 ) -> None:
     """Account for each additional correction since intake, including in sets."""
+    _products(m, baseline)
     history = baseline.history
     if baseline.stage == "movies" and m.stage != "movies":
-        history += _integrated(root, m, available)
+        history += integrated(root, m, available)
     if baseline.fit and m.aligned:
         history += (image_steps.resampling_history(),)
-    if m.volume and m.volume.asset == "reconstruction.mrc":
+    if m.volume and not baseline.volume:
+        require(m.volume.asset == "reconstruction.mrc", "unrecognized derived volume")
         history += (s.radial_filter(),)
-        _perpendicular(root, m, available, measurements)
     require(
         [snapshot.canonical(x) for x in history]
         == [snapshot.canonical(x) for x in m.history],

@@ -1033,9 +1033,15 @@ def capture(
             root, db, revision, row["kind"], json.loads(row["metadata"]), pins, outputs
         )
     table = {a.role: a for a in outputs}
+    from . import entry_contract
+
+    members = tuple(bind(m, outputs) for m in payload.members)
+    execution = payload.execution or _execution(row["operation"], plan)
+    if not payload.transferred_from:
+        execution = entry_contract.record(execution, members)
     provenance = s.Provenance(
         source=source,
-        execution=payload.execution or _execution(row["operation"], plan),
+        execution=execution,
         pins=tuple(_pin(db, role, rid) for role, rid in pins.items()),
         outputs=outputs,
         transferred_from=payload.transferred_from,
@@ -1046,6 +1052,4 @@ def capture(
             tuple(_bind(a, table) for a in group) for group in payload.upstream_outputs
         ),
     )
-    return Snapshot.freeze(
-        provenance, tuple(bind(m, outputs) for m in payload.members), payload.blocks
-    )
+    return Snapshot.freeze(provenance, members, payload.blocks)

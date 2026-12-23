@@ -9,6 +9,7 @@ from . import (
     __version__,
     catalog,
     entry,
+    entry_contract,
     falcon,
     intake_pixels,
     intake_records,
@@ -209,7 +210,9 @@ def plan(c: Recipe) -> Record:
         Path(data.options.assets), data.document, data.files, pixels=True
     )
     if not isinstance(data.document.source, entry.Eer):
-        intake_records.regular(data.document, data.assets(), density)
+        entry_contract.chronology(
+            intake_records.regular(data.document, data.assets(), density)
+        )
     return {
         "commands": [],
         "outputs": [],
@@ -371,30 +374,17 @@ def _verify_eer(data: Inputs, item: entry.Eer, product: Product) -> falcon.Reado
         raise ValueError("missing EER acquisition")
     info = falcon.Readout.model_validate(acq.readout.model_dump())
     with snapshot.open_asset(Path(data.options.assets), data.files["movie.eer"]) as f:
-        layout = falcon.layout(f, item.expected_frames)
+        entry_contract.check_frames(f, info)
     require(
-        info.header == layout.header
+        len(info.frames) == item.expected_frames
         and info.pitch_A == item.pitch_A
         and info.allocation == item.allocation
         and info.nominal_e_A2 == item.nominal_e_A2
-        and info.group_size == item.group_size
-        and all(
-            s.stamp == frame.timestamp and s.dose == frame.dose_e_pixel
-            for s, frame in zip(layout.strips, info.frames, strict=True)
-        ),
+        and info.group_size == item.group_size,
         "EER header or frames changed",
     )
     with product.files[HISTOGRAM].open("rb") as f:
-        planes = pixelio.mrc_planes(
-            f, falcon.XY, len(info.groups), info.pitch_A, mode=6
-        )
-        for group, plane in zip(info.groups, planes, strict=True):
-            require(
-                pixelio.plane_sha256(plane) == group.sha256
-                and int(plane.sum()) == group.events
-                and not (plane > group.stop - group.start).any(),
-                "EER histogram disagrees with recorded group",
-            )
+        entry_contract.check_histogram(f, info)
     return info
 
 

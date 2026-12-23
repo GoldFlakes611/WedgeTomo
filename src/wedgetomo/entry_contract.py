@@ -1,0 +1,371 @@
+"""Portable intake evidence. Paths may move, ordered exposures and pixel identities may not."""
+
+import hashlib
+import math
+from pathlib import Path
+from typing import BinaryIO
+
+from . import entry, falcon, intake_pixels, intake_records, mdoc, pixelio, snapshot
+from . import science as s
+from .bundle import parse_json
+from .geometry import require
+from .intake_pixels import HISTOGRAM, MANIFEST
+from .storage import encode
+
+RECORDS = "intake_series_sha256"
+
+
+def _token(m: s.Member) -> str:
+    """Bind scientific fields and role content independently of the storage locator."""
+    fields = m.model_dump(mode="json", exclude={"assets"})
+    fields["assets"] = [
+        a.model_dump(mode="json", include={"role", "kind", "branch", "size", "sha256"})
+        for a in m.assets
+    ]
+    return snapshot.fingerprint(encode(fields))
+
+
+def record(execution: s.Execution, members: tuple[s.Member, ...]) -> s.Execution:
+    if not any(MANIFEST in m.resources() for m in members):
+        return execution
+    seals = tuple(_token(m) if MANIFEST in m.resources() else "-" for m in members)
+    settings = (*execution.effective, s.Setting(name=RECORDS, value=seals))
+    return s.Execution.model_validate({**execution.model_dump(), "effective": settings})
+
+
+def chronology(m: s.Member) -> None:
+    """Tighter than the historical MDOC precision for the explicit intake format."""
+    ledger = m.views
+    require(
+        {v.acquisition for v in ledger} == set(range(1, len(ledger) + 1)),
+        "incomplete intake acquisition permutation",
+    )
+    mdoc.check_dose(
+        ((v.acquisition or 0, v.prior_e_A2, v.dose_e_A2) for v in ledger),
+        rel_tol=1.0e-6,
+    )
+    for v in ledger:
+        if v.frames and v.frames.uniform_e_A2 is not None:
+            require(
+                v.dose_e_A2 is not None
+                and math.isclose(
+                    v.frames.uniform_e_A2 * v.frames.count, v.dose_e_A2, rel_tol=1.0e-6
+                ),
+                "uniform frame dose disagrees with intake exposure",
+            )
+        if v.frames and v.frames.dose_e_A2 is not None:
+            require(
+                v.dose_e_A2 is not None
+                and math.isclose(
+                    math.fsum(v.frames.dose_e_A2), v.dose_e_A2, rel_tol=1.0e-6
+                ),
+                "frame doses disagree with intake exposure",
+            )
+
+
+def _intrinsic(m: s.Member) -> None:
+    chronology(m)
+    files = m.resources()
+    require(files[MANIFEST].kind == "metadata", "missing intake document")
+    ids = tuple(v.id for v in m.views)
+    require(
+        m.included == tuple(v.id for v in m.views if not v.exclusion),
+        "intake selection changed projection order",
+    )
+    for ordered in (m.stack_ids, m.aligned_ids):
+        original = set(ordered)
+        require(
+            tuple(i for i in ids if i in original) == ordered,
+            "stack order disagrees with intake ledger",
+        )
+    if m.fit and m.fit.transforms == MANIFEST:
+        require(
+            m.stack == "stack.mrc"
+            and m.stack_ids == ids
+            and m.fit.method == "source-to-aligned-centered-px"
+            and all(
+                v.transform is not None
+                and v.transform_state == "known"
+                and v.projection_A
+                for v in m.views
+            ),
+            "incomplete fitted intake geometry",
+        )
+    if m.volume and m.volume.asset == "volume.mrc":
+        require(
+            m.volume.parents == ((files[m.aligned].sha256,) if m.aligned else ())
+            and m.density is not None,
+            "invalid intake volume parent",
+        )
+
+
+def _direct(
+    execution: s.Execution, m: s.Member, outputs: tuple[s.Resource, ...]
+) -> None:
+    files = m.resources()
+    acq = m.acquisition
+    profile = "eer" if isinstance(acq, s.FalconAcquisition) else m.stage
+    pitch = m.density.grid.angpix if m.density else m.frame.angpix if m.frame else None
+    expected: tuple[s.Setting, ...] = (
+        s.Setting(name="profile", value=profile),
+        s.Setting(name="intake_sha256", value=files[MANIFEST].sha256),
+        s.Setting(name="pitch", value=pitch, unit="Å/px"),
+    )
+    if isinstance(acq, s.FalconAcquisition):
+        r = acq.readout
+        expected += (
+            s.Setting(name="group_size", value=r.group_size, unit="frames"),
+            s.Setting(name="allocation", value=r.allocation),
+            s.Setting(name="nominal", value=r.nominal_e_A2, unit="e/Å²"),
+        )
+    require(
+        pitch
+        and execution.adapter == "wedge.intake/1"
+        and execution.producer == "wedgetomo"
+        and execution.verdict == "fully-supported"
+        and not execution.commands
+        and execution.requested == expected
+        and execution.effective[:-1] == expected,
+        "intake profile or settings disagree with series",
+    )
+    table = {a.role: a for a in outputs}
+    require(
+        table.keys() == files.keys() | {"record.json"}
+        and all(
+            (a.path, a.sha256, a.size)
+            == (table[n].path, table[n].sha256, table[n].size)
+            for n, a in files.items()
+        ),
+        "intake output bindings do not match series",
+    )
+
+
+def check(header: snapshot.Header, m: s.Member, index: int) -> None:
+    p = header.provenance
+    execution = (*p.upstream, p.execution)[0]
+    attached = MANIFEST in m.resources()
+    settings = tuple(t for t in execution.effective if t.name == RECORDS)
+    if execution.operation == "intake":
+        require(
+            attached
+            and len(header.members) == 1
+            and not p.missing
+            and not (*p.upstream_pins, p.pins)[0],
+            "missing direct intake series",
+        )
+        _direct(execution, m, (*p.upstream_outputs, p.outputs)[0])
+    if execution.operation == "wedge.resample":
+        require(
+            m.aligned_ids == m.included and m.aligned is not None,
+            "applied stack does not match selected view order",
+        )
+    if execution.operation == "wedge.stack":
+        require(
+            m.stack_ids == m.included and m.stack is not None,
+            "assembled stack does not match selected view order",
+        )
+    if not attached and not settings:
+        return
+    if attached:
+        _intrinsic(m)
+    require(
+        len(settings) == 1
+        and isinstance(settings[0].value, tuple)
+        and len(settings[0].value) == len(header.members)
+        and settings[0].value[index] == (_token(m) if attached else "-"),
+        "intake series differs from its recorded execution",
+    )
+
+
+def check_histogram(f: BinaryIO, info: falcon.Readout) -> None:
+    planes = pixelio.mrc_planes(f, falcon.XY, len(info.groups), info.pitch_A, mode=6)
+    for group, plane in zip(info.groups, planes, strict=True):
+        require(
+            pixelio.plane_sha256(plane) == group.sha256
+            and int(plane.sum()) == group.events
+            and not (plane > group.stop - group.start).any(),
+            "EER histogram disagrees with recorded group",
+        )
+
+
+def check_frames(f: BinaryIO, info: falcon.Readout) -> None:
+    layout = falcon.layout(f, info.header.frame_count)
+    require(
+        info.header == layout.header
+        and all(
+            strip.stamp == frame.timestamp and strip.dose == frame.dose_e_pixel
+            for strip, frame in zip(layout.strips, info.frames, strict=True)
+        ),
+        "EER header or frames changed",
+    )
+
+
+def _original(root: Path, member: s.Member) -> entry.Request:
+    from .intake import MAX_MANIFEST
+
+    files = member.resources()
+    with snapshot.open_asset(root, files[MANIFEST]) as f:
+        raw = f.read(MAX_MANIFEST + 1)
+    require(
+        len(raw) <= MAX_MANIFEST
+        and hashlib.sha256(raw).hexdigest() == files[MANIFEST].sha256,
+        "intake document missing or changed",
+    )
+    parse_json(raw.decode("utf8"))
+    doc = entry.Request.model_validate_json(raw)
+    require(doc.series == member.series, "changed intake identity")
+    for role, source in intake_pixels.files(doc).items():
+        asset = files.get(role)
+        require(
+            asset is not None
+            and asset.origin
+            and asset.origin.path == source.path
+            and (asset.kind, asset.branch, asset.sha256)
+            == (source.kind, source.branch, source.sha256),
+            "stored pixel bindings differ from intake",
+        )
+    return doc
+
+
+def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
+    item = doc.source
+    if isinstance(item, entry.Eer):
+        if not isinstance(m.acquisition, s.FalconAcquisition):
+            raise ValueError("missing EER acquisition")
+        r = m.acquisition.readout
+        require(
+            (
+                item.pitch_A,
+                item.expected_frames,
+                item.group_size,
+                item.allocation,
+                item.nominal_e_A2,
+            )
+            == (
+                r.pitch_A,
+                r.header.frame_count,
+                r.group_size,
+                r.allocation,
+                r.nominal_e_A2,
+            ),
+            "EER grouping or exposure differs from intake",
+        )
+        return intake_records.detector(doc.series, item, m.assets, r)
+    original = intake_pixels.files(doc)
+    assets = tuple(a for a in m.assets if a.role in original or a.role == MANIFEST)
+    density = m.density if isinstance(item, entry.Volume) else None
+    if isinstance(item, entry.Volume):
+        require(
+            density
+            and (density.grid.shape_xyz, density.grid.angpix, density.grid.origin_A)
+            == (item.shape_xyz, item.pitch_A, item.origin_A),
+            "intake volume geometry differs from original",
+        )
+    return intake_records.regular(doc, assets, density)
+
+
+def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
+    """Compare immutable original fields while permitting later exclusions and products."""
+    if direct or baseline.stage in ("context", "volume"):
+        require(m == baseline, "intake metadata differs from source document")
+        return
+    require(
+        m.gain == baseline.gain
+        and m.optics == baseline.optics
+        and m.axis_deg == baseline.axis_deg
+        and (baseline.stage == "movies" or m.frame == baseline.frame)
+        and len(m.views) == len(baseline.views)
+        and m.history[: len(baseline.history)] == baseline.history
+        and (not baseline.fit or m.fit == baseline.fit)
+        and (
+            not baseline.stack
+            or (m.stack, m.stack_ids) == (baseline.stack, baseline.stack_ids)
+        )
+        and (
+            not baseline.aligned
+            or (m.aligned, m.aligned_ids) == (baseline.aligned, baseline.aligned_ids)
+        ),
+        "original calibration, stack, fit or corrections changed",
+    )
+    if isinstance(baseline.acquisition, s.MovieAcquisition):
+        acq = m.acquisition
+        require(
+            isinstance(acq, s.MovieAcquisition)
+            and acq.model_copy(
+                update={"prepared": baseline.acquisition.prepared, "binning": 1.0}
+            )
+            == baseline.acquisition,
+            "movie acquisition changed",
+        )
+    for v, src in zip(m.views, baseline.views, strict=True):
+        fields = (
+            "id",
+            "exposure",
+            "section",
+            "acquisition",
+            "nominal_deg",
+            "frames",
+            "source_label",
+            "prior_e_A2",
+            "dose_e_A2",
+            "acquired_local",
+        )
+        require(
+            all(getattr(v, k) == getattr(src, k) for k in fields)
+            and (src.exclusion is None or v.exclusion == src.exclusion)
+            and (not src.plane_sha256 or src.plane_sha256 == v.plane_sha256)
+            and (not src.image or src.image == v.image)
+            and (not src.transform or src.transform == v.transform)
+            and (not src.projection_A or src.projection_A == v.projection_A),
+            "exposure identity or original mapping changed",
+        )
+
+
+def verify_assets(
+    root: Path, m: s.Member, available: set[str], *, direct: bool
+) -> None:
+    """Use only verified relative resources. Never open paths named inside a manifest."""
+    files = m.resources()
+    if MANIFEST not in files:
+        return
+    if m.volume and m.density and files[m.volume.asset].path in available:
+        from . import maps
+
+        grid = m.density.grid
+        with snapshot.open_asset(root, files[m.volume.asset]) as f:
+            actual = maps.inspect_stream(
+                f, mask=False, angpix=grid.angpix, origin_A=grid.origin_A
+            )
+        require(
+            actual == m.density, "transferred density or physical grid differs from MRC"
+        )
+    if isinstance(m.acquisition, s.FalconAcquisition):
+        info = m.acquisition.readout
+        require(
+            info.histogram == HISTOGRAM and info.movie == "movie.eer",
+            "unexpected detector roles",
+        )
+        if files[HISTOGRAM].path in available:
+            with snapshot.open_asset(root, files[HISTOGRAM]) as f:
+                check_histogram(f, info)
+        if files[info.movie].path in available:
+            with snapshot.open_asset(root, files[info.movie]) as f:
+                check_frames(f, info)
+    if files[MANIFEST].path not in available:
+        return
+    doc = _original(root, m)
+    base = _baseline(m, doc)
+    match(m, base, direct=direct)
+    inputs = {
+        name: files[name]
+        for name in intake_pixels.files(doc)
+        if files[name].path in available
+    }
+    # Metadata transfer remains usable without the optional TIFF decoder.
+    density = intake_pixels.inspect(
+        root, doc, inputs, pixels=not isinstance(doc.source, entry.Movies)
+    )
+    if density:
+        require(
+            density == m.density, "transfer disagrees with volume header or statistics"
+        )

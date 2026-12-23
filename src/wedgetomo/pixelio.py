@@ -5,6 +5,7 @@ import math
 import os
 import struct
 from collections.abc import Iterable, Iterator
+from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -226,6 +227,61 @@ def _end_code(encoded: bytes) -> bytes:
     return revised.to_bytes(len(encoded), "big")
 
 
+@lru_cache(maxsize=32)
+def _positions(
+    width: int, start: int
+) -> tuple[NDArray[np.intp], NDArray[np.uint32], NDArray[np.uint32]]:
+    """MSB-first windows within one run of constant code width."""
+    count = {9: 254, 10: 512, 11: 1024, 12: 2049}[width]
+    offset = np.arange(count, dtype=np.intp) * width + start
+    shifts = (32 - width - offset % 8).astype(np.uint32)
+    # TIFF uses early change. After the first literal, each symbol adds
+    # one dictionary entry. A symbol may reference that entry immediately.
+    limit = np.arange(count, dtype=np.uint32) + (
+        257 if width == 9 else (1 << (width - 1)) - 1
+    )
+    return offset // 8, shifts, limit
+
+
+def _strip(encoded: bytes) -> bytes:
+    """Walk to the first LZW EOI even when the codec ignores trailing symbols."""
+    require(
+        len(encoded) >= 3 and int.from_bytes(encoded[:2], "big") >> 7 == 256,
+        "malformed LZW strip boundary",
+    )
+    data = _end_code(encoded)
+    words = np.ndarray((len(data),), dtype=">u4", buffer=data + b"\0" * 3, strides=(1,))
+    pos, width = 9, 9
+    while True:
+        indices, shifts, limit = _positions(width, pos % 8)
+        count = min(len(indices), (len(data) * 8 - pos) // width)
+        require(count > 0, "missing LZW end code")
+        locations = indices[:count] + pos // 8
+        codes = (words[locations] >> shifts[:count]) & ((1 << width) - 1)
+        stops = np.flatnonzero((codes & ~np.uint32(1)) == 256)
+        size = int(stops[0]) if stops.size else count
+        require(not np.any(codes[:size] > limit[:size]), "invalid LZW dictionary index")
+        pos += size * width
+        if stops.size:
+            pos += width
+            if codes[size] == 257:
+                # The pinned imagecodecs encoder writes one all-zero byte
+                # when the last bit of EOI lies on a byte boundary.
+                pad = len(data) * 8 - pos
+                require(
+                    0 <= pad <= 8 and data[-1] & ((1 << pad) - 1) == 0,
+                    "trailing LZW symbols or padding",
+                )
+                return data
+            require(size or width > 9, "empty LZW code sequence")
+            width = 9
+        else:
+            require(
+                count == len(indices) and width < 12, "missing LZW reset or end code"
+            )
+            width += 1
+
+
 def tiff_planes(source: BinaryIO, xy: XY, count: int) -> Iterator[Plane]:
     """Little-endian TIFF or BigTIFF, unsigned 16-bit grayscale, LZW strips."""
     bounds(xy, count)
@@ -310,15 +366,7 @@ def tiff_planes(source: BinaryIO, xy: XY, count: int) -> Iterator[Plane]:
                     # A decoder may pad a short strip or stop after filling its
                     # destination. Check the clear and end codes as well as the
                     # exact returned length, with space for an excess sample.
-                    tail = int.from_bytes(encoded[-3:], "big")
-                    padding = (tail & -tail).bit_length() - 1
-                    require(
-                        int.from_bytes(encoded[:2], "big") >> 7 == 256
-                        and 0 <= padding <= 8
-                        and (tail >> padding) & 511 == 257,
-                        "malformed LZW strip boundary",
-                    )
-                    decoded = ic.lzw_decode(_end_code(encoded), out=expected_bytes + 2)
+                    decoded = ic.lzw_decode(_strip(encoded), out=expected_bytes + 2)
                     require(
                         len(decoded) == expected_bytes,
                         "short or excess decoded TIFF strip",

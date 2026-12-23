@@ -97,7 +97,11 @@ def _ramp(width: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
             break
         n += 2
     k = np.arange(n // 2 + 1, dtype=np.float64)
-    stop = math.floor(int(np.float32(0.35) * width) * n / width + 0.5) - 1
+    # tilt.cpp:1305–1307 casts the stretch to float before multiplying
+    # by the truncated cutoff bin. Keep that rounding for half-bin ties.
+    stretch = np.float32(n / width)
+    index = np.float32(int(np.float32(0.35) * width)) * stretch
+    stop = math.floor(float(index) + 0.5) - 1
     ramp = np.minimum(k, stop) * np.exp(
         -0.5 * (np.maximum(0, k - stop) / (0.035 * n)) ** 2
     )
@@ -107,7 +111,10 @@ def _ramp(width: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
 
 
 def _weights(angles: tuple[float, ...]) -> NDArray[np.float64]:
-    steps = np.diff(angles)
+    # tilt.cpp:4327 stores the input and radians as floats. Nearby
+    # high tilts lose significant precision when forming increments.
+    radians = np.asarray(angles, dtype=np.float32) * np.float32(math.pi / 180)
+    steps = np.diff(radians.astype(np.float64))
     # The nearest left and right increments each have three times the
     # coefficient of their immediate neighbours. Renormalize at both ends.
     kernel = np.array([1.0, 3.0, 3.0, 1.0])
@@ -128,11 +135,11 @@ def sample(
     w, h = frame.xy
     header(raw, frame, depth)
     ix = np.linspace(w * 0.23, w * 0.73, 7).astype(int)
-    iy = np.linspace(0, h - 1, 7).astype(int)
+    anchor = np.linspace(0, h - 1, 7).astype(int)
     dz = min(w / 6, (depth - 1) / 2)
     iz = np.unique(np.rint(np.linspace(-dz, dz, 7) + (depth - 1) / 2).astype(int))
     x, z = ix - (w - 1) / 2, iz - (depth - 1) / 2
-    expected = np.zeros((len(iy), len(iz), len(ix)), np.float64)
+    expected = np.zeros((h, len(iz), len(ix)), np.float64)
     ramp, pad = _ramp(w)
     with mrcfile.mmap(projections, mode="r") as orig:
         require(
@@ -141,10 +148,6 @@ def sample(
         for index, (theta, weight) in enumerate(
             zip(np.deg2rad(angles), _weights(angles), strict=True)
         ):
-            rows = orig.data[index, iy, :].astype(np.float64)
-            edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
-            spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
-            filtered = np.fft.irfft(spectrum * ramp)[:, :w]
             u = (
                 x[None, :] * math.cos(theta)
                 + z[:, None] * math.sin(theta)
@@ -152,12 +155,20 @@ def sample(
             )
             start = np.floor(u).astype(int)
             t = u - start
-            expected += weight * (
-                (1 - t) * filtered[:, start] + t * filtered[:, start + 1]
-            )
+            # Use bounded strips, covering every row even when all seven
+            # original Y positions happen to miss the specimen.
+            for first in range(0, h, 128):
+                slab = slice(first, first + 128)
+                rows = orig.data[index, slab, :].astype(np.float64)
+                edge = rows[:, 0:1] * pad + rows[:, -1:] * (1.0 - pad)
+                spectrum = np.fft.rfft(np.concatenate((rows, edge), axis=1))
+                filtered = np.fft.irfft(spectrum * ramp)[:, :w]
+                expected[slab] += weight * (
+                    (1 - t) * filtered[:, start] + t * filtered[:, start + 1]
+                )
     expected /= len(angles)
     with mrcfile.mmap(raw, mode="r") as rec:
-        observed = rec.data[np.ix_(iy, depth - 1 - iz, ix)].astype(np.float64)
+        observed = rec.data[np.ix_(np.arange(h), depth - 1 - iz, ix)].astype(np.float64)
         low, high = float(rec.data.min()), float(rec.data.max())
         require(
             math.isfinite(low)
@@ -175,14 +186,18 @@ def sample(
     err = (observed - expected) / scale
     worst = float(np.abs(err).max())
     rms = float(np.sqrt(np.mean(err * err)))
+    anchor_rms = float(np.sqrt(np.mean(err[anchor] ** 2)))
     require(
-        worst <= 0.001 and rms <= 0.0002,
-        f"IMOD linear backprojection disagrees with projection ledger (peak {worst:.6g}, RMS {rms:.6g})",
+        worst <= 0.001
+        and max(rms, anchor_rms) <= 0.0002
+        and np.abs(expected).max() > 0.001 * scale,
+        f"IMOD linear backprojection disagrees with projection ledger (peak {worst:.6g}, RMS {rms:.6g}, anchor RMS {anchor_rms:.6g})",
     )
     return dict(
         samples=expected.size,
         peak_error=worst,
         rms_error=rms,
+        anchor_rms_error=anchor_rms,
         minimum=low,
         maximum=high,
     )

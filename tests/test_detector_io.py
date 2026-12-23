@@ -278,3 +278,37 @@ def test_misplaced_hit_with_correct_tail_count_and_dose():
     raster.ravel()[32:34] = (False, True)
     with pytest.raises(ValueError, match="detector addresses"):
         falcon.check_coverage(raw, raster)
+
+
+@pytest.mark.parametrize("tail", [b"\x01\x01", b"\x34\x51\xff\x01\x01", b"\0\0"])
+def test_lzw_trailing_stream_after_genuine_end(project, tmp_path, tail):
+    tf = codecs()
+    root = tmp_path / "movie"
+    doc = document(root, tiff=True)
+    info = doc["source"]["movies"][0]["file"]
+    path = root / info["path"]
+    with tf.TiffFile(path) as t:
+        last = t.pages[-1]
+        tag = last.tags[279]
+        assert tag.dtype in (3, 4)
+        fmt = "<H" if tag.dtype == 3 else "<I"
+        offset = tag.valueoffset + struct.calcsize(fmt) * (len(last.databytecounts) - 1)
+        count = last.databytecounts[-1]
+        assert last.dataoffsets[-1] + count == path.stat().st_size
+    raw = bytearray(path.read_bytes()) + tail
+    struct.pack_into(fmt, raw, offset, count + len(tail))
+    path.write_bytes(raw)
+    info["sha256"] = hashlib.sha256(raw).hexdigest()
+    with pytest.raises(ValueError, match="trailing LZW"):
+        intake.preview(project, write(root, doc))
+
+
+def test_lzw_reset_and_many_width_transitions():
+    codec = pytest.importorskip("imagecodecs")
+    rng = np.random.default_rng(41911)
+    for size in (16, 96, 900, 9000, 65535):
+        values = rng.bytes(size)
+        encoded = codec.lzw_encode(values)
+        assert codec.lzw_decode(pixelio._strip(encoded)) == values
+        with pytest.raises(ValueError):
+            pixelio._strip(encoded + b"\x20\x20")

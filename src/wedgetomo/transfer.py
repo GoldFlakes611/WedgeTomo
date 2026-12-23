@@ -30,6 +30,19 @@ def _bindings(data: snapshot.Snapshot, root: Path | None) -> dict[str, Record]:
     return bindings
 
 
+def _intake(
+    data: snapshot.Snapshot, root: Path | None, bound: dict[str, Record]
+) -> None:
+    if root is not None:
+        from . import entry_contract
+
+        p = data.header.provenance
+        direct = (*p.upstream, p.execution)[0].operation == "intake"
+        present = {name for name, info in bound.items() if info["state"] == "verified"}
+        for member in data.members.values():
+            entry_contract.verify_assets(root, member, present, direct=direct)
+
+
 def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
     options = Transfer.model_validate(c.parameters)
     source = Path(options.source)
@@ -49,6 +62,8 @@ def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
 
 def plan(c: Recipe) -> Record:
     data, bindings = _read(c)
+    directory = Transfer.model_validate(c.parameters).assets
+    _intake(data, Path(directory) if directory else None, bindings)
     provenance = data.header.provenance
     return {
         "kind": "metadata-import",
@@ -182,7 +197,9 @@ def ingest(
     data = snapshot.read(file, expected=expected)
     receipt = digest(file)
     require(expected is None or expected == receipt, "source changed after validation")
-    inventory = snapshot.fingerprint(encode(_bindings(data, root)))
+    bound = _bindings(data, root)
+    _intake(data, root, bound)
+    inventory = snapshot.fingerprint(encode(bound))
     options = Transfer(
         source=str(file),
         sha256=receipt,

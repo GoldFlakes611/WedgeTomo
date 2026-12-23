@@ -163,7 +163,11 @@ class Snapshot:
         for key, block in self.blocks.items():
             require(block.spec.id == key, "block key mismatch")
             block.decode()
+        from . import entry_contract
+
+        indices = {name: i for i, name in enumerate(docs)}
         for member in self.members.values():
+            entry_contract.check(header, member, indices[member.series])
             control = member.check_blocks(self.blocks)
             cpu_contract.check(header.provenance, len(header.members), member, control)
         lengths: dict[str, int] = {}

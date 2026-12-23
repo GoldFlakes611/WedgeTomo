@@ -1,0 +1,210 @@
+"""Independent rehashed snapshot controls for ordered intake and cross-project transfer."""
+
+import hashlib
+import json
+import shutil
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from entry_fixtures import document, write
+from test_intake import publish
+
+from wedgetomo import (
+    entry_contract,
+    metadata,
+    profiles,
+    requests,
+    science,
+    services,
+    snapshot,
+    storage,
+    transfer,
+)
+
+
+def _copy(project: Path, rid: str, folder: Path) -> Path:
+    with storage.transaction(project, reading=True) as db:
+        row = storage.one(db, "SELECT path FROM publications WHERE revision=?", rid)
+        target = folder / (rid + ".wtmd")
+        shutil.copyfile(project / row[0], target)
+    return target
+
+
+def _rewrite(file, mutate, *, new_receipt=False):
+    """Change the scientific statement while repairing both SQLite document digests."""
+
+    def text(doc):
+        return json.dumps(
+            doc,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+    def checksum(doc):
+        return hashlib.sha256(text(doc).encode()).hexdigest()
+
+    with closing(sqlite3.connect(file)) as db:
+        member = json.loads(db.execute("SELECT document FROM member").fetchone()[0])
+        header = json.loads(db.execute("SELECT document FROM header").fetchone()[0])
+        engine = header["provenance"]["execution"]
+        mutate(member, engine)
+        if new_receipt:
+            # A matching semantic receipt still cannot override the original intake.json.
+            changed = science.Member.model_validate_json(text(member))
+            engine["effective"][-1]["value"] = [entry_contract._token(changed)]
+        header["members"][0]["sha256"] = checksum(member)
+        db.execute("UPDATE member SET document=?", (text(member),))
+        db.execute(
+            "UPDATE header SET document=?,sha256=?", (text(header), checksum(header))
+        )
+        db.commit()
+
+
+def _reject(dest, path, source, *, portable=True):
+    if portable:
+        with pytest.raises(ValueError):
+            snapshot.read(path)
+    else:
+        snapshot.read(path)
+    with pytest.raises(ValueError):
+        transfer.ingest(dest, path, assets=source, expected=storage.digest(path))
+    with storage.transaction(dest, reading=True) as db:
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "kind", ["movies", "views", "unaligned", "fitted", "resampled", "volume", "linked"]
+)
+def test_verified_entry_transfer_and_inert_copy(project, tmp_path, kind):
+    base = tmp_path / "source"
+    doc = document(
+        base, "volume" if kind == "linked" else kind, linked=kind == "linked"
+    )
+    rev = publish(project, write(base, doc))
+    path = _copy(project, rev, tmp_path)
+    original = snapshot.read(path)
+    for folder, assets in [("bound", project), ("inert", None)]:
+        target = tmp_path / folder
+        storage.initialize(target, "Receiver")
+        result = transfer.ingest(
+            target, path, assets=assets, expected=storage.digest(path)
+        )
+        assert result["state"] == "succeeded"
+        with storage.transaction(target, reading=True) as db:
+            received = metadata.load(db, result["revision"]).members["setB"]
+        m = original.members["setB"]
+        assert received.views == m.views and received.density == m.density
+        assert all(
+            a.locator == ("portable" if assets else "unresolved")
+            for a in received.assets
+        )
+        assert [a.sha256 for a in received.assets] == [a.sha256 for a in m.assets]
+
+
+@pytest.mark.parametrize(
+    ("kind", "mutate", "new_receipt"),
+    [
+        (
+            "movies",
+            lambda m, e: m["views"][0]["frames"].update(count=6, dose_e_A2=[0.25] * 6),
+            False,
+        ),
+        ("movies", lambda m, e: m["gain"].update(flip_y=not m["gain"]["flip_y"]), True),
+        ("views", lambda m, e: m["views"][0].update(acquisition=100), False),
+        ("unaligned", lambda m, e: m["stack_ids"].reverse(), False),
+        (
+            "fitted",
+            lambda m, e: m["views"][0]["transform"]["rigid"].update(
+                shift_px=[15.0, 0.0]
+            ),
+            False,
+        ),
+        (
+            "fitted",
+            lambda m, e: m["views"][0]["transform"]["rigid"].update(
+                shift_px=[15.0, 0.0]
+            ),
+            True,
+        ),
+        (
+            "fitted",
+            lambda m, e: m["views"][2].update(transform=None, transform_state="absent"),
+            False,
+        ),
+        ("fitted", lambda m, e: e["effective"][0].update(value="resampled"), False),
+        ("fitted", lambda m, e: m.update(history=[]), False),
+        ("volume", lambda m, e: m["volume"]["parents"].append("3" * 64), False),
+        (
+            "linked",
+            lambda m, e: (
+                m["density"]["grid"].update(angpix=9.0),
+                m["volume"].update(voxel_A=[9.0] * 3),
+            ),
+            False,
+        ),
+        ("resampled", lambda m, e: m["aligned_ids"].reverse(), False),
+    ],
+)
+def test_contradictory_entry_snapshot(project, tmp_path, kind, mutate, new_receipt):
+    base = tmp_path / "source"
+    doc = document(
+        base, "volume" if kind == "linked" else kind, linked=kind == "linked"
+    )
+    rev = publish(project, write(base, doc))
+    path = _copy(project, rev, tmp_path)
+    dest = tmp_path / "target"
+    storage.initialize(dest, "Cross")
+    _rewrite(path, mutate, new_receipt=new_receipt)
+    _reject(dest, path, project, portable=not new_receipt)
+
+
+def test_applied_ledger_order_survives_relocation_and_transfer(project, tmp_path):
+    base = tmp_path / "source"
+    rev = publish(project, write(base, document(base, "fitted")))
+    key = "wedge.resample"
+    query = requests.Request(
+        format="wedge.science-request/1",
+        profile=key,
+        inputs=[requests.Target(series="setB", pins={profiles.get(key).role: rev})],
+    )
+    result = services.execute(
+        project, query, expected=services.preview(project, query).receipt
+    )
+    path = _copy(project, result.tasks[0].revision, tmp_path)
+    received = tmp_path / "received"
+    storage.initialize(received, "Relocated")
+    assert transfer.ingest(received, path, assets=project)["state"] == "succeeded"
+    dest = tmp_path / "target"
+    storage.initialize(dest, "Cross")
+    _rewrite(path, lambda m, e: m["aligned_ids"].reverse(), new_receipt=True)
+    _reject(dest, path, project)
+
+
+def test_portable_eer_header_and_histograms(project, tmp_path):
+    from test_detector_io import codecs, eer_file
+
+    codecs()
+    doc = eer_file(tmp_path / "detector.eer")
+    rev = publish(project, write(tmp_path, doc))
+    dest = tmp_path / "target"
+    storage.initialize(dest, "Reader")
+    for name in ("histogram", "nominal", "allocation"):
+        path = _copy(project, rev, tmp_path)
+
+        def mutate(m, execution, name=name):
+            readout = m["acquisition"]["readout"]
+            if name == "histogram":
+                readout["groups"][0]["sha256"] = "c" * 64
+            elif name == "nominal":
+                readout["nominal_e_A2"] = 555.0
+            else:
+                readout["allocation"] = "none"
+                for group in readout["groups"]:
+                    group["allocated_e_A2"] = None
+
+        _rewrite(path, mutate, new_receipt=name == "histogram")
+        _reject(dest, path, project, portable=name != "histogram")

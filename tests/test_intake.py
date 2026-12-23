@@ -395,3 +395,26 @@ def test_volume_exports_are_portable(project, tmp_path, linked):
         separate / member.resources()[member.volume.asset].path
     ).read_bytes() == original
     assert bool(member.views) == linked and member.volume.algorithm is None
+
+
+@pytest.mark.parametrize("tiff", [False, True])
+def test_explicit_frame_dose_and_prior_tolerance(project, tmp_path, tiff):
+    if tiff:
+        pytest.importorskip("imagecodecs")
+        pytest.importorskip("tifffile")
+    root = tmp_path / "source"
+    doc = document(root, tiff=tiff)
+    data = doc["source"]
+    movie = data["movies"][0]
+    del movie["doses_e_A2"]
+    movie["uniform_e_A2"] = 0.500004
+    with pytest.raises(ValueError, match="uniform frame dose"):
+        intake.preview(project, write(root, doc))
+    movie["uniform_e_A2"] = 0.5000004
+    assert intake.preview(project, write(root, doc))["state"] == "preview"
+    data["views"][0]["prior_e_A2"] = 2.24999
+    with pytest.raises(ValueError, match="prior dose"):
+        intake.preview(project, write(root, doc))
+    data["views"][0]["prior_e_A2"] = 2.249999
+    # A known prior is a lower bound on all intervening recorded exposures.
+    assert intake.preview(project, write(root, doc))["state"] == "preview"

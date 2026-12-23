@@ -78,6 +78,7 @@ src/wedgetomo/diagnostics.py
 src/wedgetomo/dispatch.py
 src/wedgetomo/dispatch_files.py
 src/wedgetomo/entry.py
+src/wedgetomo/entry_contract.py
 src/wedgetomo/execution.py
 src/wedgetomo/falcon.py
 src/wedgetomo/fields.py
@@ -156,6 +157,7 @@ tests/test_adapters.py
 tests/test_catalog.py
 tests/test_detector.py
 tests/test_detector_io.py
+tests/test_entry_contract.py
 tests/test_fields.py
 tests/test_fit_report.py
 tests/test_image_steps.py

@@ -1,5 +1,6 @@
 """Fixed global IMOD reconstruction at the G3 projection boundary."""
 
+import hashlib
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,6 +85,8 @@ def parameters(m: s.Member, p: Record) -> Parameters:
     )
     rows = view_order(m)
     angles = tuple(v.effective_deg for v in rows)
+    # Compare the exact fixed-point increments written into angles.tlt.
+    ticks = tuple(int(f"{a:.12f}".replace(".", "")) for a in angles)
     require(
         all(v.projection_A and not (v.transform and v.transform.local) for v in rows),
         "expected fixed single-axis projections without local deformation",
@@ -92,8 +95,8 @@ def parameters(m: s.Member, p: Record) -> Parameters:
         3 <= len(rows) <= 511
         and max(abs(a) for a in angles) <= 85
         and (
-            all(b - a >= 0.001 for a, b in zip(angles, angles[1:], strict=False))
-            or all(a - b >= 0.001 for a, b in zip(angles, angles[1:], strict=False))
+            all(b - a >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
+            or all(a - b >= 10**9 for a, b in zip(ticks, ticks[1:], strict=False))
         ),
         "expected 3 to 511 monotone tilt angles within ±85 degrees, spaced at least 0.001 degree",
     )
@@ -246,7 +249,28 @@ def execute(
         digest(work / INPUT) == prepared.resources()[INPUT].sha256,
         "staged projection pixels changed",
     )
+    # Bind source pixels and controls before crossing the worker boundary.
+    # Execution.run must see these exact bytes even on its first call.
+    staged = {name: ctx.seal(name) for name in (INPUT, TILT, ANGLES)}
+    require(
+        staged[INPUT][-1] == prepared.resources()[INPUT].sha256
+        and all(
+            staged[k][-1] == hashlib.sha256(content.encode("ascii")).hexdigest()
+            for k, content in cfg.controls().items()
+        ),
+        "tilt input or control changed at launch",
+    )
+    ctx.receipts.update(staged)
     text = ctx.run(work / TILT)
+    require(
+        all(ctx.seal(name) == seal for name, seal in staged.items())
+        and all(
+            (work / name).read_bytes() == content.encode("ascii")
+            for name, content in cfg.controls().items()
+        )
+        and digest(work / INPUT) == prepared.resources()[INPUT].sha256,
+        "staged output changed: tilt input or controls",
+    )
     with (work / LOG).open("x", encoding="utf8") as f:
         f.write(text)
     tilt_control.check_log(text, *cfg.frame.xy, cfg.depth)

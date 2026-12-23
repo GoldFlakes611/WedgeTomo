@@ -284,3 +284,94 @@ def test_bad_native_results_cannot_publish(project, tmp_path, monkeypatch, damag
         monkeypatch.setattr(Execution, "run", original)
         retry = services.retry(project, result.batch, ["setB"])
         assert retry.state == "succeeded" and retry.tasks[0].number == 2
+
+
+@native
+@pytest.mark.parametrize("change", ["sign", "subpixel", "cutoff", "depth", "none"])
+def test_signed_readback_outside_uniform_sample_rows(
+    project, tmp_path, monkeypatch, change
+):
+    source = tmp_path / "input"
+
+    def narrow(item):
+        stack = projections()
+        stack[:, :3] = 0
+        stack[:, 6:] = 0
+        item["file"] = mrc(source / "narrow.mrc", stack)
+        for row, image in zip(item["planes"], stack, strict=True):
+            row["sha256"] = sha(image.tobytes())
+
+    source_id = start(project, source, "resampled", narrow)
+    original = Execution.run
+
+    def interfere(ctx, stdin=None):
+        if change in ("sign", "subpixel"):
+            path = ctx.directory / "angles.tlt"
+            angles = np.loadtxt(path)
+            if change == "sign":
+                angles *= -1
+            else:
+                angles[0] += 0.00001
+            np.savetxt(path, angles, fmt="%.12f")
+        if change == "cutoff":
+            stdin.write_text(
+                stdin.read_text().replace("RADIAL .35 .035", "RADIAL .351 .035")
+            )
+        text = original(ctx, stdin)
+        if change == "depth":
+            file = ctx.directory / "tilt-raw.mrc"
+            with mrcfile.mmap(file, mode="r+") as v:
+                v.data[:] = v.data[:, ::-1].copy()
+            ctx.receipts[file.name] = ctx.seal(file.name)
+        return text
+
+    monkeypatch.setattr(Execution, "run", interfere)
+    q = request(source_id)
+    preview = services.preview(project, q)
+    result = services.execute(project, q, expected=preview.receipt)
+    task = result.tasks[0]
+    if change == "none":
+        assert task.revision and result.state == "succeeded"
+    else:
+        assert result.state == "failed" and not task.revision
+        if change == "depth":
+            assert "backprojection disagrees" in task.detail
+        else:
+            assert "staged file changed" in task.detail
+            assert not (project / "runs" / task.attempt / "tilt-raw.mrc").exists()
+
+
+@native
+@pytest.mark.parametrize(
+    "width,angles",
+    [
+        (1000, (-42.0, -29.0, 2.0, 23.0, 38.0)),
+        (1120, (60.0, 33.0, 7.0, -11.0, -40.0)),
+        (1200, (-55.0, -30.0, -22.0, 8.0, 37.0)),
+        (32, (1.0, 1.001, 1.002)),
+        (32, (78.0, 78.0011, 78.0022)),
+    ],
+)
+def test_native_radial_half_bins_and_small_angle_steps(
+    project, tmp_path, width, angles
+):
+    source = tmp_path / "input"
+
+    def replace(item):
+        stack = (
+            np.random.default_rng(65784)
+            .normal(size=(len(angles), H, width))
+            .astype("<f4")
+        )
+        item["file"] = mrc(source / "boundary.mrc", stack)
+        item["xy"] = [width, H]
+        item["views"] = item["views"][: len(angles)]
+        item["planes"] = item["planes"][: len(angles)]
+        for v, p, a, im in zip(
+            item["views"], item["planes"], angles, stack, strict=True
+        ):
+            v.update(tilt_deg=a, exclusion=None)
+            p["sha256"] = sha(im.tobytes())
+
+    source_id = start(project, source, "resampled", replace)
+    run(project, source_id)

@@ -127,14 +127,19 @@ def _dose(row: dict[str, str], frames: int) -> tuple[float | None, float | None]
     return dose, prior
 
 
-def check_dose(observations: Iterable[tuple[int, float | None, float | None]]) -> None:
+def check_dose(
+    observations: Iterable[tuple[int, float | None, float | None]],
+    *,
+    rel_tol: float = 1e-5,
+) -> None:
     """Compare successive known priors with every recorded intervening exposure."""
     start = accumulated = 0.0
     for _, prior, exposure in sorted(observations, key=lambda item: item[0]):
         if prior is not None:
             delta = prior - start
             require(
-                delta >= accumulated or math.isclose(delta, accumulated, rel_tol=1e-5),
+                delta >= accumulated
+                or math.isclose(delta, accumulated, rel_tol=rel_tol),
                 "MDOC prior dose does not cover the preceding exposures",
             )
             start, accumulated = prior, 0.0

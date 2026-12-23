@@ -164,8 +164,8 @@ Run the portable, typing, CPU integration and qualified GPU suites. Reproduce th
 
 | Gate | Status | Evidence to record |
 |---|---|---|
-| G0 | In review | [Operation trace](baseline.md), [protocol](verification.md), local evidence/stage-4/G0 |
-| G1 | Planned | Migration and reader tests |
+| G0 | Re-review after Warp trace validation failures | [Operation trace](baseline.md), [protocol](verification.md), local evidence/stage-4/G0 |
+| G1 | Benchmark re-review, scientific models in progress | Local evidence/stage-4/G1/r2 after reader corrections |
 | G2 | Planned | API and matrix fixtures |
 | G3 | Planned | File profiles and rejection tests |
 | G4 | Planned | Device traces and recovery |

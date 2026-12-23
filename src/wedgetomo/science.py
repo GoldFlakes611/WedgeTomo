@@ -1,0 +1,703 @@
+"""Versioned scientific records. Values and field references have no storage dependencies."""
+
+import math
+from collections.abc import Mapping as Index
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, model_validator
+
+from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
+from .geometry import Point, require
+from .measured import Angle, Asset, Name, Pair, Positive, Record, Sha, Size
+
+Identity = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+Index0 = Annotated[int, Field(ge=0, lt=2**31)]
+Nonnegative = Annotated[float, Field(ge=0)]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+Rotation = Annotated[float, Field(ge=-180, le=180)]
+Scalar = str | float | int | bool | None
+Verdict = Literal["fully-supported", "partially-supported", "unsupported", "unverified"]
+Status = Literal["absent", "unknown", "known"]
+Hand = Literal["positive", "negative", "unknown"]
+
+
+class Setting(Record):
+    name: Name
+    value: Scalar | tuple[Scalar, ...]
+    unit: Name | None = None
+
+
+def _unique(names: tuple[str, ...], label: str) -> None:
+    require(len(names) == len(set(names)), f"duplicate {label}")
+
+
+class Resource(Asset):
+    """Portable locator. Paths are relative to an explicitly supplied asset root."""
+
+    role: Name
+    kind: Literal[
+        "movie",
+        "gain",
+        "view",
+        "stack",
+        "aligned",
+        "volume",
+        "tracks",
+        "native",
+        "metadata",
+        "half",
+        "reference",
+        "mask",
+    ]
+    size: Annotated[int, Field(ge=0, lt=2**63)] | None = None
+    branch: Literal["original", "unweighted", "weighted", "unknown"] = "unknown"
+
+    @model_validator(mode="after")
+    def portable(self) -> Self:
+        require(
+            not self.path.startswith("~") and len(self.path.encode("utf8")) <= 1024,
+            "invalid asset locator",
+        )
+        return self
+
+
+class Window(Record):
+    detector: Detector
+    start_xy: tuple[Index0, Index0]
+    extent_xy: tuple[Dimension, Dimension]
+    flip_x: bool
+    flip_y: bool
+    binning: Positive
+    order: Literal["crop-flip-bin"] = "crop-flip-bin"
+
+    def check(self, target: Detector) -> None:
+        require(
+            all(
+                s + n <= bound and abs(n / self.binning - out) <= 0.500001
+                for s, n, bound, out in zip(
+                    self.start_xy,
+                    self.extent_xy,
+                    self.detector.xy,
+                    target.xy,
+                    strict=True,
+                )
+            )
+            and math.isclose(
+                self.detector.angpix * self.binning, target.angpix, rel_tol=1e-6
+            ),
+            "inconsistent detector window or sampling",
+        )
+
+    def original(self, u: float, v: float) -> Pair:
+        x, y = ((u + 0.5) * self.binning, (v + 0.5) * self.binning)
+        return (
+            self.start_xy[0] + (self.extent_xy[0] - x if self.flip_x else x) - 0.5,
+            self.start_xy[1] + (self.extent_xy[1] - y if self.flip_y else y) - 0.5,
+        )
+
+
+class Frames(Record):
+    """Stable, zero-based frame identities. A group is a half-open frame interval."""
+
+    movie: Name
+    count: Dimension
+    group_size: Dimension = 1
+    dose_e_A2: tuple[Nonnegative, ...] | None = None
+    grouping: Literal["keep-tail"] = "keep-tail"
+
+    @property
+    def groups(self) -> int:
+        return (self.count + self.group_size - 1) // self.group_size
+
+    def group(self, index: int) -> tuple[int, int]:
+        require(type(index) is int and 0 <= index < self.groups, "unknown frame group")
+        first = index * self.group_size
+        return first, min(self.count, first + self.group_size)
+
+    def identity(self, index: int) -> tuple[str, int]:
+        require(type(index) is int and 0 <= index < self.count, "unknown frame")
+        return self.movie, index
+
+    @model_validator(mode="after")
+    def complete(self) -> Self:
+        require(
+            self.dose_e_A2 is None or len(self.dose_e_A2) == self.groups,
+            "incomplete frame dose history",
+        )
+        return self
+
+
+class Gain(Record):
+    asset: Name
+    operation: Literal["multiply", "divide"]
+    transpose: bool
+    flip_x: bool
+    flip_y: bool
+    order: Literal["transpose-flip"] = "transpose-flip"
+
+
+class Trajectory(Record):
+    """Corrective forward displacements per rendered frame or temporal knot."""
+
+    block: Sha
+    basis: Literal["samples", "cubic-bspline"]
+    boundary: Literal["discrete", "clamped"]
+    knots_tyx: tuple[Dimension, Dimension, Dimension]
+    origin_txy: Point
+    step_txy: tuple[Positive, Positive, Positive]
+    coordinates: Literal["group,detector-A"] = "group,detector-A"
+    direction: Literal["add-to-raw"] = "add-to-raw"
+
+    def check(self, spec: ArraySpec, frames: Frames) -> None:
+        require(
+            spec.id == self.block
+            and spec.shape == (*self.knots_tyx, 2)
+            and spec.axes == ("time", "y", "x", "xy")
+            and spec.unit == "Å"
+            and spec.dtype in ("<f8", "<f4"),
+            "incompatible motion block",
+        )
+        if self.basis == "samples":
+            require(
+                self.knots_tyx[0] == frames.groups
+                and self.boundary == "discrete"
+                and self.origin_txy[0] == 0
+                and self.step_txy[0] == 1,
+                "incomplete frame trajectory",
+            )
+        else:
+            require(self.boundary == "clamped", "unknown spline boundary")
+
+
+class Optics(Record):
+    voltage_kV: Positive | None = None
+    cs_mm: Nonnegative | None = None
+    amplitude_contrast: Fraction | None = None
+    defocus_hand: Hand = "unknown"
+    specimen_hand: Hand = "unknown"
+
+
+class Focus(Record):
+    """Positive underfocus in Å. Astigmatism is measured from +column toward +row."""
+
+    u_A: float
+    v_A: float
+    azimuth_deg: Annotated[float, Field(ge=0, lt=180)]
+    phase_rad: float | None
+    gradient_A_per_A: Pair | None
+    evidence: Name
+    convention: Literal["underfocus-positive,U-from-column-to-row"] = (
+        "underfocus-positive,U-from-column-to-row"
+    )
+
+
+class Treatment(Record):
+    operation: Literal[
+        "gain",
+        "motion",
+        "dose",
+        "ctf",
+        "filter",
+        "bin",
+        "resample",
+        "alignment",
+        "crop",
+        "flip",
+        "normalization",
+    ]
+    state: Literal["estimated", "requested", "applied", "unknown"]
+    model: Name
+    branch: Literal["all", "unweighted", "weighted", "volume"] = "all"
+    settings: tuple[Setting, ...] = ()
+    evidence: Name | None = None
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        _unique(tuple(item.name for item in self.settings), "correction setting")
+        require(
+            self.operation != "dose"
+            or self.state != "applied"
+            or self.branch != "unweighted",
+            "unweighted branch cannot be dose weighted",
+        )
+        return self
+
+
+class Metric(Record):
+    name: Name
+    value: float
+    unit: Name
+    population: Name
+    count: Size
+    method: Name
+    uncertainty: Nonnegative | None = None
+
+
+class Tracks(Record):
+    """Sparse tracks are rows of (track index, view index, u, v[, confidence])."""
+
+    block: Sha
+    kind: Literal["bead", "patch"]
+    track_ids: tuple[Name, ...] = Field(min_length=1)
+    view_ids: tuple[Name, ...] = Field(min_length=1)
+    frame: Name
+    confidence: bool = False
+    residual: Name | None = None
+
+    def check(self, block: Block) -> None:
+        import numpy as np
+
+        _unique(self.track_ids, "track ID")
+        _unique(self.view_ids, "track view")
+        spec = block.spec
+        require(
+            spec.id == self.block
+            and spec.axes == ("observation", "column")
+            and spec.dtype == "<f8"
+            and spec.unit
+            == "index,index,px,px" + (",fraction" if self.confidence else "")
+            and spec.shape[1] == (5 if self.confidence else 4),
+            "incompatible track block",
+        )
+        points = block.decode().astype(np.float64, copy=False)
+        ids = points[:, :2]
+        require(
+            np.all(
+                (ids >= 0)
+                & (ids == np.floor(ids))
+                & (ids < [len(self.track_ids), len(self.view_ids)])
+            )
+            and len(np.unique(ids, axis=0)) == len(ids),
+            "invalid track or view indices",
+        )
+        if self.confidence:
+            require(
+                np.all((points[:, 4] >= 0) & (points[:, 4] <= 1)), "invalid confidence"
+            )
+
+
+class Exposure(Record):
+    id: Name
+    exposure: Name
+    acquisition: Index0 | None
+    section: Index0
+    tilt_order: Index0
+    nominal_deg: Angle
+    effective_deg: Angle
+    exclusion: Name | None
+    plane_sha256: Sha | None = None
+    image: Name | None = None
+    frames: Frames | None = None
+    prior_e_A2: Nonnegative | None = None
+    dose_e_A2: Nonnegative | None = None
+    motion: Trajectory | None = None
+    motion_state: Status = "unknown"
+    transform: Mapping | None = None
+    transform_state: Status = "unknown"
+    projection_A: tuple[float, ...] | None = None
+    focus: Focus | None = None
+    confidence: Fraction | None = None
+
+    @model_validator(mode="after")
+    def models(self) -> Self:
+        require(
+            (self.motion is not None) == (self.motion_state == "known")
+            and (self.transform is not None) == (self.transform_state == "known"),
+            "model and known state disagree",
+        )
+        require(
+            self.motion is None or self.frames is not None,
+            "motion lacks frame identities",
+        )
+        if self.projection_A is not None:
+            require(
+                len(self.projection_A) == 8
+                and all(
+                    abs(a - b) <= 1e-10
+                    for a, b in zip(
+                        self.projection_A, projection(self.effective_deg), strict=True
+                    )
+                ),
+                "projection disagrees with single-axis tilt",
+            )
+        if self.frames and self.frames.dose_e_A2 is not None:
+            require(
+                self.dose_e_A2 is not None
+                and math.isclose(
+                    math.fsum(self.frames.dose_e_A2),
+                    self.dose_e_A2,
+                    rel_tol=1e-6,
+                    abs_tol=1e-9,
+                ),
+                "frame doses disagree with view dose",
+            )
+        return self
+
+
+class Volume(Record):
+    asset: Name
+    shape_xyz: tuple[Dimension, Dimension, Dimension]
+    voxel_A: tuple[Positive, Positive, Positive]
+    origin_A: Point | None
+    axes_crs: tuple[int, int, int] = (1, 2, 3)
+    algorithm: Name | None
+    filter: Name | None
+    included: tuple[Name, ...]
+    parents: tuple[Sha, ...]
+    halves: tuple[Name, Name] | None = None
+    convention: Literal["first-voxel-center"] = "first-voxel-center"
+
+    @model_validator(mode="after")
+    def unique(self) -> Self:
+        require(
+            sorted(abs(i) for i in self.axes_crs) == [1, 2, 3],
+            "invalid signed volume axes",
+        )
+        _unique(self.included, "included view")
+        if self.halves:
+            _unique((self.asset, *self.halves), "half-set asset")
+        return self
+
+    def physical(self, c: float, r: float, s: float) -> Point:
+        if self.origin_A is None:
+            raise ValueError("unknown volume origin")
+        result = list(self.origin_A)
+        for axis, value in zip(self.axes_crs, (c, r, s), strict=True):
+            k = abs(axis) - 1
+            result[k] += value * self.voxel_A[k] * (1 if axis > 0 else -1)
+        return result[0], result[1], result[2]
+
+
+class Member(Record):
+    """One isolated series, or one explicitly unlinked map or legacy record."""
+
+    schema_id: Literal["wedge.series/1"] = "wedge.series/1"
+    series: Name
+    stage: Literal[
+        "acquisition",
+        "movies",
+        "views",
+        "unaligned",
+        "fitted",
+        "resampled",
+        "volume",
+        "context",
+    ]
+    assets: tuple[Resource, ...]
+    views: tuple[Exposure, ...] = Field(default=(), max_length=100000)
+    frame: Detector | None = None
+    window: Window | None = None
+    gain: Gain | None = None
+    optics: Optics = Optics()
+    stack: Name | None = None
+    stack_ids: tuple[Name, ...] = ()
+    projection_ids: tuple[Name, ...] = ()
+    axis_deg: Rotation | None = None
+    aligned: Name | None = None
+    tracks: tuple[Tracks, ...] = ()
+    history: tuple[Treatment, ...] = ()
+    metrics: tuple[Metric, ...] = ()
+    volume: Volume | None = None
+    gaps: tuple[Name, ...] = ()
+    coordinates: Literal["xyz-right-handed,tilt-y-positive-z-to-x"] = (
+        "xyz-right-handed,tilt-y-positive-z-to-x"
+    )
+
+    @property
+    def included(self) -> tuple[str, ...]:
+        return self.projection_ids or tuple(
+            v.id for v in self.views if v.exclusion is None
+        )
+
+    def resources(self) -> dict[str, Resource]:
+        return {a.role: a for a in self.assets}
+
+    def applied(self, branch: str) -> tuple[str, ...]:
+        return tuple(
+            t.operation
+            for t in self.history
+            if t.state == "applied" and t.branch in ("all", branch)
+        )
+
+    def block_ids(self) -> tuple[str, ...]:
+        ids = {t.block for t in self.tracks}
+        for view in self.views:
+            if view.transform and view.transform.local:
+                ids.add(view.transform.local.block)
+            if view.motion:
+                ids.add(view.motion.block)
+        return tuple(sorted(ids))
+
+    def check_blocks(self, blocks: Index[str, Block]) -> None:
+        require(all(k in blocks for k in self.block_ids()), "missing scientific block")
+        for t in self.tracks:
+            t.check(blocks[t.block])
+        for view in self.views:
+            if view.transform and view.transform.local:
+                field = view.transform.local
+                field.check(blocks[field.block].spec)
+            if view.motion and view.frames:
+                view.motion.check(blocks[view.motion.block].spec, view.frames)
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        _unique(self.projection_ids, "projection identity")
+        require(
+            set(self.included) == {v.id for v in self.views if v.exclusion is None},
+            "projection selection disagrees with exclusions",
+        )
+        files = self.resources()
+        require(len(files) == len(self.assets), "duplicate asset role")
+        paths: dict[str, str] = {}
+        for file in self.assets:
+            require(
+                paths.setdefault(file.path, file.sha256) == file.sha256,
+                "conflicting asset identity",
+            )
+        if self.window:
+            require(self.frame is not None, "window lacks output frame")
+            if self.frame is not None:
+                self.window.check(self.frame)
+        if self.gain:
+            require(
+                self.gain.asset in files and files[self.gain.asset].kind == "gain",
+                "missing gain",
+            )
+        for branch in ("unweighted", "weighted", "volume"):
+            applied = self.applied(branch)
+            _unique(applied, "applied correction")
+            if "motion" in applied and "gain" in applied:
+                require(
+                    applied.index("gain") < applied.index("motion"), "gain after motion"
+                )
+        for treatment in self.history:
+            require(
+                treatment.evidence is None or treatment.evidence in files,
+                "missing correction evidence",
+            )
+        if self.stage not in ("context", "volume"):
+            require(
+                self.views and self.frame and self.included,
+                "empty view ledger or frame",
+            )
+        if self.views:
+            self._ledger(files)
+        if self.stack is not None:
+            require(
+                self.stack in files
+                and files[self.stack].kind == "stack"
+                and set(self.included)
+                <= set(self.stack_ids)
+                <= {v.id for v in self.views},
+                "incomplete stack identity mapping",
+            )
+            _unique(self.stack_ids, "stack view")
+        else:
+            require(not self.stack_ids, "unexpected stack identities")
+        if self.aligned is not None:
+            require(
+                self.aligned in files and files[self.aligned].kind == "aligned",
+                "missing aligned stack",
+            )
+        if self.stage == "unaligned":
+            require(
+                self.stack
+                and not self.aligned
+                and not any(v.transform for v in self.views),
+                "expected unaligned stack",
+            )
+        if self.stage == "fitted":
+            require(
+                self.stack and all(v.transform for v in self.views if not v.exclusion),
+                "fitted series requires source pixels and transforms",
+            )
+        if self.stage == "resampled":
+            require(
+                self.aligned
+                and not self.stack
+                and "alignment" in self.applied("unweighted"),
+                "resampled series requires applied alignment",
+            )
+        require(
+            (self.volume is not None) == (self.stage == "volume"),
+            "volume stage mismatch",
+        )
+        if self.volume:
+            require(
+                self.volume.asset in files
+                and files[self.volume.asset].kind == "volume",
+                "missing volume asset",
+            )
+            require(
+                self.volume.included == self.included, "volume and view order disagree"
+            )
+            if self.volume.halves:
+                require(
+                    all(
+                        a in files and files[a].kind == "half"
+                        for a in self.volume.halves
+                    ),
+                    "missing half-set",
+                )
+            if not self.views:
+                require(
+                    not self.stack and not self.aligned and not self.tracks,
+                    "cannot infer projections from volume",
+                )
+        if self.stage == "context":
+            require(self.gaps, "context record requires declared limitations")
+        return self
+
+    def _ledger(self, files: dict[str, Resource]) -> None:
+        n = len(self.views)
+        _unique(tuple(v.id for v in self.views), "view identity")
+        _unique(tuple(v.exposure for v in self.views), "exposure identity")
+        _unique(tuple(v.frames.movie for v in self.views if v.frames), "movie identity")
+        require(
+            [v.section for v in self.views] == list(range(n)),
+            "inconsistent section order",
+        )
+        tilts = sorted(self.views, key=lambda v: v.tilt_order)
+        require(
+            [v.tilt_order for v in tilts] == list(range(n))
+            and [v.effective_deg for v in tilts]
+            == sorted(v.effective_deg for v in self.views),
+            "inconsistent tilt order",
+        )
+        if any(v.acquisition is not None for v in self.views):
+            require(
+                all(v.acquisition is not None for v in self.views),
+                "incomplete acquisition identity",
+            )
+            acquired = sorted(self.views, key=lambda v: v.acquisition or 0)
+            _unique(tuple(str(v.acquisition) for v in acquired), "acquisition order")
+            for last, current in zip(acquired, acquired[1:], strict=False):
+                if last.prior_e_A2 is not None and current.prior_e_A2 is not None:
+                    floor = last.prior_e_A2 + (last.dose_e_A2 or 0)
+                    require(
+                        current.prior_e_A2 + max(1e-6, 1e-6 * floor) >= floor,
+                        "decreasing or omitted exposure",
+                    )
+        for view in self.views:
+            if view.image is not None:
+                require(
+                    view.image in files and files[view.image].kind == "view",
+                    "missing view",
+                )
+            if self.stage == "views":
+                require(view.image, "corrected views require image identities")
+            if self.stage == "movies":
+                require(
+                    view.frames
+                    and view.frames.movie in files
+                    and files[view.frames.movie].kind == "movie",
+                    "movie ledger incomplete",
+                )
+            if view.focus:
+                require(view.focus.evidence in files, "missing defocus evidence")
+            if view.transform:
+                require(
+                    view.transform.source == self.frame,
+                    "transform source frame disagreement",
+                )
+        targets = {v.transform.target for v in self.views if v.transform}
+        require(len(targets) <= 1, "conflicting fit target frames")
+        for t in self.tracks:
+            require(
+                set(t.view_ids) <= {v.id for v in self.views}
+                and self.frame
+                and t.frame == self.frame.name,
+                "track frame or identity mismatch",
+            )
+
+
+class Source(Record):
+    project: Identity
+    job: Size
+    revision: Identity
+    attempt: Identity
+
+    @model_validator(mode="after")
+    def independent(self) -> Self:
+        _unique((self.project, self.revision, self.attempt), "source identity")
+        return self
+
+
+class Pin(Record):
+    role: Name
+    revision: Identity
+    sha256: Sha
+
+
+class Build(Record):
+    name: Name
+    version: Name
+    sha256: Sha | None
+    launcher_sha256: Sha | None = None
+
+
+class Command(Record):
+    program: Name
+    arguments: tuple[Name, ...]
+    stdin: Name | None = None
+
+
+class Execution(Record):
+    operation: Name
+    adapter: Name
+    producer: Name
+    wrappers: tuple[Name, ...] = ()
+    builds: tuple[Build, ...] = Field(min_length=1)
+    environment_sha256: Sha
+    requested: tuple[Setting, ...] = ()
+    effective: tuple[Setting, ...]
+    resources: tuple[Setting, ...]
+    commands: tuple[Command, ...]
+    verdict: Verdict
+    losses: tuple[Name, ...] = ()
+
+    @model_validator(mode="after")
+    def traceable(self) -> Self:
+        _unique(tuple(b.name for b in self.builds), "build")
+        require(self.producer in {b.name for b in self.builds}, "unknown producer")
+        require(
+            self.verdict != "fully-supported" or not self.losses,
+            "lossless verdict cannot hide losses",
+        )
+        require(
+            self.verdict != "partially-supported" or self.losses,
+            "lossy verdict requires stated loss",
+        )
+        for group in (self.requested, self.effective, self.resources):
+            _unique(tuple(s.name for s in group), "parameter")
+        return self
+
+
+class Missing(Record):
+    series: Name
+    code: Name
+    reason: Name
+
+
+class Provenance(Record):
+    schema_id: Literal["wedge.provenance/1"] = "wedge.provenance/1"
+    source: Source
+    execution: Execution
+    pins: tuple[Pin, ...]
+    outputs: tuple[Resource, ...]
+    transferred_from: tuple[Source, ...] = ()
+    missing: tuple[Missing, ...] = ()
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        _unique(tuple(x.role for x in self.pins), "input role")
+        _unique(tuple(x.role for x in self.outputs), "output role")
+        _unique(tuple(x.series for x in self.missing), "missing series")
+        _unique(
+            tuple(x.revision for x in (self.source, *self.transferred_from)),
+            "transfer revision",
+        )
+        require(
+            all(self.source.revision != x.revision for x in self.pins), "self-reference"
+        )
+        return self

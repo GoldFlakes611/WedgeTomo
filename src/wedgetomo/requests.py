@@ -49,6 +49,19 @@ def unique(series: list[str]) -> None:
     Setting(name="series", value=tuple(series))
 
 
+def subset(only: list[str]) -> list[str]:
+    """Copy an explicit list before membership tests or project changes."""
+    if type(only) is not list:
+        raise ValueError("only must be a list of series names")
+    selected = only.copy()
+    require(
+        0 < len(selected) <= MAX_SERIES and all(type(s) is str for s in selected),
+        "only must be a nonempty list of series names",
+    )
+    unique(selected)
+    return selected
+
+
 class Target(Record):
     series: Name
     pins: dict[Role, Identity] = Field(min_length=1, max_length=16)

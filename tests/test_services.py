@@ -1779,3 +1779,92 @@ def test_exposure_confidence_and_observation_set_must_match(project, variants):
     diff = services.compare(project, "s1", left, revision(0.25, 0.75))
     assert not diff.compatible and not diff.metrics
     assert any("confidence" in w for w in diff.warnings)
+
+
+@pytest.mark.parametrize("associated", [False, True])
+def test_active_volume_parents_are_part_of_measurement_support(
+    project, variants, associated
+):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, resampled = variants
+    if associated:
+        base = resampled()
+    masks = (resource("east", "mask"), resource("west", "mask"))
+    files = (*base.assets, *masks, resource("result", "volume"))
+    source = base.resources()[base.aligned or base.stack]
+
+    def revision(parent, value, reordered=False):
+        volume = s.Volume(
+            asset="result",
+            shape_xyz=(65, 64, 3),
+            voxel_A=(2.5,) * 3,
+            origin_A=(0.0,) * 3,
+            algorithm="wbp",
+            filter=None,
+            included=base.included,
+            parents=(source.sha256, parent.sha256),
+        )
+        fields = (
+            dict(associated=(volume,))
+            if associated
+            else dict(stage="volume", volume=volume)
+        )
+        return store(
+            base.model_copy(
+                update={
+                    "metrics": (base.metrics[0].model_copy(update={"value": value}),),
+                    "assets": tuple(reversed(files)) if reordered else files,
+                    **fields,
+                }
+            )
+        )
+
+    left = revision(masks[0], 2.0)
+    control = services.compare(project, "s1", left, revision(masks[0], 3.0, True))
+    assert control.compatible and control.metrics[0]["delta"] == 1.0
+    changed = services.compare(project, "s1", left, revision(masks[1], 7.0))
+    assert not changed.compatible and not changed.metrics
+    assert any("parent" in w for w in changed.warnings)
+
+
+def test_explicit_members_and_save_flags_are_checked_before_writes(project, rid):
+    req = request_for(rid)
+    receipt = services.preview(project, req).receipt
+    saved = services.execute(project, req, expected=receipt, save=True)
+    malformed = (
+        "s1",
+        "s1s2",
+        {"s1"},
+        ("s1",),
+        1,
+        [],
+        [False],
+        ["s1", ["s2"]],
+        ["s1", "s1"],
+    )
+    before = inventory(project)
+    for bad in malformed:
+        with pytest.raises(ValueError):
+            services.execute(project, req, expected=receipt, only=bad)
+        with pytest.raises(ValueError):
+            services.cancel(project, saved.batch, only=bad)
+        with pytest.raises(ValueError):
+            dispatch.freeze(project, req, receipt, bad)
+    for bad in (None, 0, 1, [], "false"):
+        with pytest.raises(ValueError, match="boolean"):
+            services.execute(project, req, expected=receipt, save=bad)
+    assert inventory(project) == before
+    cancelled = services.cancel(project, saved.batch)
+    assert all(t.state == "cancelled" for t in cancelled.tasks)
+    before = inventory(project)
+    for bad in (*malformed, None):
+        with pytest.raises(ValueError):
+            services.retry(project, saved.batch, bad)
+    assert inventory(project) == before
+    retried = services.retry(project, saved.batch, ["s1"])
+    assert (
+        retried.tasks[0].state == "succeeded" and retried.tasks[1].state == "cancelled"
+    )

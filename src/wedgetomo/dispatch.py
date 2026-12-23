@@ -20,7 +20,7 @@ from .requests import (
     Submission,
     Task,
     receipt,
-    unique,
+    subset,
 )
 from .science import Missing
 from .storage import Record, encode, one, transaction, uid
@@ -62,12 +62,12 @@ def freeze(
     """Compare the whole preview and save every named eligible member atomically."""
     root = root.resolve(strict=True)
     request = Request.model_validate(request.model_dump(warnings=False))
+    chosen = None if only is None else subset(only)
     with transaction(root) as db:
         view = checks.assess(root, db, request)
         if view.receipt != expected:
             raise Refused("STALE_PREVIEW", "stale science preview, inspect again")
-        selected = [m.series for m in view.members] if only is None else list(only)
-        unique(selected)
+        selected = [m.series for m in view.members] if chosen is None else chosen
         if not selected or not set(selected) <= set(view.eligible):
             raise Refused(
                 "INELIGIBLE_MEMBERS",

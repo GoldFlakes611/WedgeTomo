@@ -8,7 +8,7 @@ from typing import Literal
 from . import checks, dispatch, jobs, metadata, profiles, runner
 from .geometry import require
 from .recipes import Recipe
-from .requests import Compared, Gather, Request, Result, Selection, Task
+from .requests import Compared, Gather, Request, Result, Selection, Task, subset
 from .science import Member, Metric
 from .snapshot import Snapshot
 from .storage import Record, transaction
@@ -188,8 +188,10 @@ def _support(member: Member) -> tuple[object, ...]:
     semantics = (density.values, density.sampling_source) if density else None
     # Identical inventories can select different half pairs, or attach them
     # to different outputs. Preserve order within each selected pair.
-    primary = member.volume.halves if member.volume else None
-    associated = tuple((v.asset, v.halves) for v in member.associated)
+    # An inventory can also contain several masks or references, with
+    # the active one selected only by its digest in the parent ledger.
+    primary = (member.volume.parents, member.volume.halves) if member.volume else None
+    associated = tuple((v.asset, v.parents, v.halves) for v in member.associated)
     return semantics, resources, primary, associated
 
 
@@ -257,7 +259,7 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         )
     if _support(a) != _support(b):
         warnings.append(
-            "Linked mask, reference, half-set pixels or density semantics differ."
+            "Volume parents, linked mask, reference, half-set pixels or density semantics differ."
         )
     compatible = not warnings
     old, new = _metrics(a), _metrics(b)
@@ -322,13 +324,12 @@ def _finish(root: Path, batch: str) -> Result:
 def _series(result: Result, only: list[str] | None) -> list[Task]:
     if only is None:
         return result.tasks
+    selected = set(subset(only))
     require(
-        only
-        and len(only) == len(set(only))
-        and set(only) <= {t.series for t in result.tasks},
+        selected <= {t.series for t in result.tasks},
         "name distinct members of this batch",
     )
-    return [t for t in result.tasks if t.series in only]
+    return [t for t in result.tasks if t.series in selected]
 
 
 def _mark(
@@ -371,6 +372,7 @@ def execute(
     only: list[str] | None = None,
     save: bool = False,
 ) -> Result:
+    require(type(save) is bool, "save must be a boolean")
     batch = dispatch.freeze(root, request, expected, only)
     result = status(root, batch)
     if save:
@@ -385,6 +387,7 @@ def resume(root: Path, batch: str) -> Result:
 
 
 def retry(root: Path, batch: str, only: list[str]) -> Result:
+    require(only is not None, "name the members to retry")
     selected = _series(status(root, batch), only)
     require(
         all(

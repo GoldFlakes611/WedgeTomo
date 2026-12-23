@@ -411,19 +411,38 @@ def _histograms(
         yield tuple(frames), group, total
 
 
-def replay(source: BinaryIO, info: Readout) -> None:
+def replay(
+    source: BinaryIO, info: Readout, *, missing_digest: str | None = None
+) -> None:
     """Bind both frame occupancies and group coordinates to the supplied strips."""
     data = layout(source, info.header.frame_count)
     require(data.header == info.header, "EER header or frames changed")
-    decoded = _histograms(
-        source, data, info.group_size, info.pitch_A, info.allocation, lambda: None
-    )
-    for (frames, group, _), recorded in zip(decoded, info.groups, strict=True):
-        require(
-            frames == info.frames[group.start : group.stop],
-            "EER header or frames changed",
+
+    def histograms() -> Iterator[pixelio.Plane]:
+        decoded = _histograms(
+            source, data, info.group_size, info.pitch_A, info.allocation, lambda: None
         )
-        require(group == recorded, "EER group differs from original detector events")
+        for (frames, group, counts), recorded in zip(decoded, info.groups, strict=True):
+            require(
+                frames == info.frames[group.start : group.stop],
+                "EER header or frames changed",
+            )
+            require(
+                group == recorded, "EER group differs from original detector events"
+            )
+            yield counts
+
+    if missing_digest is not None:
+        expected, _ = pixelio.replay_stack(
+            XY, len(info.groups), info.pitch_A, histograms, mode=6
+        )
+        require(
+            expected == missing_digest,
+            "EER histogram digest disagrees with detector events",
+        )
+    else:
+        for _ in histograms():
+            pass
 
 
 def render(

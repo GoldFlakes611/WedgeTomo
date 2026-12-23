@@ -4,7 +4,8 @@ import hashlib
 import math
 import os
 import struct
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
@@ -169,6 +170,62 @@ def generated_layout(
     )
 
 
+@dataclass
+class _Statistics:
+    low: float = math.inf
+    high: float = -math.inf
+    total: float = 0.0
+    squares: float = 0.0
+
+    def add(self, plane: Plane) -> None:
+        require(np.isfinite(plane).all(), "nonfinite output detector data")
+        self.low = min(self.low, float(np.min(plane)))
+        self.high = max(self.high, float(np.max(plane)))
+        self.total += float(plane.sum(dtype=np.float64))
+        self.squares += float(np.einsum("ij,ij->", plane, plane, dtype=np.float64))
+
+    def apply(self, header: bytearray, n: int) -> None:
+        mean = self.total / n
+        struct.pack_into("<3f", header, 76, self.low, self.high, mean)
+        struct.pack_into(
+            "<f", header, 216, math.sqrt(max(0.0, self.squares / n - mean**2))
+        )
+
+
+def replay_stack(
+    xy: XY,
+    count: int,
+    angpix: float,
+    planes: Callable[[], Iterable[Plane]],
+    *,
+    mode: int = 2,
+) -> tuple[str, tuple[str, ...]]:
+    """Reproduce a missing stack's digests using bounded detector memory.
+
+    The file checksum starts with statistics of every plane. Make two passes
+    over a repeatable source so even a missing large stack needs no disk copy.
+    """
+    header = _layout(xy, count, angpix, mode, False, None)
+    dtype = np.dtype("<f4" if mode == 2 else "<u2")
+    stats = _Statistics()
+    hashes = []
+    for i, plane in enumerate(planes()):
+        require(
+            i < count and plane.shape == xy[::-1] and plane.dtype == dtype,
+            "unexpected predicted image",
+        )
+        stats.add(plane)
+        hashes.append(plane_sha256(np.ascontiguousarray(plane)))
+    require(len(hashes) == count, "incomplete predicted image")
+    stats.apply(header, math.prod(xy) * count)
+    checksum = hashlib.sha256(header)
+    for plane, expected in zip(planes(), hashes, strict=True):
+        ordered = np.ascontiguousarray(plane)
+        require(plane_sha256(ordered) == expected, "changed projection during replay")
+        checksum.update(memoryview(ordered).cast("B"))
+    return checksum.hexdigest(), tuple(hashes)
+
+
 def write_stack(
     target: Path,
     xy: XY,
@@ -185,7 +242,7 @@ def write_stack(
     h = _layout(xy, count, angpix, mode, volume, origin_A)
     dtype = np.dtype("<f4" if mode == 2 else "<u2")
     hashes = []
-    low, high, total, squares = math.inf, -math.inf, 0.0, 0.0
+    stats = _Statistics()
     with target.open("rb" if verify else "xb") as out:
         if verify:
             out.seek(len(h))
@@ -196,11 +253,7 @@ def write_stack(
                 i < count and plane.shape == xy[::-1] and plane.dtype == dtype,
                 "unexpected output plane",
             )
-            require(np.isfinite(plane).all(), "nonfinite output detector data")
-            low = min(low, float(np.min(plane)))
-            high = max(high, float(np.max(plane)))
-            total += float(plane.sum(dtype=np.float64))
-            squares += float(np.einsum("ij,ij->", plane, plane, dtype=np.float64))
+            stats.add(plane)
             ordered = np.ascontiguousarray(plane)
             hashes.append(plane_sha256(ordered))
             view = memoryview(ordered).cast("B")
@@ -214,11 +267,7 @@ def write_stack(
             else:
                 out.write(view)
         require(len(hashes) == count, "incomplete stack")
-        n = math.prod(xy) * count
-        struct.pack_into("<3f", h, 76, low, high, total / n)
-        struct.pack_into(
-            "<f", h, 216, math.sqrt(max(0.0, squares / n - (total / n) ** 2))
-        )
+        stats.apply(h, math.prod(xy) * count)
         if verify:
             require(not out.read(1), "trailing image samples")
             out.seek(0)

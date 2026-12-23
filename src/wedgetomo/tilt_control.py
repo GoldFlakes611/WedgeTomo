@@ -308,6 +308,47 @@ def sample(
         return sample_stream(inputs, volume, frame, depth, angles, check=check)
 
 
+def _interior(
+    w: int, h: int, depth: int
+) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]]:
+    ix = np.linspace(w * 0.23, w * 0.73, 7).astype(np.int64)
+    anchor = np.linspace(0, h - 1, 7).astype(np.int64)
+    dz = min(w / 6, (depth - 1) / 2)
+    iz = np.unique(np.rint(np.linspace(-dz, dz, 7) + (depth - 1) / 2).astype(np.int64))
+    return ix, anchor, iz
+
+
+def check_residuals(shape: tuple[int, int, int], values: Record) -> None:
+    """Check the nested sample sets even without both reconstruction inputs."""
+    w, h, d = shape
+    ix, anchor, iz = _interior(w, h, d)
+    column = len(ix) * len(iz)
+    counts = (column * len(anchor), column * h, w * h * d)
+    peak = values["peak_error"]
+    # Measure squared error in peak units to keep subnormal inputs well defined.
+    keys = ("anchor_rms_error", "interior_rms_error", "rms_error")
+    errors = [values[name] for name in keys]
+    require(
+        all(value <= peak for value in errors),
+        "reconstruction measurements have RMS above peak error",
+    )
+    if not peak:
+        return
+    prior = 0.0
+    previous = 0
+    for count, value in zip(counts, errors, strict=True):
+        total = count * (value / peak) ** 2
+        tolerance = max(total, prior) * 1e-12
+        require(
+            -tolerance <= total - prior <= count - previous + tolerance,
+            "inconsistent nested reconstruction measurements",
+        )
+        previous, prior = count, total
+    require(
+        prior >= 1.0 - 1e-12, "reconstruction measurements have peak above total error"
+    )
+
+
 def sample_stream(
     projections: BinaryIO,
     raw: BinaryIO,
@@ -333,10 +374,7 @@ def sample_stream(
     stored = np.memmap(raw, dtype="<f4", mode="r", offset=1024, shape=shape[::-1])
     rec = stored.transpose(1, 0, 2) if canonical else stored[:, ::-1, :]
     # Retain both historical RMS checks in addition to the complete domain.
-    ix = np.linspace(w * 0.23, w * 0.73, 7).astype(int)
-    anchor = np.linspace(0, h - 1, 7).astype(int)
-    dz = min(w / 6, (depth - 1) / 2)
-    iz = np.unique(np.rint(np.linspace(-dz, dz, 7) + (depth - 1) / 2).astype(int))
+    ix, anchor, iz = _interior(w, h, depth)
     ramp, pad = _ramp(w)
     weights = _weights(angles)
     x = np.arange(w, dtype=np.float64)

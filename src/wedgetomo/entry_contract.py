@@ -82,6 +82,27 @@ def _intrinsic(m: s.Member) -> None:
     chronology(m)
     files = m.resources()
     require(files[MANIFEST].kind == "metadata", "missing intake document")
+    # A selection or table preserves its member's scientific state. Determine
+    # that state from retained products even if the intake file is unresolved.
+    if m.volume:
+        stage = "volume"
+    elif isinstance(m.acquisition, s.FalconAcquisition):
+        stage = "context"
+    elif m.fit:
+        stage = "fitted"
+    elif m.aligned:
+        stage = "resampled"
+    elif m.stack:
+        stage = "unaligned"
+    elif m.views and all(view.image for view in m.views):
+        stage = "views"
+    elif isinstance(m.acquisition, s.MovieAcquisition) and not any(
+        v.image for v in m.views
+    ):
+        stage = "movies"
+    else:
+        raise ValueError("cannot determine the scientific stage from intake products")
+    require(m.stage == stage, "intake stage disagrees with retained products")
     if not entry_exclusions.records(m):
         require(
             not (entry_exclusions.derived_selections(m) - {m.included}),
@@ -288,6 +309,14 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
         return
     if attached:
         _intrinsic(m)
+        entry_images.sizes(m)
+        if isinstance(m.acquisition, s.FalconAcquisition):
+            r = m.acquisition.readout
+            require(
+                r.histogram in files
+                and files[r.histogram].size == 1024 + 2 * falcon.PIXELS * len(r.groups),
+                "EER histogram size differs from frame groups",
+            )
     require(
         tuple(x.name for x in settings) == SEALS
         and execution.effective[-2:] == settings
@@ -471,7 +500,7 @@ def verify_assets(
 
     direct = (*provenance.upstream, provenance.execution)[0].operation == "intake"
 
-    entry_images.verify_projections(root, m, available)
+    entry_images.verify_projections(root, m, available, measurements)
     if m.volume and m.density and files[m.volume.asset].path in available:
         from . import maps
 
@@ -509,23 +538,35 @@ def verify_assets(
                 check_histogram(f, info)
         if files[info.movie].path in available:
             with snapshot.open_asset(root, files[info.movie]) as f:
-                falcon.replay(f, info)
-    if files[MANIFEST].path not in available:
-        entry_exclusions.replay(root, m, available, None, provenance)
-        if isinstance(m.acquisition, s.MovieAcquisition) and m.stage != "movies":
-            expected = entry_derived.integrated(root, m, available)
+                counts = files[HISTOGRAM]
+                falcon.replay(
+                    f,
+                    info,
+                    missing_digest=None if counts.path in available else counts.sha256,
+                )
+    supplied = files[MANIFEST].path in available
+    if supplied:
+        doc = _original(root, m)
+    else:
+        from . import entry_partial
+
+        doc = entry_partial.represented(m)
+        for role, source in intake_pixels.files(doc).items():
+            item = files.get(role)
             require(
-                m.history[: len(expected)] == expected,
-                "integrated history differs from the detector ledger",
+                item is not None
+                and item.origin
+                and item.origin.path == source.path
+                and (item.sha256, item.kind, item.branch)
+                == (source.sha256, source.kind, source.branch),
+                "original pixel roles disagree with retained intake fields",
             )
-        else:
-            entry_images.verify_originals(root, m, available)
-        return
-    doc = _original(root, m)
     base = _baseline(m, doc)
     match(m, base, direct=direct)
     if not direct:
-        entry_exclusions.replay(root, m, available, base, provenance)
+        entry_exclusions.replay(
+            root, m, available, base if supplied else None, provenance
+        )
         entry_derived.verify(root, m, base, available)
     inputs = {
         name: files[name]

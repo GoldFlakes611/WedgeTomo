@@ -79,6 +79,18 @@ def _reject(dest, path, source, *, portable=True):
         assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
 
 
+def _except_roles(source, path, folder, *roles):
+    data = snapshot.read(path)
+    files = data.members["setB"].resources()
+    missing = {files[n].path for n in roles}
+    for name in data.locations():
+        if name not in missing:
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, target)
+    return folder
+
+
 @pytest.mark.parametrize(
     "kind", ["movies", "views", "unaligned", "fitted", "resampled", "volume", "linked"]
 )
@@ -90,7 +102,8 @@ def test_verified_entry_transfer_and_inert_copy(project, tmp_path, kind):
     rev = publish(project, write(base, doc))
     path = _copy(project, rev, tmp_path)
     original = snapshot.read(path)
-    for folder, assets in [("bound", project), ("inert", None)]:
+    partial = _except_roles(project, path, tmp_path / "survivors", "intake.json")
+    for folder, assets in [("bound", project), ("inert", None), ("partial", partial)]:
         target = tmp_path / folder
         storage.initialize(target, "Receiver")
         result = transfer.ingest(
@@ -102,7 +115,12 @@ def test_verified_entry_transfer_and_inert_copy(project, tmp_path, kind):
         m = original.members["setB"]
         assert received.views == m.views and received.density == m.density
         assert all(
-            a.locator == ("portable" if assets else "unresolved")
+            a.locator
+            == (
+                "portable"
+                if assets and not (folder == "partial" and a.role == "intake.json")
+                else "unresolved"
+            )
             for a in received.assets
         )
         assert [a.sha256 for a in received.assets] == [a.sha256 for a in m.assets]
@@ -971,7 +989,7 @@ def test_stored_stack_must_match_a_complete_prior_selection(
         row[field] = ["plus", "center"]
 
     _rebind(project, path, partial)
-    _reject(rejected, path, project, portable=False)
+    _reject(rejected, path, project)
 
 
 @pytest.mark.parametrize(
@@ -1056,3 +1074,157 @@ def test_view_products_keep_intake_and_job_roles_on_transfer(project, tmp_path):
         path = _copy(project, rev, tmp_path)
         _rewrite(path, swap, change_outputs=rename)
         _reject(bad, path, project)
+
+
+@pytest.mark.parametrize(
+    ("kind", "operation", "role"),
+    [
+        ("movies", "wedge.integrate", "sum-0001.mrc"),
+        ("views", "wedge.stack", "stack.mrc"),
+        ("fitted", "wedge.resample", "aligned.mrc"),
+    ],
+)
+def test_missing_generated_image_keeps_file_and_section_evidence(
+    project, tmp_path, kind, operation, role
+):
+    from test_image_steps import request, start
+
+    initial = start(project, tmp_path, kind)
+    req = request(initial, operation)
+    result = services.execute(
+        project, req, expected=services.preview(project, req).receipt
+    )
+    assert result.state == "succeeded"
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    for dst in (good, bad):
+        storage.initialize(dst, "Partial readback")
+    for label, revision in (
+        ("task", result.tasks[0].revision),
+        ("set", result.publication),
+    ):
+        path = _copy(project, revision, tmp_path)
+        original = snapshot.read(path).members["setB"].resources()[role]
+        for missing in ((role,), (role, "intake.json")):
+            partial = _except_roles(
+                project, path, tmp_path / f"safe-{label}-{len(missing)}", *missing
+            )
+            imported = transfer.ingest(
+                good, path, assets=partial, expected=storage.digest(path)
+            )
+            assert imported["state"] == "succeeded"
+            with storage.transaction(good, reading=True) as db:
+                loaded = metadata.load(db, imported["revision"]).members["setB"]
+            assert {a.role for a in loaded.assets if a.locator == "unresolved"} == set(
+                missing
+            )
+
+        def stale(row, engine, meta, assets, replace, original=original):
+            raw = bytearray((project / original.path).read_bytes())
+            raw[-1] ^= 1
+            replace(role, raw)
+
+        _rebind(project, path, stale)
+        partial = _except_roles(project, path, tmp_path / f"stale-{label}", role)
+        _reject(bad, path, partial, portable=False)
+        path = _copy(project, revision, tmp_path)
+        _rebind(project, path, lambda row, *_: row.update(stage="context"))
+        _reject(bad, path, project)
+    path = _copy(project, result.tasks[0].revision, tmp_path)
+
+    def ledger(row, engine, meta, assets, replace):
+        meta["measurements"]["plane_sha256"][role][0] = "9" * 64
+
+    _rebind(project, path, ledger)
+    partial = _except_roles(project, path, tmp_path / "wrong-planes", role)
+    _reject(bad, path, partial, portable=False)
+
+
+@pytest.mark.parametrize("kind", ["fitted", "resampled"])
+def test_partial_projection_has_known_geometry_and_history(project, tmp_path, kind):
+    from test_image_steps import process, start
+
+    revision = process(
+        project,
+        start(project, tmp_path, kind),
+        "wedge.exclude",
+        ids=["minus"],
+        reason="focus",
+    )
+    rejected = tmp_path / "rejected"
+    storage.initialize(rejected, "Project")
+
+    def extra(row, *_):
+        row["history"].append(
+            science.Treatment(
+                operation="ctf",
+                state="applied",
+                model="phase flip",
+                branch="unweighted",
+            ).model_dump(mode="json")
+        )
+
+    def changed(row, *_):
+        row["views"][0]["nominal_deg"] += 0.001
+
+    for i, change in enumerate((extra, changed)):
+        path = _copy(project, revision, tmp_path)
+        _rebind(project, path, change)
+        partial = _except_roles(project, path, tmp_path / f"files-{i}", "intake.json")
+        _reject(rejected, path, partial, portable=False)
+
+
+@pytest.mark.parametrize("recover_assembly", [False, True])
+def test_missing_movie_sum_can_be_checked_in_either_direction(
+    project, tmp_path, recover_assembly
+):
+    from test_image_steps import process, start
+
+    movies = start(project, tmp_path, "movies")
+    views = process(project, movies, "wedge.integrate", binning=2)
+    stacked = process(project, views, "wedge.stack")
+    path = _copy(project, stacked, tmp_path)
+    member = snapshot.read(path).members["setB"]
+    view = next(v for v in member.views if v.id in member.stack_ids)
+    role = member.stack if recover_assembly else view.image
+    missing = (
+        view.image,
+        "intake.json",
+        member.stack if recover_assembly else view.frames.movie,
+    )
+    good, bad = tmp_path / "good", tmp_path / "bad"
+    for dst in (good, bad):
+        storage.initialize(dst, "Recoverable omission")
+    partial = _except_roles(project, path, tmp_path / "safe", *missing)
+    imported = transfer.ingest(
+        good, path, assets=partial, expected=storage.digest(path)
+    )
+    assert imported["state"] == "succeeded"
+
+    def changed(row, engine, meta, assets, replace):
+        raw = bytearray((project / member.resources()[role].path).read_bytes())
+        raw[-1] ^= 1
+        replace(role, raw)
+
+    _rebind(project, path, changed)
+    partial = _except_roles(project, path, tmp_path / "wrong", *missing)
+    _reject(bad, path, partial, portable=False)
+
+
+def test_nested_residual_evidence_is_numerically_possible():
+    from wedgetomo.tilt_control import check_residuals
+
+    values = dict(
+        peak_error=0.0001,
+        rms_error=1e-5,
+        interior_rms_error=1e-5,
+        anchor_rms_error=1e-5,
+    )
+    check_residuals((68, 54, 18), values)
+    for wrong in (
+        dict(rms_error=0.0, interior_rms_error=0.0, anchor_rms_error=0.0),
+        dict(rms_error=1e-8),
+        dict(interior_rms_error=1e-9),
+        dict(anchor_rms_error=0.0002),
+    ):
+        with pytest.raises(ValueError):
+            check_residuals((68, 54, 18), {**values, **wrong})

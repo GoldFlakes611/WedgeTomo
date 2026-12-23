@@ -24,7 +24,7 @@ from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
-from .projections import Stack, image, rigid_plane
+from .projections import Stack, image, rigid_plane, verify_sum
 from .storage import Record, digest, encode
 
 
@@ -230,6 +230,17 @@ def integrated(
             scale = intake_pixels.calibration(
                 f, acq.detector_xy, acq.sampling.angpix, gain, acq.oriented_gain_sha256
             )
+
+    def from_movie(view: s.Exposure) -> pixelio.Plane:
+        if scale is None or not view.frames:
+            raise ValueError("missing movie calibration or frames")
+        with snapshot.open_asset(root, files[view.frames.movie]) as f:
+            frames = intake_pixels.frames(
+                f, acq.encoding, acq.detector_xy, view.frames.count, acq.sampling.angpix
+            )
+            return pixelio.integrate(frames, scale, view.frames.count, factor)
+
+    missing = set()
     for index, view in enumerate(member.views):
         name = f"sum-{index:04}.mrc"
         require(
@@ -244,18 +255,44 @@ def integrated(
         if scale is not None and source.path in available:
             # A self-consistent set of revised checksums can still swap sums.
             # Replay all frames, including any later excluded exposures.
-            with snapshot.open_asset(root, source) as f:
-                frames = intake_pixels.frames(
-                    f,
-                    acq.encoding,
-                    acq.detector_xy,
-                    view.frames.count,
-                    acq.sampling.angpix,
-                )
-                plane = pixelio.integrate(frames, scale, view.frames.count, factor)
+            plane = from_movie(view)
             require(
                 pixelio.plane_sha256(plane) == view.plane_sha256,
                 "integrated image disagrees with original movie and gain",
+            )
+            if files[name].path not in available:
+                verify_sum(plane, member.frame, files[name])
+        if files[name].path not in available:
+            missing.add(view.id)
+    if (
+        member.stack
+        and files[member.stack].path not in available
+        and missing.intersection(member.stack_ids)
+    ):
+        # The assembly can still be verified when original frames cover every
+        # missing sum. Never retain a movie-sized stack in memory.
+        by_id = {v.id: v for v in member.views}
+        rows = [by_id[uid] for uid in member.stack_ids]
+        if scale is not None and all(
+            row.id not in missing
+            or (row.frames and files[row.frames.movie].path in available)
+            for row in rows
+        ):
+
+            def recovered() -> Iterator[pixelio.Plane]:
+                for row in rows:
+                    yield (
+                        from_movie(row)
+                        if row.id in missing
+                        else image(root, member, row)
+                    )
+
+            expected, _ = pixelio.replay_stack(
+                member.frame.xy, len(rows), member.frame.angpix, recovered
+            )
+            require(
+                expected == files[member.stack].sha256,
+                "assembled stack disagrees with movie projections",
             )
     return image_steps.integration_history(gain, acq, factor)
 

@@ -3,18 +3,52 @@
 import hashlib
 import math
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
-from .projections import Stack, image, rigid_plane
+from .projections import Stack, image, rigid_plane, verify_sum
 from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
 OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT
 TABLES = {"wedge.coordinates", "wedge.rigid-table"}
+
+
+def sizes(m: s.Member) -> None:
+    """Validate fixed file sizes even when a transfer has no external assets."""
+    files = m.resources()
+
+    def exact(name: str, xy: tuple[int, int], count: int) -> None:
+        pixelio.bounds(xy, count)
+        require(
+            name in files and files[name].size == 1024 + 4 * math.prod(xy) * count,
+            f"inconsistent MRC size for {name}",
+        )
+
+    if m.frame:
+        for row in m.views:
+            if row.image:
+                exact(row.image, m.frame.xy, 1)
+        if m.stack:
+            exact(m.stack, m.frame.xy, len(m.stack_ids))
+        if m.aligned:
+            target = Stack.from_member(m, aligned=True)
+            exact(m.aligned, target.frame.xy, len(m.aligned_ids))
+            if m.volume and m.volume.asset == "reconstruction.mrc":
+                exact("tilt-input.mrc", target.frame.xy, len(m.included))
+                if m.stack and m.aligned_ids == m.included:
+                    require(
+                        files[m.aligned].sha256 == files["tilt-input.mrc"].sha256,
+                        "identical generated selections have different image digests",
+                    )
+    if m.volume and m.volume.asset == "reconstruction.mrc":
+        w, h, d = m.volume.shape_xyz
+        for role in ("tilt-raw.mrc", "reconstruction.mrc"):
+            exact(role, (w, h), d)
 
 
 def _roles(operation: str, m: s.Member) -> set[str]:
@@ -287,6 +321,9 @@ def _domain(operation: str, m: s.Member, values: Record) -> None:
             ),
             "invalid reconstruction measurements, extrema or resampling count",
         )
+        from . import tilt_control
+
+        tilt_control.check_residuals(m.volume.shape_xyz, values)
     require(values.keys() == expected, "missing or unexpected image measurements")
 
 
@@ -352,6 +389,19 @@ def verify_record(
         return None
     values = _measurements(root, operation, m, record)
     planes = values["plane_sha256"]
+    by_id = {view.id: view for view in m.views}
+    expected: dict[str, list[str | None]] = {}
+    if operation == "wedge.integrate":
+        expected = {view.image: [view.plane_sha256] for view in m.views if view.image}
+    elif operation == "wedge.stack":
+        expected["stack.mrc"] = [by_id[uid].plane_sha256 for uid in m.stack_ids]
+    elif operation in TILT and not m.stack:
+        expected["tilt-input.mrc"] = [by_id[uid].plane_sha256 for uid in m.included]
+    for role, ledger in expected.items():
+        require(
+            planes.get(role) == ledger,
+            f"image section ledger disagrees with exposure pixels for {role}",
+        )
     frame = m.frame
     if not frame:
         raise ValueError("produced image lacks a detector")
@@ -387,27 +437,9 @@ def verify_record(
     return values
 
 
-def verify_originals(root: Path, m: s.Member, present: set[str]) -> None:
-    """If intake.json is unavailable, still check the original sections supplied."""
-    files = m.resources()
-    for view in m.views:
-        if view.image and files[view.image].path in present:
-            image(root, m, view)
-    if m.aligned and not m.stack and files[m.aligned].path in present:
-        stack = Stack.from_member(m, aligned=True)
-        by_id = {v.id: v for v in m.views}
-        with snapshot.open_asset(root, stack.asset) as f:
-            planes = pixelio.mrc_planes(
-                f, stack.frame.xy, len(stack.ids), stack.frame.angpix
-            )
-            for uid, plane in zip(stack.ids, planes, strict=True):
-                require(
-                    pixelio.plane_sha256(plane) == by_id[uid].plane_sha256,
-                    "original aligned section differs from ledger",
-                )
-
-
-def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
+def verify_projections(
+    root: Path, m: s.Member, present: set[str], measurements: Record | None = None
+) -> None:
     """Check retained stacks in gathered and individually published revisions."""
     from . import tilt_statistics
 
@@ -430,15 +462,48 @@ def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
                     pixelio.plane_sha256(plane) == by_id[uid].plane_sha256,
                     "source stack disagrees with exposure pixels",
                 )
-    if not m.aligned or files[m.aligned].path not in present:
-        return
-    if not (m.stack and m.fit and m.fit.transforms == "intake.json"):
+                name = by_id[uid].image
+                if (
+                    isinstance(m.acquisition, s.MovieAcquisition)
+                    and name
+                    and files[name].path not in present
+                ):
+                    verify_sum(plane, m.frame, files[name])
+    elif (
+        m.stack
+        and m.frame
+        and all(
+            (name := by_id[uid].image) and files[name].path in present
+            for uid in m.stack_ids
+        )
+    ):
+        # Only a generated assembly has per-view images. The intake stack's
+        # historical header cannot be inferred solely from its section list.
+        digest, _ = pixelio.replay_stack(
+            m.frame.xy,
+            len(m.stack_ids),
+            m.frame.angpix,
+            lambda: (image(root, m, by_id[uid]) for uid in m.stack_ids),
+        )
+        require(
+            digest == files[m.stack].sha256,
+            "assembled image digest disagrees with surviving projections",
+        )
+    if not m.aligned:
         return
     target = Stack.from_member(m, aligned=True)
-    with snapshot.open_asset(root, files[m.aligned]) as f:
-        tilt_statistics.verify(
-            f, (*target.frame.xy, len(m.aligned_ids)), pitch=target.frame.angpix
-        )
+    if not m.stack:
+        if "tilt-input.mrc" in files and files["tilt-input.mrc"].path in present:
+            _selected_sections(root, m, [by_id[uid].plane_sha256 for uid in m.included])
+        return
+    if not (m.fit and m.fit.transforms == "intake.json"):
+        return
+    supplied = files[m.aligned].path in present
+    if supplied:
+        with snapshot.open_asset(root, files[m.aligned]) as f:
+            tilt_statistics.verify(
+                f, (*target.frame.xy, len(m.aligned_ids)), pitch=target.frame.angpix
+            )
     if files[m.stack].path not in present:
         return
     # The original stack and fixed mappings survived. Replay all stored
@@ -448,12 +513,51 @@ def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
     rows = tuple(by_id[i] for i in m.aligned_ids)
     original = Stack.from_member(m, aligned=False)
     src = Stack(original.asset, original.frame, original.ids, rows, True)
-    dst = Stack(target.asset, target.frame, target.ids, rows, False)
-    for v, plane, actual in zip(rows, src.planes(root), dst.planes(root), strict=True):
-        if v.transform is None or v.transform.target != target.frame:
-            raise ValueError("inconsistent fitted target frame")
-        expected = rigid_plane(plane, v.transform)
-        require(
-            pixelio.plane_sha256(expected) == pixelio.plane_sha256(actual),
-            "aligned section disagrees with original fitted projections",
+
+    def predicted() -> Iterator[pixelio.Plane]:
+        for v, plane in zip(rows, src.planes(root), strict=True):
+            if v.transform is None or v.transform.target != target.frame:
+                raise ValueError("inconsistent fitted target frame")
+            yield rigid_plane(plane, v.transform)
+
+    if supplied:
+        dst = Stack(target.asset, target.frame, target.ids, rows, False)
+        for expected, actual in zip(predicted(), dst.planes(root), strict=True):
+            require(
+                pixelio.plane_sha256(expected) == pixelio.plane_sha256(actual),
+                "aligned section disagrees with original fitted projections",
+            )
+        return
+    # Reproduce *all* original fitted views in the stored order. New
+    # exclusions can make the input to tilt a strict subset of this image.
+    digest, hashes = pixelio.replay_stack(
+        target.frame.xy, len(rows), target.frame.angpix, predicted
+    )
+    require(
+        digest == target.asset.sha256,
+        "rebuilt aligned image disagrees with original fitted projections",
+    )
+    aligned = dict(zip(target.ids, hashes, strict=True))
+    if measurements is not None:
+        for role, ids in ((m.aligned, target.ids), ("tilt-input.mrc", m.included)):
+            ledger = measurements["plane_sha256"]
+            if role in ledger:
+                require(
+                    ledger[role] == [aligned[uid] for uid in ids],
+                    f"rebuilt {role} disagrees with the image section ledger",
+                )
+    if "tilt-input.mrc" in files and files["tilt-input.mrc"].path in present:
+        _selected_sections(root, m, [aligned[uid] for uid in m.included])
+
+
+def _selected_sections(root: Path, m: s.Member, expected: list[str | None]) -> None:
+    stack = Stack.from_member(m, aligned=True)
+    with snapshot.open_asset(root, m.resources()["tilt-input.mrc"]) as f:
+        planes = pixelio.mrc_planes(
+            f, stack.frame.xy, len(expected), stack.frame.angpix
         )
+        for plane, stored in zip(planes, expected, strict=True):
+            require(
+                pixelio.plane_sha256(plane) == stored,
+                "IMOD input disagrees with selected aligned projections",
+            )

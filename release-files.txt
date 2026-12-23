@@ -87,6 +87,7 @@ src/wedgetomo/entry_contract.py
 src/wedgetomo/entry_derived.py
 src/wedgetomo/entry_exclusions.py
 src/wedgetomo/entry_images.py
+src/wedgetomo/entry_partial.py
 src/wedgetomo/execution.py
 src/wedgetomo/falcon.py
 src/wedgetomo/fields.py

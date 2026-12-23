@@ -68,6 +68,15 @@ def image(root: Path, member: s.Member, view: s.Exposure) -> pixelio.Plane:
     return pixels
 
 
+def verify_sum(plane: pixelio.Plane, frame: Detector, asset: s.Resource) -> None:
+    """A generated sum has a fixed single-section header as well as pixels."""
+    expected, _ = pixelio.replay_stack(frame.xy, 1, frame.angpix, lambda: (plane,))
+    require(
+        expected == asset.sha256,
+        "integrated image digest disagrees with recovered pixels",
+    )
+
+
 @dataclass(frozen=True)
 class Stack:
     asset: s.Resource

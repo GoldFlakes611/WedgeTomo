@@ -174,8 +174,12 @@ def _successors(m: s.Member, provenance: s.Provenance) -> set[str]:
         if not isinstance(selected, str) or selected not in pins.values():
             raise ValueError("unbound revision for exclusion history")
         unavailable.add(selected)
-    elif job.operation != "wedge.exclude" and "series" in pins:
-        unavailable.add(pins["series"])
+    elif job.operation != "wedge.exclude":
+        # The input of any later job already carries the current ledger.
+        # Its role depends on the operation (movies, views, alignment, …).
+        role = profiles.get(job.operation).role
+        require(pins.keys() == {role}, "unexpected inherited exclusion input")
+        unavailable.add(pins[role])
     return unavailable
 
 

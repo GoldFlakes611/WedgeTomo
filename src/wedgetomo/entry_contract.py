@@ -302,6 +302,11 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
 
 
 def check_histogram(f: BinaryIO, info: falcon.Readout) -> None:
+    from . import tilt_statistics
+
+    tilt_statistics.verify(
+        f, (*falcon.XY, len(info.groups)), pitch=info.pitch_A, mode=6
+    )
     planes = pixelio.mrc_planes(f, falcon.XY, len(info.groups), info.pitch_A, mode=6)
     for group, plane in zip(info.groups, planes, strict=True):
         require(
@@ -472,6 +477,15 @@ def verify_assets(
 
         grid = m.density.grid
         with snapshot.open_asset(root, files[m.volume.asset]) as f:
+            if m.volume.asset == "reconstruction.mrc":
+                pixelio.generated_layout(
+                    pixelio.read_at(f, 0, 1024),
+                    grid.shape_xyz[:2],
+                    grid.shape_xyz[2],
+                    grid.angpix,
+                    origin_A=grid.origin_A,
+                )
+                f.seek(0)
             actual = maps.inspect_stream(
                 f,
                 mask=False,

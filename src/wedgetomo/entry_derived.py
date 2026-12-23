@@ -294,6 +294,14 @@ def perpendicular(
     )
     original = stack.asset
     inputs = files["tilt-input.mrc"]
+    if inputs.path in available:
+        with snapshot.open_asset(root, inputs) as projections:
+            pixelio.generated_layout(
+                pixelio.read_at(projections, 0, 1024),
+                cfg.frame.xy,
+                len(cfg.angles),
+                cfg.frame.angpix,
+            )
     require(
         volume.parents == tuple(dict.fromkeys((original.sha256, inputs.sha256))),
         "reconstruction parents differ from selected projections",

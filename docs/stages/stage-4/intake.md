@@ -90,4 +90,8 @@ Exclusion records use **wedge.exclusion/2**. The pre-change digest binds exposur
 
 The original stack can contain excluded exposures. An assembled or resampled stack must match the full selection at one point in the change history. A later removal leaves those stored images intact. A single request removing several views cannot create intermediate selections.
 
+If a later job inherits the ledger, its input already contains every exclusion. None of these changes can name that revision as its own parent. Readback checks the actual input role for each operation, including movie, view and alignment inputs.
+
 IMOD uses the projection mean for rays outside the detector. Before launch and again on readback, the verifier recomputes it from the actual selected samples. The generated projections and XYZ map must carry the corresponding single-precision extrema, mean and RMS. The native perpendicular map has an RMS sentinel of −1 and a double-precision sum per stored section with a single-precision sample count. When the native file is missing from a transfer, the verifier can still compare the XYZ result against the projections. This check leaves the missing file unresolved.
+
+The deterministic header check also covers integrated images, assembled stacks, resampled images and rendered EER histograms, including images retained after later operations. These are WedgeTomo products. Imported detector files, original projection stacks and historical volumes retain the source profile's header rules.

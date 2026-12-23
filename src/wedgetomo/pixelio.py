@@ -119,25 +119,19 @@ def mrc_planes(
         yield plane
 
 
-def write_stack(
-    target: Path,
+def _layout(
     xy: XY,
     count: int,
     angpix: float,
-    planes: Iterable[Plane],
-    *,
-    mode: int = 2,
-    volume: bool = False,
-    origin_A: tuple[float, float, float] | None = None,
-    verify: bool = False,
-) -> tuple[str, ...]:
-    """Write a deterministic stack in one pass, including streaming statistics."""
+    mode: int,
+    volume: bool,
+    origin_A: tuple[float, float, float] | None,
+) -> bytearray:
     bounds(xy, count)
     require(
         mode in (2, 6) and math.isfinite(angpix) and angpix > 0, "invalid output grid"
     )
     require(not volume or (mode == 2 and count > 1), "invalid volume type")
-    dtype = np.dtype("<f4" if mode == 2 else "<u2")
     grid = (*xy, count if volume else 1)
     h = bytearray(1024)
     struct.pack_into("<4i", h, 0, *xy, count, mode)
@@ -154,6 +148,42 @@ def write_stack(
         struct.pack_into("<3f", h, 196, *origin_A)
     struct.pack_into("<i", h, 108, 20141)
     h[208:216] = b"MAP DD\0\0"
+    return h
+
+
+def generated_layout(
+    header: bytes,
+    xy: XY,
+    count: int,
+    angpix: float,
+    *,
+    mode: int = 2,
+    origin_A: tuple[float, float, float] | None = None,
+) -> None:
+    """Validate all deterministic fields except independently verified statistics."""
+    expected = _layout(xy, count, angpix, mode, origin_A is not None, origin_A)
+    expected[76:88] = header[76:88]
+    expected[216:220] = header[216:220]
+    require(
+        len(header) == 1024 and expected == header, "unexpected generated MRC header"
+    )
+
+
+def write_stack(
+    target: Path,
+    xy: XY,
+    count: int,
+    angpix: float,
+    planes: Iterable[Plane],
+    *,
+    mode: int = 2,
+    volume: bool = False,
+    origin_A: tuple[float, float, float] | None = None,
+    verify: bool = False,
+) -> tuple[str, ...]:
+    """Write a deterministic stack in one pass, including streaming statistics."""
+    h = _layout(xy, count, angpix, mode, volume, origin_A)
+    dtype = np.dtype("<f4" if mode == 2 else "<u2")
     hashes = []
     low, high, total, squares = math.inf, -math.inf, 0.0, 0.0
     with target.open("rb" if verify else "xb") as out:

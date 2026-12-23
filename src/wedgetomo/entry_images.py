@@ -388,10 +388,21 @@ def verify_originals(root: Path, m: s.Member, present: set[str]) -> None:
 
 def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
     """Check retained stacks in gathered and individually published revisions."""
+    from . import tilt_statistics
+
     files = m.resources()
     by_id = {v.id: v for v in m.views}
+    if isinstance(m.acquisition, s.MovieAcquisition) and m.frame:
+        for v in m.views:
+            if v.image and files[v.image].path in present:
+                with snapshot.open_asset(root, files[v.image]) as f:
+                    tilt_statistics.verify(f, (*m.frame.xy, 1), pitch=m.frame.angpix)
     if m.stack and files[m.stack].path in present and m.frame:
         with snapshot.open_asset(root, files[m.stack]) as f:
+            if any(v.image for v in m.views):
+                tilt_statistics.verify(
+                    f, (*m.frame.xy, len(m.stack_ids)), pitch=m.frame.angpix
+                )
             planes = pixelio.mrc_planes(f, m.frame.xy, len(m.stack_ids), m.frame.angpix)
             for uid, plane in zip(m.stack_ids, planes, strict=True):
                 require(
@@ -402,6 +413,11 @@ def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
         return
     if not (m.stack and m.fit and m.fit.transforms == "intake.json"):
         return
+    target = Stack.from_member(m, aligned=True)
+    with snapshot.open_asset(root, files[m.aligned]) as f:
+        tilt_statistics.verify(
+            f, (*target.frame.xy, len(m.aligned_ids)), pitch=target.frame.angpix
+        )
     if files[m.stack].path not in present:
         return
     # The original stack and fixed mappings survived. Replay all stored
@@ -411,7 +427,6 @@ def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
     rows = tuple(by_id[i] for i in m.aligned_ids)
     original = Stack.from_member(m, aligned=False)
     src = Stack(original.asset, original.frame, original.ids, rows, True)
-    target = Stack.from_member(m, aligned=True)
     dst = Stack(target.asset, target.frame, target.ids, rows, False)
     for v, plane, actual in zip(rows, src.planes(root), dst.planes(root), strict=True):
         if v.transform is None or v.transform.target != target.frame:

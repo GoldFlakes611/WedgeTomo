@@ -905,6 +905,46 @@ def test_stored_stack_must_match_a_complete_prior_selection(
     _reject(rejected, path, project, portable=False)
 
 
+@pytest.mark.parametrize(
+    ("kind", "operation", "role"),
+    [
+        ("movies", "wedge.integrate", "sum-0001.mrc"),
+        ("views", "wedge.stack", "stack.mrc"),
+        ("fitted", "wedge.resample", "aligned.mrc"),
+    ],
+)
+def test_generated_projection_headers_survive_gather_and_exclusion(
+    project, tmp_path, kind, operation, role
+):
+    import struct
+
+    from test_image_steps import process, request, start
+
+    initial = start(project, tmp_path, kind)
+    q = request(initial, operation)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded"
+    later = process(
+        project, result.publication, "wedge.exclude", ids=["minus"], reason="drift"
+    )
+    bad = tmp_path / "bad"
+    storage.initialize(bad, "Receiver")
+    for rid in (result.tasks[0].revision, result.publication, later):
+        for offset in (76, 80, 84, 216, 220):
+
+            def alter(row, engine, meta, assets, replace, offset=offset):
+                raw = bytearray((project / assets[role]["path"]).read_bytes())
+                if offset == 220:
+                    struct.pack_into("<i", raw, offset, 123)
+                else:
+                    struct.pack_into("<f", raw, offset, 55.25)
+                replace(role, bytes(raw))
+
+            path = _copy(project, rid, tmp_path)
+            _rebind(project, path, alter)
+            _reject(bad, path, project, portable=False)
+
+
 def test_view_products_keep_intake_and_job_roles_on_transfer(project, tmp_path):
     from test_image_steps import request, start
 
@@ -914,6 +954,22 @@ def test_view_products_keep_intake_and_job_roles_on_transfer(project, tmp_path):
     assert result.state == "succeeded"
     bad = tmp_path / "rejected"
     storage.initialize(bad, "Receiver")
+
+    stacking = request(result.publication, "wedge.stack")
+    assembled = services.execute(
+        project, stacking, expected=services.preview(project, stacking).receipt
+    )
+    assert assembled.state == "succeeded"
+    task = _copy(project, assembled.tasks[0].revision, tmp_path)
+
+    def input_cycle(row, engine, meta, assets, replace):
+        role = "exclusion-000001.json"
+        data = json.loads((project / assets[role]["path"]).read_bytes())
+        data["parent"] = result.publication
+        replace(role, (storage.encode(data) + "\n").encode())
+
+    _rebind(project, task, input_cycle)
+    _reject(bad, task, project, portable=False)
 
     def swap(row, engine):
         row.update(

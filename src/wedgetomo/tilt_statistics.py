@@ -1,4 +1,4 @@
-"""Recompute the statistics that affect IMOD fill values and map readback."""
+"""Verify generated projection statistics, IMOD fill values and volume readback."""
 
 import math
 import os
@@ -35,18 +35,28 @@ def verify(
     xyz: tuple[int, int, int],
     *,
     native: bool = False,
+    pitch: float | None = None,
+    origin_A: tuple[float, float, float] | None = None,
+    mode: int = 2,
     check: Callable[[], None] | None = None,
 ) -> float:
-    """Validate generated float data, returning the independently rounded mean."""
+    """Validate generated data, returning the independently rounded mean."""
     w, h, count = xyz
     pixelio.bounds((w, h), count)
     header = pixelio.read_at(source, 0, 1024)
+    if pitch is not None:
+        pixelio.generated_layout(
+            header, (w, h), count, pitch, mode=mode, origin_A=origin_A
+        )
+    dtype = np.dtype("<f4" if mode == 2 else "<u2")
     require(
-        struct.unpack_from("<4i", header) == (*xyz, 2)
-        and os.fstat(source.fileno()).st_size == 1024 + math.prod(xyz) * 4,
+        mode in (2, 6)
+        and (not native or mode == 2)
+        and struct.unpack_from("<4i", header) == (*xyz, mode)
+        and os.fstat(source.fileno()).st_size == 1024 + math.prod(xyz) * dtype.itemsize,
         "invalid generated MRC sample count",
     )
-    data = np.memmap(source, dtype="<f4", mode="r", offset=1024, shape=(count, h, w))
+    data = np.memmap(source, dtype=dtype, mode="r", offset=1024, shape=(count, h, w))
     lo, hi, total, squares = math.inf, -math.inf, 0.0, 0.0
     for plane in data:
         if check:

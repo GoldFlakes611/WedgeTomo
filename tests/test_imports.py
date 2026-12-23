@@ -293,6 +293,12 @@ def test_external_xf_and_attached_volume(project, inputs):
         and extracted["weighting"] == "test branch 1"
     )
     assert extracted["parents"] == [cfg["stack"]["sha256"]]
+    wrong = metadata.inspect(project, vol["revision"])["members"]["A"]
+    wrong["history"].append(
+        dict(operation="ctf", state="applied", branch="volume", model="phase flip")
+    )
+    with pytest.raises(ValueError, match="unsupported measured volume"):
+        science.Member.model_validate_json(json.dumps(wrong))
     altered = metadata.inspect(project, vol["revision"])["members"]["A"]
     altered["volume"].update(shape_xyz=[57, 43, 4], voxel_A=[25.0] * 3)
     with pytest.raises(ValueError, match="volume grid"):
@@ -958,6 +964,8 @@ def test_acquisition_recovers_original_imagefile_case(project, inputs, extension
         "angle",
         "role",
         "duplicate",
+        "ts1",
+        "flip",
     ],
 )
 def test_serialem_profile_remains_in_force_after_publication(project, inputs, case):
@@ -991,6 +999,17 @@ def test_serialem_profile_remains_in_force_after_publication(project, inputs, ca
         a["movie"], b["movie"] = b["movie"], a["movie"]
     if case == "duplicate":
         record["views"][0]["id"] = second["id"]
+    if case == "ts1":
+        first["source_label"] = "2Dvs3D_53-1_00001_55.0_Jul31_12.1.tif"
+    if case == "flip":
+        record["window"] = dict(
+            detector=record["frame"],
+            start_xy=[0, 0],
+            extent_xy=[9, 7],
+            flip_x=True,
+            flip_y=False,
+            binning=1.0,
+        )
     with pytest.raises(ValueError):
         science.Member.model_validate_json(json.dumps(record))
 
@@ -1036,3 +1055,36 @@ def test_verified_preparation_mdoc_restores_missing_original_dose(project, input
         )
         canonical._acquisition_context(project, db, linked["revision"], m, parent)
     assert all(v["frame_dose_e_A2"] == 1 for v in m["views"])
+
+
+@pytest.mark.parametrize("change", ["alias", "window", "motion", "gain"])
+def test_measured_profile_survives_transfer(project, inputs, change):
+    raw = stage(project, inputs / "raw", "acquisition")
+    saved = stage(
+        project, inputs / "prepared.json", "tilt-series", {"acquisition": raw["folder"]}
+    )
+    record = metadata.inspect(project, saved["revision"])["members"]["toy"]
+    assets = {a["role"]: a for a in record["assets"]}
+    gain, motion = record["history"]
+    if change == "alias":
+        stack = assets[record["stack"]]
+        assets[gain["evidence"]].update(sha256=stack["sha256"], size=stack["size"])
+    if change == "window":
+        detector = dict(record["frame"], name="original", xy=[13, 13])
+        record["window"] = dict(
+            detector=detector,
+            start_xy=[4, 5],
+            extent_xy=[9, 7],
+            flip_x=True,
+            flip_y=True,
+            binning=1.0,
+        )
+        record["acquisition"]["detector_xy"] = detector["xy"]
+    if change == "motion":
+        motion["evidence"] = None
+    if change == "gain":
+        gain["evidence"] = None
+    with pytest.raises(
+        ValueError, match="gain source|detector window|correction evidence"
+    ):
+        science.Member.model_validate_json(json.dumps(record))

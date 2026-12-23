@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from . import calibration, intake_contract, mdoc
+from . import bundle, calibration, intake_contract, mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
@@ -425,7 +425,7 @@ class Exposure(Record):
     tilt_order: Index0
     nominal_deg: Angle
     effective_deg: Angle
-    exclusion: Name | None
+    exclusion: bundle.Text | None
     plane_sha256: Sha | None = None
     image: Name | None = None
     source_label: Name | None = None
@@ -1122,6 +1122,16 @@ class Command(Record):
         return self
 
 
+LEGACY_PRODUCERS = {
+    "align": "tiltalign",
+    "measured-align": "tiltalign",
+    "measured-imod": "tilt",
+    "imod": "tilt",
+    "relion": "relion_tomo_reconstruct_tomogram",
+    "measured-relion": "relion_tomo_reconstruct_tomogram",
+}
+
+
 class Execution(Record):
     operation: Name
     adapter: Name
@@ -1139,6 +1149,24 @@ class Execution(Record):
     @model_validator(mode="after")
     def traceable(self) -> Self:
         _unique(tuple(b.name for b in self.builds), "build")
+        if self.adapter.startswith("wedgetomo/") and self.operation in LEGACY_PRODUCERS:
+            expected = LEGACY_PRODUCERS[self.operation]
+            software = {b.name: b for b in self.builds}
+            programs = tuple(c.program for c in self.commands)
+            require(
+                self.producer == expected
+                and not self.wrappers
+                and programs.count(expected) == 1
+                and all(program in software for program in programs)
+                and "wedgetomo" in software
+                and self.adapter == f"wedgetomo/{software['wedgetomo'].version}"
+                and (
+                    programs[-1] == "newstack"
+                    if expected == "tiltalign"
+                    else programs == (expected,)
+                ),
+                "native execution and producer disagree",
+            )
         require(self.producer in {b.name for b in self.builds}, "unknown producer")
         require(
             self.verdict != "fully-supported" or not self.losses,

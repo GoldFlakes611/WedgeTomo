@@ -243,6 +243,7 @@ def test_pair_and_lineage(project, aligned):
             "dose",
             "parameters",
             "branch",
+            "weighted",
             "algorithm",
             "filter",
         ):
@@ -287,6 +288,10 @@ def test_pair_and_lineage(project, aligned):
                     copy["history"][-1]["model"] = "unspecified"
             if edit == "branch":
                 copy["volume"]["weighting"] = "different"
+            if edit == "weighted":
+                next(a for a in copy["assets"] if a["role"] == "aligned.mrc")[
+                    "branch"
+                ] = "weighted"
             if edit == "algorithm":
                 copy["volume"]["algorithm"] = "SIRT"
             if edit == "filter":
@@ -295,6 +300,17 @@ def test_pair_and_lineage(project, aligned):
                 science.Member.model_validate_json(json.dumps(copy))
         with storage.transaction(project, reading=True) as db:
             loaded = metadata.load(db, rid)
+        original = value["header"]["provenance"]["execution"]
+        assert original["producer"] == member["volume"]["producer"]
+        for key, val in (
+            ("producer", "wedgetomo"),
+            ("commands", []),
+            ("wrappers", ["unknown"]),
+        ):
+            with pytest.raises(ValueError, match="native execution"):
+                science.Execution.model_validate_json(
+                    json.dumps({**original, key: val})
+                )
         changed = json.loads(json.dumps(member))
         changed["views"][0]["transform"]["rigid"]["shift_px"][0] += 0.01
         with pytest.raises(ValueError, match="translation error"):
@@ -894,3 +910,29 @@ def test_gnu_newstack_open_event_does_not_mask_other_log_damage(project, aligned
             ]:
                 with pytest.raises(ValueError):
                     check(bad)
+
+
+def test_complete_bundle_notes_and_excluded_beads(project, bundle):
+    from wedgetomo.fields import Block
+
+    source = bundle / "bundle.json"
+    document = json.loads(source.read_text())
+    reason = "  superseded repeat\nDuplicate view discarded after acquisition"
+    next(v for v in document["views"] if v["exclusion"])["exclusion"] = reason
+    source.write_text(json.dumps(document))
+    prepared = series.import_bundle(project, bundle)["revision"]
+    aligned = ok(project, job(project, "align", prepared))
+    with storage.transaction(project, reading=True) as db:
+        data = metadata.load(db, aligned)
+    member = data.members["P1"]
+    repeated = next(v for v in member.views if v.exclusion)
+    assert repeated.exclusion == reason
+    (track,) = member.tracks
+    original = data.blocks[track.block]
+    values = original.decode().copy()
+    values[(values[:, 0] == 0) & (values[:, 1] == repeated.section), 2] += 0.75
+    changed = Block.pack(values, original.spec.axes, original.spec.unit)
+    edited = member.model_dump()
+    edited["tracks"][0]["block"] = changed.spec.id
+    with pytest.raises(ValueError, match="tracks disagree"):
+        science.Member.model_validate(edited).check_blocks({changed.spec.id: changed})

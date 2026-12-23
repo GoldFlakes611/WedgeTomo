@@ -28,6 +28,26 @@ def check(member: "Member") -> None:
         == ("tracks.fid", "canonical.xf", "fit.resid")
         and member.stack == "raw.mrc"
         and member.aligned == "aligned.mrc"
+        and member.stage in ("fitted", "volume")
+        and member.acquisition is None
+        and member.window is None
+        and member.gain is None
+        and member.optics.defocus_hand == "negative"
+        and all(
+            a.branch in ("unknown", "unweighted")
+            for a in member.assets
+            if a.kind in ("stack", "aligned", "volume")
+        )
+        and tuple(
+            (t.operation, t.state, t.model, t.branch)
+            for t in member.history
+            if t.branch != "volume"
+        )
+        == (
+            ("motion", "applied", "P1 preparation", "all"),
+            ("alignment", "estimated", "fiducial translation", "all"),
+            ("alignment", "applied", "IMOD newstack", "unweighted"),
+        )
         and member.applied("unweighted") == ("motion", "alignment")
         and member.included
         == tuple(k for k in member.aligned_ids if k in set(member.included))
@@ -209,8 +229,12 @@ def check_tracks(member: "Member", blocks: Mapping[str, Block]) -> None:
     )
     fitted = {v.id: v.transform.rigid.shift_px for v in member.views if v.transform}
     errors = {}
-    for view in series.selected():
+    for view in series.views:
+        # The excluded repeat was also acquired and measured. Only the fit
+        # statistic, not the integer-shift control, omits its eight beads.
         ideal = series.expected_shift(view)
+        if view.exclusion is not None:
+            continue
         errors[view.id] = max(
             abs(x - y) for x, y in zip(ideal, fitted[view.id], strict=True)
         )

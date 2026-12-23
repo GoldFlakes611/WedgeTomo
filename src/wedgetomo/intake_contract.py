@@ -3,6 +3,7 @@
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 
+from . import mdoc
 from .geometry import require
 
 if TYPE_CHECKING:
@@ -36,12 +37,24 @@ def check(member: "Member") -> None:
         member.included == tuple(v.id for v in ledger if v.exclusion is None),
         "intake profile preserves section order",
     )
+    require(
+        member.window is None and member.gain is None,
+        "legacy source does not specify a detector window or gain orientation",
+    )
     movies = []
     for v in ledger:
         frames = v.frames
         if frames is None or not v.source_label or frames.movie not in files:
             raise ValueError("missing original movie evidence")
         require(files[frames.movie].kind == "movie", "incorrect movie role")
+        require(
+            frames.group_size == 1
+            and frames.dose_e_A2 is None
+            and v.motion is None
+            and v.image is None
+            and files[frames.movie].branch in ("unknown", "original"),
+            "invalid original frame identity or processing",
+        )
         movies.append(files[frames.movie].sha256)
         if acq.serialem:
             require(
@@ -52,6 +65,8 @@ def check(member: "Member") -> None:
                 and v.source_label.lower().endswith((".tiff", ".tif")),
                 "invalid MDOC view identity or filename",
             )
+            assert v.acquisition is not None
+            mdoc.check_movie_name(v.source_label, v.acquisition, v.nominal_deg)
             if v.acquired_local is not None:
                 require(
                     2000 <= int(v.acquired_local[:4]) < 2070
@@ -65,8 +80,6 @@ def check(member: "Member") -> None:
         if raw:
             require(
                 frames.movie == f"movie-{v.section:04}.tif"
-                and frames.group_size == 1
-                and frames.dose_e_A2 is None
                 and (v.prior_e_A2 is None or v.dose_e_A2 is not None)
                 and v.acquired_local is not None
                 and (v.dose_e_A2 is None or v.dose_evidence == acq.metadata)
@@ -145,13 +158,43 @@ def check(member: "Member") -> None:
         ),
         "inconsistent measured correction order or binning",
     )
+    assert pixels
+    sources = {*movies, files[pixels].sha256}
     for step in member.history:
-        if step.operation == "gain" and step.evidence:
+        if step.branch == "volume":
+            # Earlier measured readers add only a documented filter.
             require(
-                files[step.evidence].kind == "gain"
-                and files[step.evidence].sha256 not in movies,
+                step.operation == "filter"
+                and step.state == "applied"
+                and member.volume
+                and member.volume.filter,
+                "unsupported measured volume treatment",
+            )
+            continue
+        require(
+            step.branch == "all"
+            and (
+                step.state == "applied"
+                or (
+                    step.state == "estimated"
+                    and step.operation == "alignment"
+                    and member.fit
+                )
+            ),
+            "unsupported measured treatment",
+        )
+        if step.operation in ("gain", "motion") and step.evidence is None:
+            require(
+                f"historical {step.operation} evidence role unavailable" in member.gaps,
+                "missing measured correction evidence",
+            )
+        if step.operation == "gain" and step.evidence:
+            gain = files[step.evidence]
+            require(
+                gain.kind == "gain" and gain.sha256 not in sources,
                 "measured gain source mismatch",
             )
+            sources.add(gain.sha256)
     if member.fit:
         fit = member.fit
         require(
@@ -190,7 +233,7 @@ def check(member: "Member") -> None:
             and vol.voxel_A == (target.angpix,) * 3
             and vol.axes_crs == (1, 2, 3)
             and vol.parents == (files[member.aligned].sha256,)
-            and files[vol.asset].sha256 not in movies
+            and files[vol.asset].sha256 not in sources
             and vol.producer
             and vol.weighting,
             "measured associated volume grid or linkage mismatch",

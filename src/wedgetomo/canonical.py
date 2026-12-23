@@ -114,14 +114,7 @@ def _execution(operation: str, plan: Record) -> s.Execution:
                 stdin=Path(stdin).name if stdin else None,
             )
         )
-    executable = {
-        "align": "tiltalign",
-        "measured-align": "tiltalign",
-        "measured-imod": "tilt",
-        "imod": "tilt",
-        "relion": "relion_tomo_reconstruct_tomogram",
-        "measured-relion": "relion_tomo_reconstruct_tomogram",
-    }.get(operation, "wedgetomo")
+    executable = s.LEGACY_PRODUCERS.get(operation, "wedgetomo")
     require(executable in builds, "incomplete native producer identity")
     return s.Execution(
         operation=operation,
@@ -223,7 +216,12 @@ def _calibration(
     member = s.Member(
         series=original["series"],
         stage="fitted",
-        assets=(*artifacts(db, rid), *outputs),
+        assets=tuple(
+            a.model_copy(update={"branch": "unweighted"})
+            if a.role in ("raw.mrc", "aligned.mrc")
+            else a
+            for a in (*artifacts(db, rid), *outputs)
+        ),
         frame=raw,
         p1_reference_A=tuple(tuple(p) for p in original["landmarks_A"]),
         views=tuple(views),

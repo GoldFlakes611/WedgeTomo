@@ -143,6 +143,20 @@ def check_dose(observations: Iterable[tuple[int, float | None, float | None]]) -
             require(math.isfinite(accumulated), "invalid accumulated MDOC dose")
 
 
+def check_movie_name(name: str, ordinal: int, tilt: float) -> None:
+    """Apply the TS_1 naming convention at both intake and transfer."""
+    if name.startswith("2Dvs3D_53-1_"):
+        match = re.fullmatch(
+            r"2Dvs3D_53-1_(\d{5})_(-?\d+\.\d)_Jul31_[0-9.]+\.tif", name
+        )
+        require(
+            match
+            and ordinal == int(match[1])
+            and abs(tilt - float(match[2])) <= 0.050000001,
+            "TS_1 movie tilt or acquisition conflicts with MDOC",
+        )
+
+
 def read(
     path: Path, angpix: float | None = None, *, recorded_name: str | None = None
 ) -> Metadata:
@@ -217,16 +231,7 @@ def read(
         dose, prior = _dose(row, frames)
         tilt = float(_required(row, "TiltAngle"))
         ordinal = chronology[dates[z]]
-        if name.startswith("2Dvs3D_53-1_"):
-            match = re.fullmatch(
-                r"2Dvs3D_53-1_(\d{5})_(-?\d+\.\d)_Jul31_[0-9.]+\.tif", name
-            )
-            require(
-                match
-                and ordinal == int(match[1])
-                and abs(tilt - float(match[2])) <= 0.050000001,
-                "TS_1 movie tilt or acquisition conflicts with MDOC",
-            )
+        check_movie_name(name, ordinal, tilt)
         movies.append(
             Movie(
                 id=f"v{ordinal:02}",

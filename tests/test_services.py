@@ -1868,3 +1868,38 @@ def test_explicit_members_and_save_flags_are_checked_before_writes(project, rid)
     assert (
         retried.tasks[0].state == "succeeded" and retried.tasks[1].state == "cancelled"
     )
+
+
+def test_sparse_metric_binds_all_declared_tracks_and_exposures(project, variants):
+    base, store, _ = variants
+
+    def variant(track_ids=("b1", "b2"), view_ids=("v0", "v1"), repeat="e2"):
+        tracks = base.tracks[0].model_copy(
+            update={"track_ids": track_ids, "view_ids": view_ids}
+        )
+        metric = base.metrics[0].model_copy(
+            update={
+                "name": "completeness",
+                "method": "mean fraction of targets observed",
+                "unit": "fraction",
+                "count": 2,
+                "value": 1 / len(track_ids),
+            }
+        )
+        rows = (*base.views[:2], base.views[2].model_copy(update={"exposure": repeat}))
+        return store(
+            base.model_copy(
+                update={"tracks": (tracks,), "metrics": (metric,), "views": rows}
+            )
+        )
+
+    left = variant()
+    assert services.compare(project, "s1", left, variant()).metrics[0]["delta"] == 0.0
+    wider = variant(view_ids=("v0", "v1", "v2"))
+    for a, b in (
+        (left, variant(("b1", "b2", "b3", "b4"))),
+        (left, wider),
+        (wider, variant(view_ids=("v0", "v1", "v2"), repeat="another")),
+    ):
+        result = services.compare(project, "s1", a, b)
+        assert not result.compatible and not result.metrics and result.warnings

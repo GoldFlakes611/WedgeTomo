@@ -138,9 +138,19 @@ def _population(data: Snapshot, series: str) -> tuple[tuple[object, ...], set[st
             (t.track_ids[int(i)], t.view_ids[int(j)], tuple(float(x) for x in values))
             for i, j, *values in observations
         )
-        observed.update(uid for _, uid, _ in pairs)
+        # Sparse omissions can themselves carry information (such as
+        # tracking completeness). Include the full declared denominator.
+        observed.update(t.view_ids)
         populations.append(
-            (t.kind, t.frame, t.residual or "", t.confidence, tuple(pairs))
+            (
+                t.kind,
+                t.frame,
+                t.residual or "",
+                t.confidence,
+                tuple(sorted(t.track_ids)),
+                tuple(sorted(t.view_ids)),
+                tuple(pairs),
+            )
         )
     native = member.fit.tracks if member.fit else None
     evidence = member.resources()[native].sha256 if native else None

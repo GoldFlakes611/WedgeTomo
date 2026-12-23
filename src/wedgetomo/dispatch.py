@@ -162,7 +162,32 @@ def event(db: sqlite3.Connection, job: int, number: int) -> sqlite3.Row | None:
                         ORDER BY rowid DESC LIMIT 1""",
         (job, number),
     ).fetchone()
+    if not row and number == 0 and schema.managed(db):
+        # Before this event was recorded atomically, a ticket could be the
+        # only surviving evidence of a pre-launch cancellation or rejection.
+        row = db.execute(
+            """SELECT CASE state WHEN 'cancelled' THEN 'cancelled' ELSE 'blocked' END AS event,
+                      coalesce(detail, state) AS detail FROM local_queue
+               WHERE job=? AND state IN ('cancelled','rejected') ORDER BY rowid DESC LIMIT 1""",
+            (job,),
+        ).fetchone()
     return row
+
+
+def queue_closed(
+    db: sqlite3.Connection,
+    job: int,
+    action: Literal["cancelled", "blocked"],
+    detail: str,
+) -> None:
+    """Record an unstarted scientific ticket in the same transaction as its queue decision."""
+    if enabled(db):
+        db.execute(
+            """INSERT INTO science_events(job,after_number,event,detail)
+               SELECT t.job,coalesce((SELECT max(number) FROM attempts WHERE job=t.job),0),?,?
+               FROM science_tasks t WHERE t.job=?""",
+            (action, detail, job),
+        )
 
 
 def admit(db: sqlite3.Connection, job: int, number: int, retry: bool) -> None:

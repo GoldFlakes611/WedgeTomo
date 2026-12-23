@@ -1119,3 +1119,190 @@ def test_weighted_sibling_does_not_treat_original_movies(project, variants):
     assert {"UNWEIGHTED_REQUIRED", "CTF_ALREADY_CORRECTED"} <= codes(
         weighted, "warp.ctf", amplitude_contrast=0.08
     )
+
+
+def test_reading_source_pins_even_with_stale_interpreter_cache(tmp_path):
+    import py_compile
+    import shutil
+
+    # Stock unchecked-hash cache files always look valid to the default importer.
+    # The same effect occurs after equal-size edits inside the one-second mtime tick.
+    module = tmp_path / "wedgetomo"
+    shutil.copytree(
+        Path(profiles.__file__).parent,
+        module,
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    code = module / "measured.py"
+    original = code.read_text()
+    edited = original.replace("a * x + b * y + dx,", "a * x + b * y - dx,")
+    assert edited != original and len(original) == len(edited)
+    code.write_text(edited)
+    py_compile.compile(
+        str(code),
+        doraise=True,
+        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
+    )
+    code.write_text(original)
+    snippet = """from wedgetomo.measured import Transform
+t=Transform(matrix=(1.,0.,0.,1.),shift_px=(.125,-1.375))
+print(t.forward(0.,0.))
+"""
+    child = subprocess.run(
+        [sys.executable, "-c", snippet],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+        check=True,
+    )
+    assert child.stdout.strip() == "(0.125, -1.375)"
+
+
+def test_comparison_checks_detector_and_unavailable_movie_declarations(
+    project, variants
+):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+    from wedgetomo.fields import Detector
+
+    base, store, _ = variants
+    mdoc = resource("mdoc", "metadata")
+    calibration = s.Sampling(origin="MDOC", angpix=2.5, evidence="mdoc")
+    acq = s.Acquisition(
+        detector_xy=(65, 64),
+        sampling=calibration,
+        prepared=calibration,
+        binning=1.0,
+        metadata="mdoc",
+        nominal_axis_deg=-10.0,
+    )
+    window = s.Window(
+        detector=Detector(name="camera", xy=(65, 64), angpix=2.5),
+        start_xy=(0, 0),
+        extent_xy=(65, 64),
+        flip_x=False,
+        flip_y=False,
+        binning=1.0,
+    )
+    record = base.model_copy(
+        update={"acquisition": acq, "window": window, "assets": (*base.assets, mdoc)}
+    )
+    left = store(record)
+    control = record.model_copy(
+        update={"metrics": (base.metrics[0].model_copy(update={"value": 1.5}),)}
+    )
+    assert (
+        services.compare(project, "s1", left, store(control)).metrics[0]["delta"] == 1.1
+    )
+    v = record.views[0]
+    changes = [
+        {"window": window.model_copy(update={"flip_x": True})},
+        {
+            "assets": (
+                *base.assets,
+                resource("different", "metadata").model_copy(update={"role": "mdoc"}),
+            )
+        },
+        {"acquisition": acq.model_copy(update={"nominal_axis_deg": 10.0})},
+        {"gain": record.gain.model_copy(update={"flip_y": True})},
+    ]
+    for fields in (
+        {"count": 8, "group_size": 4},
+        {"movie": "different"},
+        {"group_size": 5},
+        {"dose_e_A2": tuple(reversed(v.frames.dose_e_A2))},
+    ):
+        view = v.model_copy(update={"frames": v.frames.model_copy(update=fields)})
+        changes.append({"views": (view, *record.views[1:])})
+    for change in changes:
+        other = store(control.model_copy(update=change))
+        result = services.compare(project, "s1", left, other)
+        assert not result.compatible and not result.metrics and result.warnings
+
+
+@pytest.mark.parametrize("through", ["batch", "job", "master", "preflight"])
+def test_queued_cancellation_survives_resume(project, rid, through, monkeypatch):
+    from wedgetomo import local_queue, scheduler
+
+    saved = run(project, request_for(rid, series=("s1",)), save=True)
+    task = saved.tasks[0]
+    state = "blocked" if through == "preflight" else "cancelled"
+    with local_queue.own(project):
+        ticket = local_queue.enqueue(project, [task.job], 512, False)[0]
+        assert services.status(project, saved.batch).tasks[0].state == "queued"
+        item = local_queue.entries(project, pending=True)[0]
+        if through == "batch":
+            services.cancel(project, saved.batch, [task.series])
+        elif through == "job":
+            assert jobs.cancel(project, task.job) == {"cancelled": ticket}
+        elif through == "master":
+            scheduler.cancel_all(project)
+        else:
+
+            def reject(*args, **kw):
+                raise ValueError("deliberate preflight refusal")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(runner, "_plan", reject)
+                local_queue.execute(project, item)
+        # A competing dispatcher may have already read the old pending list.
+        local_queue.execute(project, item)
+        event = local_queue.entries(project)[0]
+        assert event["state"] == ("rejected" if through == "preflight" else state)
+        with storage.transaction(project, reading=True) as db:
+            assert (
+                db.execute(
+                    "SELECT event FROM science_events WHERE job=?", (task.job,)
+                ).fetchall()[0][0]
+                == state
+            )
+        with pytest.raises(ValueError, match="cancelled or blocked"):
+            local_queue.enqueue(project, [task.job], 512, False)
+        resume = services.resume(project, saved.batch)
+        assert (
+            resume.tasks[0].state == state
+            and resume.tasks[0].number == 0
+            and not resume.publication
+        )
+        rerun = services.retry(project, saved.batch, [task.series])
+        assert rerun.state == "succeeded" and rerun.tasks[0].number == 1
+
+
+def test_mixed_correction_diagnostics_name_only_affected_views(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+    images = tuple(
+        resource("image-" + v.id, "view").model_copy(
+            update={"branch": "weighted" if v.id == "v1" else "unweighted"}
+        )
+        for v in base.views
+    )
+    rows = tuple(
+        v.model_copy(
+            update={"transform": None, "transform_state": "absent", "image": img.role}
+        )
+        for v, img in zip(base.views, images, strict=True)
+    )
+    correction = s.Treatment(
+        operation="ctf", state="applied", model="phase", branch="weighted"
+    )
+    views = base.model_copy(
+        update=dict(
+            stage="views",
+            stack=None,
+            stack_ids=(),
+            assets=(*base.assets[1:], *images),
+            views=rows,
+            history=(*base.history, correction),
+        )
+    )
+    req = request_for(store(views), "warp.ctf", ("s1",), amplitude_contrast=0.08)
+    report = services.preview(project, req)
+    assert not report.eligible
+    codes = {finding.code: finding.affected for finding in report.members[0].findings}
+    assert codes["UNWEIGHTED_REQUIRED"] == codes["CTF_ALREADY_CORRECTED"] == ["v1"]

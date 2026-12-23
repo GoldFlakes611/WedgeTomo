@@ -177,19 +177,34 @@ def exclude(m: Member, parameters: Record) -> Member:
     )
 
 
-def selected_branches(member: Member, operation: str) -> set[str]:
-    """Treat only the images the operation would actually consume."""
+def selected_branches(member: Member, operation: str) -> dict[str, str]:
+    """Map each included exposure to the pixels this operation consumes."""
     files = member.resources()
-    if operation == "motion":
-        return {
-            files[v.frames.movie].branch
-            for v in member.views
-            if not v.exclusion and v.frames and v.frames.movie in files
-        }
-    primary = member.aligned or member.stack
-    if primary:
-        return {files[primary].branch}
-    return {files[v.image].branch for v in member.views if not v.exclusion and v.image}
+    views = {v.id: v for v in member.views}
+    result: dict[str, str] = {}
+    for uid in member.included:
+        row = views[uid]
+        if operation == "motion":
+            role = row.frames.movie if row.frames else None
+        else:
+            role = member.aligned or member.stack or row.image
+        result[uid] = files[role].branch if role and role in files else "unknown"
+    return result
+
+
+def applied_to(member: Member, selected: dict[str, str]) -> dict[str, list[str]]:
+    # Older records can name an unweighted correction without labelling
+    # the primary branch. A weighted sibling has a separate history.
+    result: dict[str, list[str]] = {}
+    for uid, branch in selected.items():
+        treatments = set(
+            member.applied("unweighted" if branch == "unknown" else branch)
+        )
+        if branch == "weighted":
+            treatments.add("dose")
+        for name in treatments:
+            result.setdefault(name, []).append(uid)
+    return result
 
 
 @dataclass
@@ -331,14 +346,9 @@ class Conversion:
         m = self.member
         profile = self.profile
         op = profile.operation
-        branches = selected_branches(m, op)
-        # Older records can describe an unweighted correction and omit the
-        # primary branch tag. Its application cannot be excluded. A separate
-        # explicitly weighted product still has its own correction history.
-        relevant = set(branches) or {"unknown"}
-        if "unknown" in relevant:
-            relevant.add("unweighted")
-        applied = {item for branch in relevant for item in m.applied(branch)}
+        selected_pixels = selected_branches(m, op)
+        branches = set(selected_pixels.values())
+        applied = applied_to(m, selected_pixels)
         self.add(
             "PROFILE_SCOPE",
             profile.verdict,
@@ -425,6 +435,7 @@ class Conversion:
                     "history",
                     "Motion has already been applied.",
                     "Use raw movies.",
+                    ids=applied["motion"],
                 )
             if p["gain"] == "declared" and "gain" in applied:
                 self.add(
@@ -433,6 +444,7 @@ class Conversion:
                     "gain",
                     "Gain calibration is already applied to the movie.",
                     "Use the uncalibrated source or disable gain correction.",
+                    ids=applied["gain"],
                 )
             if p["gain"] == "declared" and m.gain is None:
                 self.add(
@@ -483,7 +495,12 @@ class Conversion:
                     "views",
                     "The selected source must contain unweighted projections.",
                     "Select a verified unweighted source.",
-                    values={"branches": sorted(branches)},
+                    ids=[
+                        uid
+                        for uid, branch in selected_pixels.items()
+                        if branch != "unweighted"
+                    ],
+                    values={"branches": sorted(branches), "per_view": selected_pixels},
                 )
             if "ctf" in applied:
                 self.add(
@@ -492,6 +509,7 @@ class Conversion:
                     "history",
                     "The selected pixels have already had a CTF correction.",
                     "Estimate CTF on the untreated source.",
+                    ids=applied["ctf"],
                 )
             for name in ("voltage_kV", "cs_mm", "amplitude_contrast"):
                 recorded = getattr(m.optics, name)
@@ -539,15 +557,14 @@ class Conversion:
         for parameter, correction in (("dose_weight", "dose"), ("ctf", "ctf")):
             if not p.get(parameter):
                 continue
-            if correction in applied or (
-                correction == "dose" and "weighted" in branches
-            ):
+            if correction in applied:
                 self.add(
                     "REPEATED_" + correction.upper(),
                     "unsupported",
                     correction,
                     "The correction has already been applied.",
                     "Choose the uncorrected branch.",
+                    ids=applied[correction],
                 )
             if "unknown" in branches:
                 self.add(
@@ -556,6 +573,11 @@ class Conversion:
                     correction,
                     "The treatment history of the selected pixels is ambiguous.",
                     "Identify the branch that supplied these pixels.",
+                    ids=[
+                        uid
+                        for uid, branch in selected_pixels.items()
+                        if branch == "unknown"
+                    ],
                 )
             absent = [
                 v.id

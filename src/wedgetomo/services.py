@@ -79,7 +79,9 @@ def _identity(m: Member) -> dict[str, tuple[object, ...]]:
             v.nominal_deg,
             *pixels,
             v.plane_sha256,
-            (files[v.frames.movie].sha256, v.frames.count)
+            v.frames,
+            v.source_label,
+            files[v.frames.movie].sha256
             if v.frames and v.frames.movie in files
             else None,
             files[v.image].sha256 if v.image else None,
@@ -88,6 +90,23 @@ def _identity(m: Member) -> dict[str, tuple[object, ...]]:
             v.dose_e_A2,
         )
     return result
+
+
+def _acquisition(m: Member) -> tuple[object, ...]:
+    """Binding even when the original movies are unavailable in both snapshots."""
+    acq = m.acquisition
+    files = m.resources()
+    gain = m.gain
+    evidence = (
+        (acq.metadata, acq.sampling.evidence, acq.prepared.evidence) if acq else ()
+    )
+    return (
+        m.window,
+        acq,
+        tuple(files[role].sha256 for role in evidence if role),
+        gain,
+        files[gain.asset].sha256 if gain else None,
+    )
 
 
 def _population(data: Snapshot, series: str) -> tuple[object, ...]:
@@ -143,9 +162,10 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
         or a_ids != b_ids
         or any(row[3] is None for row in a_ids.values())
         or a.frame != b.frame
+        or _acquisition(a) != _acquisition(b)
     ):
         warnings.append(
-            "Matching source exposures, pixel digests and frame could not be established."
+            "Matching acquisitions, detector grids, exposure identities and source pixels could not be established."
         )
     if _population(x_data, series) != _population(y_data, series):
         warnings.append(

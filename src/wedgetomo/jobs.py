@@ -401,6 +401,9 @@ def cancel(root: Path, job: int) -> Record:
                 (job,),
             ).fetchone()
             if ticket:
+                from .dispatch import queue_closed
+
+                queue_closed(db, job, "cancelled", "cancelled before launch")
                 return {"cancelled": ticket[0]}
         row = one(
             db,

@@ -66,6 +66,15 @@ def enqueue(root: Path, numbers: list[int], memory_mib: int, retry: bool) -> lis
         for job in numbers:
             config = jobs.get(db, job)
             jobs.idle(db, job)
+            if config.kind == "process":
+                from .dispatch import admit
+
+                number = one(
+                    db,
+                    "SELECT coalesce(max(number),0)+1 FROM attempts WHERE job=?",
+                    job,
+                )[0]
+                admit(db, job, number, retry)
             if retry:
                 last = one(
                     db,
@@ -173,10 +182,14 @@ def execute(root: Path, item: Record) -> None:
         # Only a failure *before* the attempt transaction can reject a ticket.
         # After that boundary the immutable attempt and its lease are authoritative.
         with transaction(root) as db:
-            db.execute(
-                "UPDATE local_queue SET state='rejected',detail=? WHERE ticket=? AND state='queued'",
+            from .dispatch import queue_closed
+
+            rejected = db.execute(
+                "UPDATE local_queue SET state='rejected',detail=? WHERE ticket=? AND state='queued' RETURNING job,detail",
                 (str(exc) or type(exc).__name__, item["ticket"]),
-            )
+            ).fetchone()
+            if rejected:
+                queue_closed(db, rejected["job"], "blocked", rejected["detail"])
 
 
 class Coordinator:

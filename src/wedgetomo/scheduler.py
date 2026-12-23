@@ -693,9 +693,13 @@ def recheck(root: Path, batch: str | None) -> Record:
 
 def cancel_all(root: Path) -> None:
     with transaction(root) as db:
-        db.execute(
-            "UPDATE local_queue SET state='cancelled',detail='cancelled before launch' WHERE state='queued'"
-        )
+        from .dispatch import queue_closed
+
+        stopped = db.execute(
+            "UPDATE local_queue SET state='cancelled',detail='cancelled before launch' WHERE state='queued' RETURNING job"
+        ).fetchall()
+        for item in stopped:
+            queue_closed(db, item["job"], "cancelled", "cancelled before launch")
         when = time.time_ns()
         for row in db.execute("SELECT id FROM attempts WHERE ended IS NULL").fetchall():
             if schema.scheduled_attempt(db, row[0]):

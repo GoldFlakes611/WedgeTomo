@@ -9,7 +9,7 @@ import mrcfile
 import pytest
 from PIL import Image
 
-from wedgetomo import jobs, metadata, operations, projects, series, storage
+from wedgetomo import jobs, metadata, operations, projects, science, series, storage
 from wedgetomo.recipes import Resources
 
 
@@ -778,3 +778,20 @@ def test_unapplied_fit_and_binned_detector(project, inputs):
         next(a["sha256"] for a in member["assets"] if a["role"] == "stack.mrc")
         == data["stack"]["sha256"]
     )
+
+    member["fit"]["axis_deg"] = 90.0
+    with pytest.raises(ValueError, match="fit axis"):
+        science.Member.model_validate_json(json.dumps(member))
+    member["fit"]["axis_deg"] = 0.0
+    member["acquisition"]["detector_xy"] = [3, 2]
+    with pytest.raises(ValueError, match="detector size"):
+        science.Member.model_validate_json(json.dumps(member))
+
+    member["history"].append(
+        {"operation": "resample", "state": "applied", "model": "test"}
+    )
+    member["acquisition"]["prepared"].update(origin="derived", reason="resample")
+    with pytest.raises(ValueError, match="unexplained crop"):
+        science.Member.model_validate_json(json.dumps(member))
+    member["acquisition"]["detector_xy"] = [18, 14]
+    science.Member.model_validate_json(json.dumps(member))

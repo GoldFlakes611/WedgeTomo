@@ -438,3 +438,40 @@ def test_verification_uses_all_declared_asset_sizes(project, candidate):
     assert entry["size"] == 123 and entry["state"] == "unsafe-or-damaged"
     with pytest.raises(ValueError, match="invalid transfer asset"):
         transfer.ingest(project, path, assets=file.parent)
+
+
+def test_equal_pixel_content_keeps_distinct_branch_labels(project, candidate):
+    data, source, _ = candidate
+    m = data.members["s1"]
+    a = m.assets[0]
+    record = m.model_dump()
+    record.update(
+        assets=(
+            a.model_copy(update={"branch": "unweighted"}),
+            *m.assets[1:],
+            a.model_copy(
+                update={"branch": "weighted", "role": "wt", "path": "equal.mrc"}
+            ),
+        )
+    )
+    record["history"][-1].update(state="applied")
+    paired = snapshot.Snapshot.freeze(
+        data.header.provenance,
+        (type(m).model_validate(record), data.members["s2"]),
+        data.blocks,
+    )
+    file = source.with_name("paired.wtmd")
+    snapshot.write(file, paired)
+    (source.parent / "equal.mrc").write_text(a.path)
+    for root in (None, source.parent):
+        transfer.ingest(project, file, assets=root, preview=True)
+        r = transfer.ingest(project, file, assets=root)
+        new = snapshot.read(project / r["metadata_snapshot"]["path"])
+        branches = new.members["s1"].resources()
+        assert branches["wt"].sha256 == branches["orig"].sha256
+        assert branches["wt"].source_path != branches["orig"].source_path
+        assert branches["wt"].origin.path == "equal.mrc"
+        assert (
+            branches["wt"].branch == "weighted"
+            and branches["orig"].branch == "unweighted"
+        )

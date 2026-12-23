@@ -24,14 +24,19 @@ Hand = Literal["positive", "negative", "unknown"]
 
 
 def _portable(value: str) -> bool:
-    return not re.search(r"(?:^|[=\s])(?:/|~[/\\]|[a-zA-Z]:[/\\]|\\\\)", value)
+    return not re.search(
+        r"(?:^|[=\s])(?:/|~[/\\]|[a-zA-Z]:[/\\]|\\\\|[a-zA-Z][\w+.-]*://|\.\.[/\\])",
+        value,
+    )
 
 
 def _secret(name: str) -> bool:
+    key = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).casefold()
     return bool(
         re.search(
-            r"(?:^|[-_.])(?:password|passwd|secret|credentials?|token|api[-_]?key|private[-_]?key)(?:$|[-_.=])",
-            name.casefold(),
+            r"(?:^|[^a-z0-9])(?:password|passwd|secret|credentials?|token|authorization|"
+            r"(?:access|refresh|auth|bearer)[-_]?token|api[-_]?key|private[-_]?key)(?:$|[^a-z0-9])",
+            key,
         )
     )
 
@@ -78,6 +83,15 @@ class Resource(Asset):
     locator: Literal["portable", "unresolved"] = "portable"
     origin: Asset | None = None
     branch: Literal["original", "unweighted", "weighted", "unknown"] = "unknown"
+
+    @property
+    def source_path(self) -> str:
+        """Different unavailable files may legitimately have identical digests."""
+        return (
+            self.origin.path
+            if self.origin and self.locator == "unresolved"
+            else self.path
+        )
 
     @model_validator(mode="after")
     def portable(self) -> Self:
@@ -445,6 +459,7 @@ class Volume(Record):
             "invalid signed volume axes",
         )
         _unique(self.included, "included view")
+        _unique(self.parents, "volume parent")
         if self.halves:
             _unique((self.asset, *self.halves), "half-set asset")
         return self
@@ -547,10 +562,7 @@ class Member(Record):
         require(len(files) == len(self.assets), "duplicate asset role")
         paths: dict[str, str] = {}
         _unique(
-            tuple(
-                (a.origin.path if a.locator == "unresolved" and a.origin else a.path)
-                for a in self.assets
-            ),
+            tuple(a.source_path for a in self.assets),
             "asset locator",
         )
         for file in self.assets:
@@ -571,6 +583,31 @@ class Member(Record):
                     sampling.evidence is None or sampling.evidence in files,
                     "missing sampling evidence",
                 )
+            if self.window:
+                require(
+                    self.window.detector.xy == acq.detector_xy
+                    and self.window.detector.angpix == acq.sampling.angpix
+                    and self.window.binning == acq.binning,
+                    "window differs from acquisition",
+                )
+            elif self.frame and "resample" not in self.applied("unweighted"):
+                require(
+                    all(
+                        math.isclose(n, out * acq.binning, rel_tol=1e-6)
+                        for n, out in zip(acq.detector_xy, self.frame.xy, strict=True)
+                    ),
+                    "detector size differs without an explicit window",
+                )
+            elif self.frame:
+                require(
+                    acq.prepared.origin in ("derived", "override")
+                    and all(
+                        abs(n * acq.sampling.angpix / self.frame.angpix - out)
+                        <= 1.000001
+                        for n, out in zip(acq.detector_xy, self.frame.xy, strict=True)
+                    ),
+                    "unexplained crop or resampling",
+                )
             if "resample" not in self.applied("unweighted"):
                 require(
                     math.isclose(
@@ -582,6 +619,29 @@ class Member(Record):
                 )
         if self.fit:
             require(any(v.transform for v in self.views), "fit lacks transforms")
+            if self.fit.model == "global-rigid-fixed-tilts":
+                theta = math.radians(-self.fit.axis_deg)
+                c, sn = math.cos(theta), math.sin(theta)
+                for v in self.views:
+                    require(
+                        v.nominal_deg == v.effective_deg, "fixed tilt angle changed"
+                    )
+                    require(
+                        v.exclusion or v.transform, "missing transform for fitted view"
+                    )
+                    if v.transform:
+                        require(
+                            v.transform.local is None
+                            and all(
+                                abs(x - y) <= 2e-6
+                                for x, y in zip(
+                                    v.transform.rigid.matrix,
+                                    (c, -sn, sn, c),
+                                    strict=True,
+                                )
+                            ),
+                            "fit axis or model disagrees with transform",
+                        )
             for evidence in (
                 self.fit.tracks,
                 self.fit.transforms,
@@ -612,19 +672,49 @@ class Member(Record):
                 require(
                     applied.index("gain") < applied.index("motion"), "gain after motion"
                 )
+        if self.views:
+            require(
+                ("alignment" in self.applied("unweighted")) == bool(self.aligned),
+                "applied alignment requires a linked aligned stack",
+            )
         for treatment in self.history:
+            if treatment.state == "applied":
+                if treatment.branch == "weighted":
+                    require(
+                        any(
+                            a.branch == "weighted"
+                            and a.kind in ("view", "aligned", "stack", "half")
+                            for a in self.assets
+                        ),
+                        "separate weighted product required",
+                    )
+                if treatment.branch == "volume":
+                    require(self.volume is not None, "volume correction lacks volume")
+                if treatment.operation == "alignment":
+                    require(
+                        self.aligned is not None and treatment.branch != "volume",
+                        "missing aligned pixels",
+                    )
+                    if treatment.branch == "weighted":
+                        require(
+                            any(
+                                a.branch == "weighted" and a.kind == "aligned"
+                                for a in self.assets
+                            ),
+                            "missing weighted aligned stack",
+                        )
             if treatment.operation == "dose" and treatment.state == "applied":
                 if treatment.branch == "volume":
                     require(self.volume is not None, "volume weighting lacks volume")
                 else:
                     weighted = {
-                        x.path
+                        x.source_path
                         for x in self.assets
                         if x.kind in ("view", "stack", "aligned", "half")
                         and x.branch == "weighted"
                     }
                     plain = {
-                        x.path
+                        x.source_path
                         for x in self.assets
                         if x.kind in ("view", "stack", "aligned", "half")
                         and x.branch == "unweighted"
@@ -721,6 +811,25 @@ class Member(Record):
                 "missing volume asset",
             )
             require(volume.included == self.included, "volume and view order disagree")
+            require(
+                files[volume.asset].sha256 not in volume.parents,
+                "volume cannot be its own parent",
+            )
+            if self.views:
+                primary = self.aligned or self.stack
+                expected = (
+                    {files[primary].sha256}
+                    if primary
+                    else {
+                        files[v.image].sha256
+                        for v in self.views
+                        if not v.exclusion and v.image
+                    }
+                )
+                require(
+                    expected and expected <= set(volume.parents),
+                    "volume must reference the input projection pixels",
+                )
             if volume.halves:
                 require(
                     all(a in files and files[a].kind == "half" for a in volume.halves),
@@ -731,6 +840,13 @@ class Member(Record):
                     not self.stack and not self.aligned and not self.tracks,
                     "cannot infer projections from volume",
                 )
+        if self.density and self.volume:
+            grid = self.density.grid
+            require(
+                self.volume.shape_xyz == grid.shape_xyz
+                and self.volume.voxel_A == (grid.angpix,) * 3,
+                "density and volume grid disagree",
+            )
         if self.stage == "context":
             require(self.gaps, "context record requires declared limitations")
         return self

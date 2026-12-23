@@ -222,3 +222,72 @@ def test_members_must_retain_raw_ledger_and_weighted_branches():
     obj.update(assets=original.assets)
     with pytest.raises(ValueError, match="wrong movie asset"):
         s.Member.model_validate(obj)
+
+
+@pytest.mark.parametrize(
+    "key", ["accessToken", "REFRESH_TOKEN", "PrivateKey", "Authorization"]
+)
+def test_reject_nonportable_frozen_parameters(key):
+    with pytest.raises(ValueError, match="private"):
+        s.Setting(name=key, value="synthetic")
+    with pytest.raises(ValueError, match="machine"):
+        s.Command(program="fit", arguments=("--input=file:///nonexistent/demo",))
+
+
+def test_volume_parent_is_the_actual_aligned_stack():
+    member, _ = fitted()
+    data = member.model_dump()
+    aligned = resource("corrected", "aligned")
+    volume = resource("map", "volume")
+    data.update(
+        stage="volume",
+        aligned=aligned.role,
+        aligned_ids=member.included,
+        assets=(*member.assets, aligned, volume),
+        history=(
+            *member.history,
+            s.Treatment(operation="alignment", state="applied", model="synthetic"),
+        ),
+        volume=dict(
+            asset=volume.role,
+            shape_xyz=(65, 64, 32),
+            voxel_A=(2.5, 2.5, 2.5),
+            origin_A=(-80, -78.75, -38.75),
+            algorithm="test",
+            filter=None,
+            included=member.included,
+            parents=(aligned.sha256,),
+        ),
+    )
+    s.Member.model_validate(data)
+    for parents in (
+        (),
+        (volume.sha256,),
+        (member.assets[0].sha256,),
+        (aligned.sha256, volume.sha256),
+    ):
+        with pytest.raises(ValueError, match="parent|input projection pixels"):
+            s.Member.model_validate(
+                {**data, "volume": {**data["volume"], "parents": parents}}
+            )
+    data.update(aligned=None, aligned_ids=(), assets=(*member.assets, volume))
+    with pytest.raises(ValueError, match="aligned stack"):
+        s.Member.model_validate(data)
+
+
+def test_applied_weighted_alignment_needs_corresponding_pixels():
+    member, _ = fitted()
+    data = member.model_dump()
+    data.update(
+        history=(
+            *member.history,
+            s.Treatment(
+                operation="alignment",
+                state="applied",
+                branch="weighted",
+                model="missing",
+            ),
+        )
+    )
+    with pytest.raises(ValueError, match="weighted"):
+        s.Member.model_validate(data)

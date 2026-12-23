@@ -59,7 +59,7 @@ Measure the central database and all job snapshots separately and together. Coun
 
 Before freezing the job format, prototype both encodings against the same versioned scientific schema. The authoritative project database stays SQLite.
 
-- **SQLite (.wmd)** uses typed array blocks and a closed, portable database with no journal dependencies.
+- **SQLite (.wtmd)** uses typed array blocks and a closed, portable database with no journal dependencies.
 - **JSON + NPZ** uses a UTF-8 manifest with optional numeric-only NPZ arrays. Disable pickle, check relative paths and sidecar hashes, and publish the entire staged directory as a unit.
 
 Use identical seeded records for small metadata-only jobs and array-heavy motion and local alignment jobs at 1, 5, 30, 100 and 500 series. Include repeated revisions. Match precision, compression effort and durability guarantees. Require both prototypes to undergo independent readback, exact array and identity checks, physical mapping comparisons, relocation, corruption, missing-component and interrupted-publication tests. Disqualify any candidate with unresolved fidelity or recovery errors.

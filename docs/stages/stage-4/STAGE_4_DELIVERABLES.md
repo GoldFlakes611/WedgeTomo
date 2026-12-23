@@ -19,7 +19,7 @@ Use with the [plan](STAGE_4_DEVELOPMENT_PLAN.md). Keep this file unchecked. Copy
 
 ## G1 · Metadata
 
-- [ ] Benchmark SQLite (.wmd) and JSON + NPZ under section 3. Record both results, independent review and the decision before freezing the format.
+- [ ] Benchmark SQLite (.wtmd) and JSON + NPZ under section 3. Record both results, independent review and the decision before freezing the format.
 - [ ] Publish one standalone snapshot per published scientific job revision. Check immutable retries, partial results, interruption recovery and digest agreement.
 - [ ] Independently inspect, validate, export JSON and transfer a multi-series alignment without its source project. Check missing assets, corruption and incompatible versions.
 - [ ] Document and round-trip every applicable record in plan section 3. Evaluate global and nonuniform local mappings without producer software.

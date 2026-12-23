@@ -495,4 +495,4 @@ Use a standalone SQLite snapshot per published scientific job revision. The cent
 
 ### Confirmed · Benchmark job formats before choosing
 
-Stage 4 G1 will compare SQLite (.wmd) with JSON plus optional NPZ arrays on identical records. The encoding and extension remain open pending independent review of fidelity, recovery, speed, storage and usability. Keep SQLite as the central authority and publish one immutable portable snapshot per scientific job revision. Stage 5 qualifies the selected format.
+Stage 4 G1 will compare SQLite (.wtmd) with JSON plus optional NPZ arrays on identical records. The SQLite candidate uses .wtmd for WedgeTomo Metadata. The encoding remains open pending independent review of fidelity, recovery, speed, storage and usability. Keep SQLite as the central authority and publish one immutable portable snapshot per scientific job revision. Stage 5 qualifies the selected format.

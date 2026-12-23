@@ -88,6 +88,7 @@ def _identity(m: Member, observed: set[str]) -> dict[str, tuple[object, ...]]:
             v.acquired_local,
             v.prior_e_A2,
             v.dose_e_A2,
+            files[v.dose_evidence].sha256 if v.dose_evidence else None,
         )
     return result
 
@@ -106,6 +107,13 @@ def _acquisition(m: Member) -> tuple[object, ...]:
         tuple(files[role].sha256 for role in evidence if role),
         gain,
         files[gain.asset].sha256 if gain else None,
+        tuple(
+            (event, files[event.evidence].sha256 if event.evidence else None)
+            for event in m.history
+            if event.operation
+            in ("gain", "motion", "integrate", "bin", "crop", "flip", "normalization")
+            and event.state in ("applied", "unknown")
+        ),
     )
 
 
@@ -123,7 +131,13 @@ def _population(data: Snapshot, series: str) -> tuple[tuple[object, ...], set[st
         populations.append(
             (t.kind, t.frame, t.residual or "", t.confidence, tuple(pairs))
         )
-    return (tuple(sorted(populations)), member.p1_reference_A), observed
+    native = member.fit.tracks if member.fit else None
+    evidence = member.resources()[native].sha256 if native else None
+    if native or (member.metrics and not member.tracks):
+        # An external residual summary cannot prove which views contributed.
+        # Conservatively bind all declared source exposures, including retakes.
+        observed.update(row.id for row in member.views)
+    return (tuple(sorted(populations)), member.p1_reference_A, evidence), observed
 
 
 def _metrics(member: Member) -> dict[tuple[str, str, str, int, str], Metric]:

@@ -166,7 +166,7 @@ Run the portable, typing, CPU integration and qualified GPU suites. Reproduce th
 |---|---|---|
 | G0 | PASS · r4 independent review, frozen readiness only | [Operation trace](baseline.md), [protocol](verification.md), local [r4 review](../../../evidence/stage-4/G0/r4/review.md) and receipts.sha256 |
 | G1 | PASS · a007941 · [independent review 10](../../../evidence/stage-4/G1/production-r10/review.md) after [nine correction rounds](../../../evidence/stage-4/G1/production-r9/review.md) | [Reader and migration](metadata.md), [benchmark re-review](../../../evidence/stage-4/G1/r2/benchmark-review.md), [decision](../../design/ARCHITECTURE_DISCUSSIONS.md#g1-decision--one-closed-sqlite-job-snapshot) |
-| G2 | Corrected after [review 1](../../../evidence/stage-4/G2/r1/review.md), [review 2](../../../evidence/stage-4/G2/r3/review.md) and [review 3](../../../evidence/stage-4/G2/r5/review.md) · re-review pending | [API and replay](services.md), [generated matrix](matrix.md) |
+| G2 | Corrected after [review 1](../../../evidence/stage-4/G2/r1/review.md), [review 2](../../../evidence/stage-4/G2/r3/review.md), [review 3](../../../evidence/stage-4/G2/r5/review.md) and [review 4](../../../evidence/stage-4/G2/r6/review.md) · re-review pending | [API and replay](services.md), [generated matrix](matrix.md) |
 | G3 | Reader qualification in progress | [Protocol](../../../evidence/stage-4/G3/protocol.md) and [CPU reference](../../../evidence/stage-4/G3/reference.log) |
 | G4 | Planned | Device traces and recovery |
 | G5 | Planned | Motion, CTF and dose controls |

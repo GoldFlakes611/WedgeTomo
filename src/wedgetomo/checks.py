@@ -454,7 +454,11 @@ class Conversion:
                     "Detector orientation or the gain operation is unknown.",
                     "Record the verified gain convention.",
                 )
-            calibrated = set(applied.get("gain", ())) if m.stage == "movies" else set()
+            calibrated = (
+                set(applied.get("gain", ()))
+                if m.stage in ("acquisition", "movies")
+                else set()
+            )
             untreated = [uid for uid in m.included if uid not in calibrated]
             if (
                 p["gain"] == "none"

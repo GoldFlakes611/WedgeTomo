@@ -1325,9 +1325,10 @@ def test_mixed_correction_diagnostics_name_only_affected_views(project, variants
     assert codes["UNWEIGHTED_REQUIRED"] == codes["CTF_ALREADY_CORRECTED"] == ["v1"]
 
 
+@pytest.mark.parametrize("stage", ["acquisition", "movies"])
 @pytest.mark.parametrize("uncalibrated", [0, 1])
 def test_skip_gain_requires_every_selected_movie_to_be_calibrated(
-    project, variants, uncalibrated
+    project, variants, uncalibrated, stage
 ):
     from science_fixtures import resource
 
@@ -1340,7 +1341,7 @@ def test_skip_gain_requires_every_selected_movie_to_be_calibrated(
     )
     record = base.model_copy(
         update=dict(
-            stage="movies",
+            stage=stage,
             assets=(*base.assets[1:], *raw),
             stack=None,
             stack_ids=(),
@@ -1408,3 +1409,61 @@ def test_retained_fit_metrics_still_bind_observations_and_sources(project, varia
             and not diff.metrics
             and diff.coverage["common"] == ["v0"]
         )
+
+
+def test_retained_native_fit_binds_opaque_evidence_and_all_exposures(project, variants):
+    from science_fixtures import resource
+
+    from wedgetomo import science as s
+
+    base, store, _ = variants
+    native = base.model_copy(
+        update={
+            "tracks": (),
+            "gain": None,
+            "assets": (
+                *base.assets,
+                resource("points", "tracks"),
+                resource("motion", "native"),
+                *(resource(v.frames.movie, "movie") for v in base.views),
+            ),
+            "fit": s.Fit(
+                model="global",
+                axis_deg=0.0,
+                method="bead",
+                producer="imported",
+                tracks="points",
+            ),
+            "history": (
+                base.history[0].model_copy(update={"evidence": "gain"}),
+                base.history[1].model_copy(update={"evidence": "motion"}),
+                *base.history[2:],
+            ),
+        }
+    )
+
+    def after(member):
+        rev = store(member)
+        req = request_for(
+            rev, "wedge.exclude", ("s1",), ids=["v1"], reason="geometry already fixed"
+        )
+        return run(project, req).publication
+
+    first = after(native)
+    for role in (None, "movie1", "movie2", "points", "gain", "motion"):
+        second = native.model_copy(
+            update={
+                "assets": tuple(
+                    resource("replacement", a.kind).model_copy(update={"role": a.role})
+                    if a.role == role
+                    else a
+                    for a in native.assets
+                ),
+                "metrics": (base.metrics[0].model_copy(update={"value": 1.5}),),
+            }
+        )
+        result = services.compare(project, "s1", first, after(second))
+        if role is None:
+            assert result.compatible and result.metrics[0]["delta"] == 1.1
+        else:
+            assert not result.compatible and result.warnings and not result.metrics

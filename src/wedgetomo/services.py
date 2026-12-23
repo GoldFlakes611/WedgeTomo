@@ -171,6 +171,21 @@ def _grids(member: Member) -> tuple[object, ...] | None:
     )
 
 
+def _support(member: Member) -> tuple[object, ...]:
+    """A metric can depend on any linked mask, reference, or half-set population."""
+    resources = tuple(
+        sorted(
+            (a.role, a.kind, a.branch, a.sha256)
+            for a in member.assets
+            if a.kind in ("mask", "reference", "half")
+        )
+    )
+    density = member.density
+    # Minima and maxima can legitimately differ when measuring two results.
+    semantics = (density.values, density.sampling_source) if density else None
+    return semantics, resources
+
+
 def _metrics(
     member: Member,
 ) -> dict[tuple[str, str, str, int, str, bool, float], Metric]:
@@ -232,6 +247,10 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
     if grids is None or grids != _grids(b):
         warnings.append(
             "Volume grids, voxel origins, axes or identification of sample positions differ or are unknown."
+        )
+    if _support(a) != _support(b):
+        warnings.append(
+            "Linked mask, reference, half-set pixels or density semantics differ."
         )
     compatible = not warnings
     old, new = _metrics(a), _metrics(b)

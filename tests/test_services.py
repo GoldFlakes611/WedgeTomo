@@ -1644,3 +1644,59 @@ def test_deltas_do_not_subtract_different_thresholds(project, variants):
     for x, y in ((1.0, 0.375), (None, 0.0), (0.375, None)):
         result = services.compare(project, "s1", counts(x), counts(y))
         assert not result.compatible and not result.metrics and result.warnings
+
+
+@pytest.mark.parametrize("kind", ["mask", "reference", "half"])
+def test_metrics_need_identical_mask_reference_and_half_inputs(project, variants, kind):
+    from science_fixtures import resource
+
+    from wedgetomo import maps
+
+    base, store, _ = variants
+
+    def revision(
+        label, *, role="support", branch="unknown", semantics="binary", value=0.4
+    ):
+        linked = resource(label, kind).model_copy(
+            update={"role": role, "branch": branch}
+        )
+        density = (
+            maps.Density(
+                mrc_version=20141,
+                grid=maps.Grid(shape_xyz=(4, 4, 4), angpix=2.5),
+                values=semantics,
+                minimum=0.0,
+                maximum=1.0,
+                sampling_source="header",
+            )
+            if kind == "mask"
+            else None
+        )
+        return store(
+            base.model_copy(
+                update={
+                    "assets": (*base.assets, linked),
+                    "density": density,
+                    "metrics": (base.metrics[0].model_copy(update={"value": value}),),
+                }
+            )
+        )
+
+    left = revision("selected")
+    control = services.compare(project, "s1", left, revision("selected", value=1.5))
+    assert control.compatible and control.metrics[0]["delta"] == 1.1
+    alternatives = [
+        revision("disjoint"),
+        revision("selected", role="complement"),
+        revision("selected", branch="original"),
+        store(base),
+    ]
+    if kind == "mask":
+        alternatives.append(revision("selected", semantics="soft"))
+    for right in alternatives:
+        result = services.compare(project, "s1", left, right)
+        assert (
+            not result.compatible
+            and not result.metrics
+            and any("mask" in w for w in result.warnings)
+        )

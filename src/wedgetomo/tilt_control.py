@@ -13,7 +13,7 @@ import mrcfile
 import numpy as np
 from numpy.typing import NDArray
 
-from . import pixelio
+from . import pixelio, tilt_statistics
 from .fields import Detector
 from .geometry import require
 from .storage import Record
@@ -83,7 +83,10 @@ def check_log(
             "IMOD report differs from actual MRC sampling",
         )
         stats = struct.unpack_from("<3f", header, 76)
-        require(all(map(math.isfinite, stats)), "nonfinite IMOD image statistics")
+        require(
+            all(map(math.isfinite, stats)) and stats[0] <= stats[2] <= stats[1],
+            "inconsistent IMOD image statistics",
+        )
         exact(prefix + " ".join(f"{value:.5g}" for value in stats))
 
     exact("Input projection file:: tilt-input.mrc")
@@ -279,18 +282,22 @@ def sample_stream(
     angles: tuple[float, ...],
     *,
     check: Callable[[], None] | None = None,
+    canonical: bool = False,
 ) -> Record:
     """Reuse verified file descriptors. Never reopen a path supplied by a snapshot."""
     w, h = frame.xy
     pixelio.mrc_header(projections, frame.xy, len(angles), frame.angpix)
-    native = pixelio.read_at(raw, 0, 1024)
-    layout(native, os.fstat(raw.fileno()).st_size, frame, depth)
-    native_min, native_max = struct.unpack_from("<2f", native, 76)
-    mean = struct.unpack("<f", pixelio.read_at(projections, 84, 4))[0]
+    mean = tilt_statistics.verify(projections, (w, h, len(angles)), check=check)
+    header = pixelio.read_at(raw, 0, 1024)
+    if not canonical:
+        layout(header, os.fstat(raw.fileno()).st_size, frame, depth)
+    shape = (w, h, depth) if canonical else (w, depth, h)
+    tilt_statistics.verify(raw, shape, native=not canonical, check=check)
     orig = np.memmap(
         projections, dtype="<f4", mode="r", offset=1024, shape=(len(angles), h, w)
     )
-    rec = np.memmap(raw, dtype="<f4", mode="r", offset=1024, shape=(h, depth, w))
+    stored = np.memmap(raw, dtype="<f4", mode="r", offset=1024, shape=shape[::-1])
+    rec = stored.transpose(1, 0, 2) if canonical else stored[:, ::-1, :]
     # Retain both historical RMS checks in addition to the complete domain.
     ix = np.linspace(w * 0.23, w * 0.73, 7).astype(int)
     anchor = np.linspace(0, h - 1, 7).astype(int)
@@ -305,13 +312,9 @@ def sample_stream(
     require(strip > 0, "excessive reconstruction size")
     worst = squares = interior = anchors = signal = 0.0
     next_check = 0.0
-    low, high = float(rec.min()), float(rec.max())
+    low, high = struct.unpack_from("<2f", header, 76)
     require(
-        math.isfinite(low)
-        and math.isfinite(high)
-        and low < high
-        and math.isclose(low, native_min, rel_tol=1.0e-5, abs_tol=1.0e-6)
-        and math.isclose(high, native_max, rel_tol=1.0e-5, abs_tol=1.0e-6),
+        math.isfinite(low) and math.isfinite(high) and low < high,
         "constant, nonfinite or incorrectly scaled volume",
     )
     scale = max(abs(low), abs(high))
@@ -332,7 +335,7 @@ def sample_stream(
                 expected[j] += np.interp(coords, x, values, left=fill, right=fill)
         expected /= len(angles)
         signal = max(signal, float(np.abs(expected).max()))
-        expected -= rec[first:stop, ::-1, :]
+        expected -= rec[first:stop]
         expected /= scale
         np.square(expected, out=expected)
         require(np.isfinite(expected).all(), "nonfinite independent reconstruction")

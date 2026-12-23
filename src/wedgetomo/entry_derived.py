@@ -6,7 +6,14 @@ import os
 import re
 from pathlib import Path
 
-from . import entry_contract, image_steps, intake_pixels, pixelio, snapshot
+from . import (
+    entry_contract,
+    image_steps,
+    intake_pixels,
+    pixelio,
+    snapshot,
+    tilt_statistics,
+)
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -329,13 +336,21 @@ def perpendicular(
             pitch=cfg.frame.angpix,
             headers=(read_header(inputs), read_header(native)),
         )
-    if {inputs.path, native.path} <= available:
+    # Even a partial transfer must agree on every available generated file.
+    # With no native map the canonical volume still has a physical prediction.
+    target = native if native.path in available else result
+    if {inputs.path, target.path} <= available:
         with (
             snapshot.open_asset(root, inputs) as projections,
-            snapshot.open_asset(root, native) as raw,
+            snapshot.open_asset(root, target) as raw,
         ):
             observed = tilt_control.sample_stream(
-                projections, raw, cfg.frame, depth, cfg.angles
+                projections,
+                raw,
+                cfg.frame,
+                depth,
+                cfg.angles,
+                canonical=target is result,
             )
         if measurements is not None:
             require(
@@ -345,6 +360,29 @@ def perpendicular(
                 ),
                 "reported errors disagree with independent reconstruction",
             )
+    else:
+        if inputs.path in available:
+            with snapshot.open_asset(root, inputs) as selected:
+                pixelio.mrc_header(
+                    selected, cfg.frame.xy, len(cfg.angles), cfg.frame.angpix
+                )
+                tilt_statistics.verify(selected, (*cfg.frame.xy, len(cfg.angles)))
+        if native.path in available:
+            with snapshot.open_asset(root, native) as original_map:
+                tilt_control.layout(
+                    original_map.read(1024),
+                    os.fstat(original_map.fileno()).st_size,
+                    cfg.frame,
+                    depth,
+                )
+                tilt_statistics.verify(
+                    original_map, (width, depth, height), native=True
+                )
+    if result.path in available and (
+        native.path in available or inputs.path not in available
+    ):
+        with snapshot.open_asset(root, result) as xyz:
+            tilt_statistics.verify(xyz, volume.shape_xyz)
     if not {native.path, result.path} <= available:
         return
     pixelio.bounds((width, height), depth)

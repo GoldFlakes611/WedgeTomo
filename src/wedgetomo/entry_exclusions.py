@@ -15,7 +15,7 @@ PREFIX = "exclusion-"
 
 
 class Change(Record):
-    format: Literal["wedge.exclusion/1"] = "wedge.exclusion/1"
+    format: Literal["wedge.exclusion/2"] = "wedge.exclusion/2"
     series: Name
     intake_sha256: Sha
     parent: s.Identity
@@ -44,9 +44,32 @@ def records(m: s.Member) -> tuple[s.Resource, ...]:
     return rows
 
 
-def _ledger(rows: dict[str, str | None]) -> str:
-    # Preserve even the IDs and reasons that were excluded before the first job.
-    return snapshot.fingerprint(encode(list(rows.items())))
+def _ledger(m: s.Member, rows: dict[str, str | None]) -> str:
+    # An integration can add images to a detector ledger. The original movie
+    # identity and frame assignment remain fixed across that operation.
+    return snapshot.fingerprint(
+        encode(
+            [
+                (
+                    v.id,
+                    v.exposure,
+                    v.acquisition,
+                    v.section,
+                    v.tilt_order,
+                    v.nominal_deg,
+                    v.source_label,
+                    v.acquired_local,
+                    v.prior_e_A2,
+                    v.dose_e_A2,
+                    rows[v.id],
+                    v.frames.model_dump(mode="json")
+                    if v.frames
+                    else (v.image, v.plane_sha256),
+                )
+                for v in m.views
+            ]
+        )
+    )
 
 
 def _change(
@@ -61,7 +84,7 @@ def _change(
         intake_sha256=member.resources()[MANIFEST].sha256,
         parent=parent,
         previous_sha256=previous[-1].sha256 if previous else None,
-        before_sha256=_ledger(before),
+        before_sha256=_ledger(member, before),
         request=request,
     )
 
@@ -115,11 +138,64 @@ def check(
     )
 
 
+def derived_selections(m: s.Member) -> set[tuple[str, ...]]:
+    """A stored source stack can span all views, even those excluded at intake."""
+    generated = set()
+    if m.stack and any(v.image for v in m.views):
+        generated.add(m.stack_ids)
+    if m.aligned and m.fit:
+        generated.add(m.aligned_ids)
+        if m.stack:
+            require(
+                set(m.aligned_ids).issubset(m.stack_ids),
+                "resampled views absent from their source stack",
+            )
+    return generated
+
+
+def _successors(m: s.Member, provenance: s.Provenance) -> set[str]:
+    """Revisions that already contain all changes to this member."""
+    p = provenance
+    unavailable = {source.revision for source in (*p.transferred_from, p.source)}
+    job = (*p.upstream, p.execution)[0]
+    pins = {item.role: item.revision for item in (*p.upstream_pins, p.pins)[0]}
+    if job.operation in ("wedge.selection", "wedge.results"):
+        settings = {v.name: v.value for v in job.requested}
+        names = settings.get("series")
+        choices = settings.get("revisions")
+        if (
+            not isinstance(names, tuple)
+            or not isinstance(choices, tuple)
+            or len(names) != len(choices)
+            or names.count(m.series) != 1
+        ):
+            raise ValueError("missing revision for exclusion history")
+        selected = choices[names.index(m.series)]
+        if not isinstance(selected, str) or selected not in pins.values():
+            raise ValueError("unbound revision for exclusion history")
+        unavailable.add(selected)
+    elif job.operation != "wedge.exclude" and "series" in pins:
+        unavailable.add(pins["series"])
+    return unavailable
+
+
 def replay(
-    root: Path, m: s.Member, available: set[str], original: s.Member | None
+    root: Path,
+    m: s.Member,
+    available: set[str],
+    original: s.Member | None,
+    provenance: s.Provenance,
 ) -> None:
     """Walk back each exactly specified removal, even in collected or later results."""
     chain = records(m)
+    pending = derived_selections(m)
+    if original:
+        if m.stack and not original.stack:
+            pending.add(m.stack_ids)
+        if m.aligned and not original.aligned:
+            pending.add(m.aligned_ids)
+    pending.discard(m.included)
+    seen = _successors(m, provenance) if chain else set()
     if any(item.path not in available for item in chain):
         require(
             not any(a.path in available for a in m.assets if a.kind != "metadata"),
@@ -138,6 +214,8 @@ def replay(
             "missing or changed exclusion record",
         )
         change = Change.model_validate_json(raw)
+        require(change.parent not in seen, "repeated or cyclic exclusion parent")
+        seen.add(change.parent)
         require(
             raw == change.text().encode()
             and change.series == m.series
@@ -148,10 +226,14 @@ def replay(
         )
         for uid in change.request.ids:
             rows[uid] = None
+        # One request is atomic. Do not accept a stack built from a subset
+        # of the removals in a single job, or from views absent at intake.
+        pending.discard(tuple(uid for uid, reason in rows.items() if reason is None))
         require(
-            change.before_sha256 == _ledger(rows),
+            change.before_sha256 == _ledger(m, rows),
             "exclusion changed unrequested views or prior reasons",
         )
+    require(not pending, "derived stack has no matching selection in exclusion history")
     if original is not None:
         require(
             rows == {v.id: v.exclusion for v in original.views},

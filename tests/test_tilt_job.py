@@ -28,6 +28,34 @@ ANGLES = (-57.5, -41.0, -31.3, -12.0, 0.0, 0.0, 23.0, 39.5, 60.0)
 W, H, D = 96, 64, 36
 
 
+@pytest.mark.parametrize("native_map", [False, True])
+def test_generated_statistics_recomputed_from_sections(tmp_path, native_map):
+    import math
+    import struct
+
+    from wedgetomo import pixelio, tilt_statistics
+
+    xyz = (64, 48, 8)
+    data = np.random.default_rng(541).normal(4, 1, xyz[::-1]).astype("<f4")
+    file = tmp_path / "map.mrc"
+    pixelio.write_stack(file, xyz[:2], xyz[2], 2.5, data)
+    image = bytearray(file.read_bytes())
+    if native_map:
+        struct.pack_into("<f", image, 216, -1.0)
+        file.write_bytes(image)
+    with file.open("rb") as stream:
+        assert tilt_statistics.verify(stream, xyz, native=native_map) == np.float32(
+            math.fsum(map(float, data.flat)) / data.size
+        )
+    for offset in (76, 80, 84, 216):
+        altered = image.copy()
+        # One storage unit, even if five significant digits in the log agree.
+        altered[offset] ^= 1
+        file.write_bytes(altered)
+        with file.open("rb") as stream, pytest.raises(ValueError, match="statistics"):
+            tilt_statistics.verify(stream, xyz, native=native_map)
+
+
 def projections():
     stack = np.random.default_rng(7315).normal(size=(len(ANGLES), H, W)).astype("<f4")
     stack[:, :, :8] = 0
@@ -193,6 +221,14 @@ def test_direct_reconstruction_from_each_boundary_and_reopen(project, tmp_path):
             arrays.append(f.data.copy())
         frame = Detector(name="output", xy=(W, H), angpix=PITCH)
         angles = tuple(np.delete(ANGLES, 4))
+        if label == "resampled":
+            wrong = tmp_path / "different-fill.mrc"
+            wrong.write_bytes(paths["tilt-input.mrc"].read_bytes())
+            with mrcfile.mmap(wrong, mode="r+") as altered:
+                lo, hi = float(altered.header.dmin), float(altered.header.dmax)
+                altered.header.dmean = lo + (hi - lo) * 0.75
+            with pytest.raises(ValueError, match="statistics disagree"):
+                tilt_control.sample(wrong, paths["tilt-raw.mrc"], frame, D, angles)
         with pytest.raises(ValueError, match="backprojection disagrees"):
             tilt_control.sample(
                 paths["tilt-input.mrc"],

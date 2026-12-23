@@ -16,6 +16,7 @@ from . import (
     readers,
     snapshot,
     tilt_control,
+    tilt_statistics,
 )
 from . import science as s
 from .execution import Execution, Product
@@ -316,6 +317,10 @@ def execute(
         "tilt input or control changed at launch",
     )
     ctx.receipts.update(staged)
+    with (work / INPUT).open("rb") as inputs:
+        tilt_statistics.verify(
+            inputs, (*cfg.frame.xy, len(cfg.angles)), check=ctx.check
+        )
     text = ctx.run(work / TILT)
     require(
         all(ctx.seal(name) == seal for name, seal in staged.items())

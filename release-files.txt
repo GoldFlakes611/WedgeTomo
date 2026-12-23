@@ -158,6 +158,7 @@ src/wedgetomo/tiff.py
 src/wedgetomo/tilt_control.py
 src/wedgetomo/tilt_job.py
 src/wedgetomo/tilt_layout.py
+src/wedgetomo/tilt_statistics.py
 src/wedgetomo/transfer.py
 src/wedgetomo/ts1.py
 src/wedgetomo/worker.py

@@ -37,12 +37,11 @@ def _intake(
         from . import entry_contract, entry_derived, entry_images, gpu_record
 
         p = data.header.provenance
-        direct = (*p.upstream, p.execution)[0].operation == "intake"
         present = {name for name, info in bound.items() if info["state"] == "verified"}
         measurements = entry_images.verify_record(root, data, present)
         for member in data.members.values():
             entry_contract.verify_assets(
-                root, member, present, direct=direct, measurements=measurements
+                root, member, present, provenance=p, measurements=measurements
             )
         entry_derived.check_record(root, data, present)
         gpu_record.check(root, data, present)

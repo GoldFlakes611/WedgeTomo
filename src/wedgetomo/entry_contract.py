@@ -82,7 +82,11 @@ def _intrinsic(m: s.Member) -> None:
     chronology(m)
     files = m.resources()
     require(files[MANIFEST].kind == "metadata", "missing intake document")
-    entry_exclusions.records(m)
+    if not entry_exclusions.records(m):
+        require(
+            not (entry_exclusions.derived_selections(m) - {m.included}),
+            "derived stack disagrees with original selection",
+        )
     ids = tuple(v.id for v in m.views)
     require(
         m.included == tuple(v.id for v in m.views if not v.exclusion),
@@ -451,7 +455,7 @@ def verify_assets(
     m: s.Member,
     available: set[str],
     *,
-    direct: bool,
+    provenance: s.Provenance,
     measurements: Record | None = None,
 ) -> None:
     """Use only verified relative resources. Never open paths named inside a manifest."""
@@ -459,6 +463,8 @@ def verify_assets(
     if MANIFEST not in files:
         return
     from . import entry_derived, entry_exclusions, entry_images
+
+    direct = (*provenance.upstream, provenance.execution)[0].operation == "intake"
 
     entry_images.verify_projections(root, m, available)
     if m.volume and m.density and files[m.volume.asset].path in available:
@@ -491,7 +497,7 @@ def verify_assets(
             with snapshot.open_asset(root, files[info.movie]) as f:
                 falcon.replay(f, info)
     if files[MANIFEST].path not in available:
-        entry_exclusions.replay(root, m, available, None)
+        entry_exclusions.replay(root, m, available, None, provenance)
         if isinstance(m.acquisition, s.MovieAcquisition) and m.stage != "movies":
             expected = entry_derived.integrated(root, m, available)
             require(
@@ -505,7 +511,7 @@ def verify_assets(
     base = _baseline(m, doc)
     match(m, base, direct=direct)
     if not direct:
-        entry_exclusions.replay(root, m, available, base)
+        entry_exclusions.replay(root, m, available, base, provenance)
         entry_derived.verify(root, m, base, available)
     inputs = {
         name: files[name]

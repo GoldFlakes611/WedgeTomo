@@ -835,6 +835,75 @@ def test_prior_exclusions_do_not_authorize_new_omissions(project, tmp_path):
     _rebind(project, path, recast)
     _reject(bad, path, project, portable=False)
 
+    for rid, index, parent in (
+        (second, 0, second),
+        (second, 0, group),
+        (results, 1, results),
+        (results, 1, second),
+        (results, 1, rev),
+        (results, 0, group),
+    ):
+
+        def cycle(row, engine, meta, assets, replace, index=index, parent=parent):
+            previous = None
+            for n in range(index, 2):
+                role = f"exclusion-{n + 1:06d}.json"
+                change = json.loads((project / assets[role]["path"]).read_bytes())
+                if n == index:
+                    change["parent"] = parent
+                else:
+                    change["previous_sha256"] = previous
+                replace(role, (storage.encode(change) + "\n").encode())
+                previous = assets[role]["sha256"]
+
+        path = _copy(project, rid, tmp_path)
+        _rebind(project, path, cycle)
+        _reject(bad, path, project, portable=False)
+
+
+@pytest.mark.parametrize(
+    ("kind", "op", "field"),
+    (
+        ("views", "wedge.stack", "stack_ids"),
+        ("fitted", "wedge.resample", "aligned_ids"),
+    ),
+)
+def test_stored_stack_must_match_a_complete_prior_selection(
+    project, tmp_path, kind, op, field
+):
+    from test_image_steps import load, process, start
+
+    initial = start(project, tmp_path, kind)
+    made = process(project, initial, op)
+    clean = tmp_path / "clean"
+    rejected = tmp_path / "bad"
+    for dest in (clean, rejected):
+        storage.initialize(dest, "Receiver")
+
+    def reinsert(row, engine):
+        row[field] = [v["id"] for v in row["views"]]
+
+    path = _copy(project, made, tmp_path)
+    _rewrite(path, reinsert, new_receipt=True)
+    _reject(rejected, path, project)
+
+    edited = process(
+        project, made, "wedge.exclude", ids=["minus", "plus"], reason="lost focus"
+    )
+    path = _copy(project, edited, tmp_path)
+    received = transfer.ingest(
+        clean, path, assets=project, expected=storage.digest(path)
+    )
+    member = load(clean, received["revision"])
+    assert member.included == ("center",)
+    assert getattr(member, field) == load(project, initial).included
+
+    def partial(row, engine, meta, assets, replace):
+        row[field] = ["plus", "center"]
+
+    _rebind(project, path, partial)
+    _reject(rejected, path, project, portable=False)
+
 
 def test_view_products_keep_intake_and_job_roles_on_transfer(project, tmp_path):
     from test_image_steps import request, start

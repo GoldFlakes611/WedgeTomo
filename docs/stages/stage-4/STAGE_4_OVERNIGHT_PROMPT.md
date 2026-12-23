@@ -9,6 +9,12 @@
 3. Start from 0.3.0 and G0. Recheck the earlier import, measured-data, adapter, AreTomo3 and Stage 3 execution limits. Inventory installed builds and available data. Resolve RELION CUDA support per operation. Never count classification as tomography. Build the CLI and service workflow through reconstructed tomograms with per-series choices and measured GPU evidence.
 4. Follow G0–G8 dependencies. Begin with the earliest unmet criterion, continue independent work around blockers and update the handoff with commands, candidate IDs, evidence and next steps. Record consequential decisions and reasons in the architecture record.
 
+## Required dependency setup
+
+On invocation you are authorized to download, build, install and test missing or incompatible Stage 4 dependencies and executables in isolated user-local environments without asking again for routine setup. Follow the [dependency procedure](STAGE_4_DEVELOPMENT_PLAN.md#dependency-setup-and-verification) at G0 and throughout G1–G8. Include transitive dependencies, delegated tools and GPU workers. For binary-only software use the official distribution.
+
+Before proceeding with work that needs a tool, run a representative operation through its intended launcher and verify the output and any required GPU activity. Save reproducible build and test evidence. Fix failures and retest. If still blocked, document the cause and continue unrelated work.
+
 ## Execution boundaries
 
 Work locally on isolated fixtures and disposable copies. Preserve reference sources and native files. Use package-specific launchers. Respect the user's authorization for installations and data access. Do not change host settings, publish, push, modify Git authentication or use personal GitHub credentials. Use local branches, test before committing and preserve history.

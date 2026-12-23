@@ -28,6 +28,16 @@ Baseline 0.3.0, checkout 5dea11a. Read the [import limits](../../imports.md), [m
 
 The historical Warp and AreTomo3 source revisions in the research library have not been matched to these installations. Their full source checkouts were not located during planning. Record exact source paths when available, distinguish manuals from source and test the installed binaries. Report unresolved behavior as unverified. Never modify reference trees.
 
+### Dependency setup and verification
+
+Apply this procedure at G0 and whenever a required dependency or executable is missing, broken or incompatible during G1–G8. This is an implementation task for the agent. Keep normal WedgeTomo previews, missing-backend diagnostics and deliberate absence tests free of installation side effects.
+
+1. Check the selected launcher and environment, including compilers, shared libraries, readers, delegated executables and GPU workers. Reuse a compatible installation after verifying it. Distinguish a missing build component from an operation the upstream software does not implement.
+2. Download missing requirements from official upstream sources or trusted package repositories. Pin the version or revision and verify published checksums or signatures when available. Build from source in a separate workspace, resolving build and runtime dependencies as needed. For binary-only distributions, install the official compatible package and document the exception. Keep existing working environments and reference trees intact.
+3. Run upstream checks where available and a small functional test through the same launcher and environment the adapter will use. Exercise the required operation with a known input and check exit status and expected output contents. For a library, call the required API. For GPU work, confirm actual device use and exclude CPU fallback. A version banner or successful compilation alone is insufficient.
+4. Record the source, version, hashes, build flags, environment, commands, logs and expected versus observed output in the gate evidence. Recheck after changes. A smoke test establishes readiness for integration only. Scientific acceptance still requires the later controls.
+5. Proceed with dependent work only after the relevant functional check passes. Diagnose failures, correct the setup and retest. If a genuine blocker remains, record attempts and the exact unmet prerequisite, keep that work blocked and continue independent tasks.
+
 ## 3. Scientific contract to freeze before adding producers
 
 Extend the [project catalog](../../catalog.md) and existing revision, role and attempt records. WedgeTomo owns every accepted scientific value. Import a native file into a new validated revision, export from pinned WedgeTomo values into disposable native inputs, then parse and validate native results into new revisions. A changed XML, STAR or ALN file cannot update existing history. Preserve native evidence by digest and record what cannot yet be interpreted. Opaque data alone cannot qualify a conversion.
@@ -71,6 +81,8 @@ A known impossibility takes precedence over unknown behavior, then documented lo
 All gates include the [common checks](STAGE_4_DELIVERABLES.md#common-checks). Dependencies below govern sign-off. Independent research and fixtures can proceed earlier. Record actual verdicts in section 6.
 
 ### G0 · Establish the baseline and test oracles
+
+- Apply [dependency setup and verification](#dependency-setup-and-verification) to baseline tools. Record verified launchers and reproducible setup instructions for subsequent gates.
 
 - Reproduce the portable suite, CPU synthetic proof and available measured checks. Inventory exact dataset availability, host resources, package versions, executable hashes, dynamic dependencies, device visibility and known failures. Preserve previous releases and projects.
 - Build a table by operation for IMOD, Warp, AreTomo3 and RELION. Separate native, delegated, coupled and unavailable modes. For each in-scope RELION CUDA candidate trace the executable to the actual compute implementation. If available, require its integration and device proof in G5 or G6. If none exists, publish the evidence and limitation. An inconclusive search stays open.
@@ -128,7 +140,7 @@ Run the portable, typing, CPU integration and qualified GPU suites. Reproduce th
 
 | Gate | Status | Evidence to record |
 |---|---|---|
-| G0 | Planned | Inventory, frozen protocols, RELION decision |
+| G0 | Planned | Inventory, build and functional test logs, frozen protocols, RELION decision |
 | G1 | Planned | Migration and reader tests |
 | G2 | Planned | API and matrix fixtures |
 | G3 | Planned | File profiles and rejection tests |

@@ -4,6 +4,8 @@ Use with the [plan](STAGE_4_DEVELOPMENT_PLAN.md). Keep this file unchecked. Copy
 
 ## Common checks
 
+- [ ] Apply the [dependency procedure](STAGE_4_DEVELOPMENT_PLAN.md#dependency-setup-and-verification) to newly discovered requirements. Download, build and install missing tools, documenting any binary-only exceptions.
+- [ ] Verify each prerequisite with a functional test before dependent work. Retain source and build details, expected and observed outputs and GPU evidence where applicable. Recheck changed dependencies.
 - [ ] Identify the exact candidate, input digests, builds, hardware, commands and disposable test location.
 - [ ] Record prerequisites, expected results, conventions and tolerances before measuring. Include negative controls and skipped checks.
 - [ ] Preserve source files, immutable revisions, prior consumers, native evidence and earlier releases.
@@ -11,7 +13,7 @@ Use with the [plan](STAGE_4_DEVELOPMENT_PLAN.md). Keep this file unchecked. Copy
 
 ## G0 · Baseline
 
-- [ ] Reproduce portable and CPU controls. Inventory missing datasets and external dependencies.
+- [ ] Reproduce portable and CPU controls. Inventory missing datasets and verify baseline dependencies with reproducible setup and test logs.
 - [ ] Record operation ownership, actual installed versions and source discrepancies. Resolve the in-scope RELION CUDA question with evidence.
 - [ ] Freeze asymmetric, measured, EER and failure protocols with independent expectations.
 

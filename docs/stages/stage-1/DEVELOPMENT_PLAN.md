@@ -1,5 +1,7 @@
 # WedgeTomo development plan
 
+**Review scope.** Before assigning, conducting or resuming a review, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Apply its release-blocking criteria and five-review stop to every milestone. Historical examples and evidence do not expand the assignment.
+
 **Authorized for standalone implementation · 2026-12-17**. See HANDOFF.md for the overnight window. Stage 2 and later remain directional.
 
 ## First release outcome
@@ -46,10 +48,10 @@ This order is a planning assumption. Later stages do not justify implementing th
 
 1. After authorization, read [project summary](../../../SUMMARY.md#release-status), the relevant milestone and its evidence. Start with the earliest unmet dependency. Reuse passing evidence for the same versions and inputs. Do not reopen settled discussions or produce another general plan.
 2. For a consequential unknown, state the uncertainty, realistic alternatives and the smallest discriminating test. Define expected outcomes, tolerances and failure conditions before looking at candidate results. Run the test, compare observations, choose the simplest passing option and record the decisive evidence and limitations. If inconclusive, isolate the specific uncertainty and test it directly.
-3. Carry work through implementation, negative tests, correction, verification and documentation within authorized scope. Continue to the next authorized milestone when dependencies pass. No routine permission checks, elapsed-time targets, fixed retry counts or automatic review cycles.
+3. Carry work through implementation, negative tests, correction, verification and documentation within authorized scope. Continue to the next authorized milestone when dependencies pass. Avoid routine permission checks and elapsed-time targets. End review on PASS or at the five-review stop, whichever comes first.
 4. Use an independent verifier for high-consequence geometry, cross-package interpretation and recovery claims where appropriate. Give the verifier the contract, fixtures and evidence, and request an independent calculation or reproduction. Resolve discrepancies through evidence. If agents are unavailable, use an independently implemented reference check and disclose the limitation.
 5. Ask the user only when a choice materially changes product behavior, scientific capability, usability, scope, operating requirements or an established principle. The agent resolves schema design, mathematics, libraries, testing techniques and internal structure. Never silently weaken the release target to clear a blocker.
-6. If a binary, permitted dataset, resource or site access is unavailable, distinguish blocked integration from passing unit tests. Preserve the reproducer, finish independent authorized work and report the exact missing prerequisite. Stop when authorized acceptance checks pass or no further authorized progress is possible. Do not start stage 2 under stage 1 authority.
+6. If a binary, permitted dataset, resource or site access is unavailable, distinguish blocked integration from passing unit tests. Preserve the reproducer, finish independent authorized work and report the exact missing prerequisite. Stop when authorized acceptance checks pass, the review limit is reached or no further authorized progress is possible. Do not start stage 2 under stage 1 authority.
 
 ## Standalone milestones
 

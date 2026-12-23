@@ -1,5 +1,7 @@
 # WedgeTomo Stage 2 deliverables
 
+**Before scoring this checklist**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Record the review round out of five. Separate release-blocking defects, missing required evidence and advisory observations. Stop the run if the fifth review ends without PASS.
+
 **Phase A is CPU-only.** This limit applies to all agents and reviewers. Do not develop, install, build, run or test GPU or CUDA components. Disable GPU acceleration in mixed backends. Mark GPU paths Unverified and deferred to a separately authorized Phase B. They do not block Phase A.
 
 Use this reusable checklist with the [Stage 2 plan](STAGE_2_DEVELOPMENT_PLAN.md) and [overnight prompt](STAGE_2_OVERNIGHT_PROMPT.md). The first run covers **Phase A on macOS, A0–A7**. The target is a scientist running measured data through ordinary project jobs, inspecting the results and moving the project to Ubuntu. Sections 3–9 give the product requirements. Example flags and candidate backend combinations remain provisional.
@@ -8,7 +10,7 @@ Record actual status and evidence links once under §12 of the plan after author
 
 ## Acceptance across A0–A7
 
-- [ ] For each milestone, save candidate hashes, environment, commands, fixture identities, expected and observed results, logs, failures and reproduction instructions under `evidence/stage-2/Ax/`. Identify every skip. Require all prerequisites, applicable checks and a fresh independent review for PASS. Review partial work too.
+- [ ] For each milestone, save candidate hashes, environment, commands, fixture identities, expected and observed results, logs, failures and reproduction instructions under `evidence/stage-2/Ax/`. Identify every skip. Require all prerequisites, applicable checks and a fresh independent review for PASS. Count reviews of partial work toward the same five rounds.
 - [ ] Apply §§10–11 to each claimed pathway. Before measurement, specify units, frames, conventions, independent expectations, uncertainty and justified bounds. Report worst errors and affected objects. Validate with asymmetric controls and compare native and Wedge runs. Keep unsupported claims unverified.
 - [ ] Check exact ordered IDs, exclusions, role mappings, lineage and retained digests. Require zero unexplained changes. Exercise failure and cleanup on copies. On reopen, require a complete old or new revision, no duplicate launch and no changed consumer.
 - [ ] Keep the accepted [0.1.0 release](../../../SUMMARY.md#stage-1), P1 tests, historical evidence and TS_1 originals (local `evidence/real-data/10491/inputs.sha256`) intact. Verify the baseline checksum and rerun the synthetic two-engine workflow.

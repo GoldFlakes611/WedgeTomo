@@ -1,5 +1,7 @@
 # Stage 5 development plan
 
+**Review scope.** Before assigning, conducting or resuming a review, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Apply its release-blocking criteria and five-review stop to every milestone. Historical examples and evidence do not expand the assignment.
+
 ## Comprehensive compatibility and production readiness
 
 **Planned · 22 December 2026 · Depends on Stage 4 delivery**
@@ -107,4 +109,4 @@ Reconcile both inventories against actual validation records. Require every in-s
 | H6 | Planned | Benchmarks, recovery and operator review |
 | H7 | Planned | Coverage audit and release verification |
 
-Record links to independent per-criterion verdicts under evidence/stage-5/Hn/ using each actual gate ID. Follow [repository instructions](../../../AGENTS.md). Re-review material changes. Leave gates open for outstanding prerequisites, skips or missing sign-off. Revisit this plan after G8 with observed capability and performance data.
+Record links to independent per-criterion verdicts under evidence/stage-5/Hn/ using each actual gate ID. Follow [repository instructions](../../../AGENTS.md). Review material changes within the remaining rounds. Outstanding prerequisites, required skips or missing sign-off prevent PASS. Apply the five-review stop even if checks remain blocked. Revisit this plan after G8 with observed capability and performance data.

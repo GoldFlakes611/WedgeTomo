@@ -1,5 +1,7 @@
 # WedgeTomo Stage 3 deliverables
 
+**Before scoring this checklist**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Record the review round out of five. Separate release-blocking defects, missing required evidence and advisory observations. Stop the run if the fifth review ends without PASS.
+
 [Development plan](STAGE_3_DEVELOPMENT_PLAN.md) · [Overnight prompt](STAGE_3_OVERNIGHT_PROMPT.md)
 
 **First delivery covers S0–S7.** Apply the full plan criteria alongside this checklist. Keep this file unchecked. Record milestone verdicts and evidence in plan §8 and put a completed copy in `STAGE_3_MORNING_REPORT.md`. S8 requires a separate decision.
@@ -8,14 +10,14 @@
 
 - [ ] Preserve both accepted releases, original projects, private inputs and earlier evidence. Give each candidate and fixture a reproducible identity. Exercise interruption, rejection and cleanup on disposable copies.
 - [ ] Record commands, versions, configuration, expected and observed results, logs, failure reproductions and skips under `evidence/stage-3/Sx/`. Redact credentials, private paths and sensitive data from distributable evidence.
-- [ ] A fresh independent reviewer covers each criterion and additional adversarial cases on the exact candidate. Fix defects, add regressions and repeat affected reviews. Require prerequisites, all checks and reviewer sign-off for PASS.
+- [ ] A fresh independent reviewer verifies the exact candidate against each assigned criterion using scientific negative controls and documented failure cases. Require prerequisites, mandatory checks and reviewer sign-off for PASS.
 - [ ] Use one guest at a time. Record peak resource use, test concurrency, guest changes and cleanup. Separate native Mac, emulated Ubuntu, simulated resources and untested site behavior.
 
 ## S0 · Baseline and contracts
 
 - [ ] Verify the [0.2.0 handoff](../../../SUMMARY.md#stage-2) and retained checksums. Reproduce the existing local P1 controls. Document any missing CPU executables and exact recovery steps.
 - [ ] Record host and guest capacity, safe task limits, available Slurm packages, isolation options and storage paths. Identify the disposable guest and protected originals.
-- [ ] Document state transitions, legacy CLI behavior, migration and rollback, submission identity and resource units. Freeze timing expectations, scientific bounds and adversarial fixtures before measuring.
+- [ ] Document state transitions, legacy CLI behavior, migration and rollback, submission identity and resource units. Freeze timing expectations, scientific bounds and disposable fixtures for documented failures before measuring.
 - [ ] Check the [resource model](STAGE_3_DEVELOPMENT_PLAN.md#gpu-allocation-topology-and-task-placement) for 1×4, 2×2, 4×1 and 4×4 nodes × GPUs per node. Verify totals, CPU and memory units, rank and thread counts, and the three ways of dividing four devices among tasks. Reject a task that cannot fit a required host.
 
 ## S1 · Persistent master and local CPU

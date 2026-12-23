@@ -1,5 +1,7 @@
 # Stage 5 acceptance checklist
 
+**Before scoring this checklist**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Record the review round out of five. Separate release-blocking defects, missing required evidence and advisory observations. Stop the run if the fifth review ends without PASS.
+
 Use with the [plan](STAGE_5_DEVELOPMENT_PLAN.md). Leave this template unchecked. Complete a copy with linked verdicts in the delivery report.
 
 ## Common checks
@@ -7,7 +9,7 @@ Use with the [plan](STAGE_5_DEVELOPMENT_PLAN.md). Leave this template unchecked.
 - [ ] Confirm prerequisites, candidate hashes, environment, build identities and disposable reproduction steps.
 - [ ] Record independent expectations, thresholds, observed results, counterexamples, failures and skipped tests.
 - [ ] Preserve historical projects, evidence and prior releases. Keep original native inputs unchanged.
-- [ ] Obtain fresh independent review of each gate and every material correction. Update plan section 4.
+- [ ] Obtain fresh independent review of each gate. Review material corrections within the remaining rounds. Update plan section 4.
 
 ## H0 · Qualification inventory
 

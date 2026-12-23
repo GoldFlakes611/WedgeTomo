@@ -2,10 +2,12 @@
 
 [Release status](../../SUMMARY.md#release-status) · [Contribution guide](../../CONTRIBUTING.md) · [Stage 3 Ubuntu quickstart](../../STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 quickstart](../../STAGE_2_UBUNTU_QUICKSTART.md)
 
+Read the [Scientific Review Boundaries](SCIENTIFIC_REVIEW_BOUNDARIES.md) before each assignment. Use the [release-blocking decisions](SCIENTIFIC_REVIEW_BOUNDARIES.md#release-blocking-decisions) when scoring findings. Five reviews without a valid PASS stop the run.
+
 | Stage | Scope | Plan | Checklist | Overnight prompt | Results |
 |---|---|---|---|---|---|
 | 5 | Comprehensive compatibility and production readiness | [Plan](stage-5/STAGE_5_DEVELOPMENT_PLAN.md) | [Checklist](stage-5/STAGE_5_DELIVERABLES.md) | [Prompt](stage-5/STAGE_5_OVERNIGHT_PROMPT.md) | Planned, requires G8 |
-| 4 | GPU integration and interoperable tomogram construction | [Plan](stage-4/STAGE_4_DEVELOPMENT_PLAN.md) | [Checklist](stage-4/STAGE_4_DELIVERABLES.md) | [Prompt](stage-4/STAGE_4_OVERNIGHT_PROMPT.md) | [Implementation in progress](stage-4/baseline.md) |
+| 4 | GPU integration and interoperable tomogram construction | [Plan](stage-4/STAGE_4_DEVELOPMENT_PLAN.md) | [Checklist](stage-4/STAGE_4_DELIVERABLES.md) | [Prompt](stage-4/STAGE_4_OVERNIGHT_PROMPT.md) | [Stopped at the review limit](stage-4/STAGE_4_DEVELOPMENT_PLAN.md#6-review-ledger) |
 | 3 | Persistent master and Slurm | [Plan](stage-3/STAGE_3_DEVELOPMENT_PLAN.md) | [Checklist](stage-3/STAGE_3_DELIVERABLES.md) | [Prompt](stage-3/STAGE_3_OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-3) · [Operator guide](stage-3/operator.md) |
 | 2 | Measured processing and portable projects | [Plan](stage-2/STAGE_2_DEVELOPMENT_PLAN.md) | [Checklist](stage-2/STAGE_2_DELIVERABLES.md) | [Prompt](stage-2/STAGE_2_OVERNIGHT_PROMPT.md) | [Phase A results](../../SUMMARY.md#stage-2) |
 | 1 | Synthetic CPU proof of concept | [Plan](stage-1/DEVELOPMENT_PLAN.md) | [Checklist](stage-1/DELIVERABLES.md) | [Prompt](stage-1/OVERNIGHT_PROMPT.md) | [Results](../../SUMMARY.md#stage-1) |

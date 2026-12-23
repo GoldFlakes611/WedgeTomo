@@ -1,5 +1,7 @@
 # WedgeTomo — Stage 3 Development Plan
 
+**Review scope.** Before assigning, conducting or resuming a review, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Apply its release-blocking criteria and five-review stop to every milestone. Historical examples and evidence do not expand the assignment.
+
 ## Persistent master, local execution and Slurm
 
 **Status** · Implementation started · 19 December 2026 UTC
@@ -234,7 +236,7 @@ Use the [separate checklist](STAGE_3_DELIVERABLES.md) for reviews and copy its r
 
 ## 9. Independent verification and scope
 
-For each milestone, including partial work before declaring a blocker, obtain a fresh independent reviewer. Supply candidate hashes, checklist, reproduction steps and a disposable location. Reviewers leave production code untouched, challenge failures beyond the existing suite and independently calculate consequential numerical results. Save per-criterion verdicts, commands, environment, expected and observed results, failures and skips under `evidence/stage-3/Sx/`. Fix defects, retain regression cases and repeat affected reviews after material changes. A missing review, unmet prerequisite or skipped required check leaves the milestone open.
+For each milestone, including partial work before declaring a blocker, obtain a fresh independent reviewer. Supply candidate hashes, checklist, reproduction steps and a disposable location. Reviewers leave production code untouched, exercise foreseeable failures on disposable projects and independently calculate consequential numerical results. Save per-criterion verdicts, commands, environment, expected and observed results, failures and skips under `evidence/stage-3/Sx/`. Fix confirmed release-blocking defects, retain regressions and request focused re-review only within the remaining rounds. Missing sign-off, unmet prerequisites and skipped required checks prevent PASS.
 
 Update the status register, [project summary](../../../SUMMARY.md#release-status) and [architecture record](../../design/ARCHITECTURE_DISCUSSIONS.md) as implementation progresses. Preserve previous evidence and releases. Do not carry forward earlier overnight authorizations.
 

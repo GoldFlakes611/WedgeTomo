@@ -1,5 +1,7 @@
 # Stage 4 acceptance checklist
 
+**Before scoring this checklist**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Record the review round out of five. Separate release-blocking defects, missing required evidence and advisory observations. Stop the run if the fifth review ends without PASS.
+
 Use with the [plan](STAGE_4_DEVELOPMENT_PLAN.md). Keep this file unchecked. Copy it into the delivery report and link every verdict to its evidence.
 
 ## Common checks
@@ -9,7 +11,7 @@ Use with the [plan](STAGE_4_DEVELOPMENT_PLAN.md). Keep this file unchecked. Copy
 - [ ] Identify the exact candidate, input digests, builds, hardware, commands and disposable test location.
 - [ ] Record prerequisites, expected results, conventions and tolerances before measuring. Include negative controls and skipped checks.
 - [ ] Preserve source files, immutable revisions, prior consumers, native evidence and earlier releases.
-- [ ] Obtain fresh independent verification for each gate and re-review after fixes. Update plan section 6.
+- [ ] Obtain fresh independent verification for each gate and focused re-review after material fixes within its remaining rounds. Update plan section 6.
 
 ## G0 · Baseline
 

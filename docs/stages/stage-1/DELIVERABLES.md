@@ -1,8 +1,10 @@
 # WedgeTomo overnight deliverables
 
+**Before scoring this checklist**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Record the review round out of five. Separate release-blocking defects, missing required evidence and advisory observations. Stop the run if the fifth review ends without PASS.
+
 Use this checklist with [the development plan](DEVELOPMENT_PLAN.md#standalone-milestones). All plan criteria apply, including the [evidence rules](DEVELOPMENT_PLAN.md#evidence-and-stopping-rules). Keep this as a reusable checklist. Record actual status and evidence once, under each milestone in the plan. Include a completed copy or generated summary in the morning report.
 
-**Acceptance rule** — Each milestone needs a fresh subagent's independent feature review and adversarial tests on the delivered version. A skipped, blocked or unreviewed check stays open. Preserve failed cases as regression tests. Use disposable projects for destructive tests.
+**Acceptance rule** — Each milestone needs independent feature verification, scientific negative controls and applicable reliability checks on the delivered version. Missing required evidence prevents PASS. Retain regressions for confirmed defects. Test failure and cleanup on disposable projects only.
 
 ## M0 · Feasibility
 

@@ -1,5 +1,7 @@
 # WedgeTomo Stage 4 implementation prompt
 
+**Before starting or resuming**, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) and check the ledger. Count every started review of the milestone, including the first and any interrupted rounds. **Five reviews total. If review five ends without a valid PASS, mark FAIL, preserve evidence, report to Justin and stop the entire implementation run. Never start review six.** This overrides instructions to continue other work or proceed to delivery.
+
 **Dormant until the user explicitly invokes this prompt for implementation.** Reading, editing or discussing it grants no execution authority. On invocation work within the requested scope and time window under the [repository instructions](../../../AGENTS.md), [plan](STAGE_4_DEVELOPMENT_PLAN.md) and [checklist](STAGE_4_DELIVERABLES.md). A request for one milestone covers only that milestone and its authorized prerequisites.
 
 ## Start and resume
@@ -27,14 +29,16 @@ Keep WedgeTomo authoritative. Validate mappings with independent physical coordi
 
 ## Independent review
 
+Supply the reviewer with the policy, round number, approved criteria and permitted resources. Limit re-reviews to outstanding checks, affected requirements and credible regressions. Do not convert advisory observations into required fixes.
+
 At every milestone, including partial work before declaring a blocker, request a fresh independent reviewer subagent with isolated context where supported. Supply the candidate hashes, gate, plan, checklist, evidence, commands and disposable location. Give this assignment.
 
-> Verify every applicable criterion independently. Reproduce the documented workflow, derive consequential numerical expectations separately and exercise adversarial cases beyond the suite. Use disposable copies. Leave production code and original data untouched. Write evidence/stage-4/Gn/review.md using the actual gate ID. Include identity, environment, commands, expected and observed results, skips, failure reproduction steps, per-criterion PASS, FAIL or BLOCKED and an overall verdict.
+> Read and apply the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) first. Classify findings under its release-blocking rules. Report the assigned verdicts and stop. Independently verify the criteria assigned for this round. Reproduce the documented workflow, derive consequential numerical expectations separately and use scientific negative controls and applicable reliability checks within the assigned scope. Use disposable copies. Leave production code and original data untouched. Write evidence/stage-4/Gn/review.md using the actual gate ID. Include identity, environment, commands, expected and observed results, skips, failure reproduction steps, per-criterion PASS, FAIL or BLOCKED and an overall verdict.
 
-Reproduce defects, fix them, add regression tests and obtain independent re-review. Repeat affected reviews after material changes. If reviewers are unavailable, perform local checks and leave sign-off pending. Update plan section 6 with verdicts and links. Never pass a gate with unresolved required checks or dependencies.
+With rounds remaining, reproduce confirmed release-blocking defects, fix them, add regression coverage and obtain focused independent re-review of affected or outstanding criteria. If reviewers are unavailable, perform local checks and leave sign-off pending. Update plan section 6 with verdicts and links. Never pass a gate with unresolved required checks or dependencies.
 
 ## Delivery and handoff
 
-Run the [applicable checks](../../../CONTRIBUTING.md#local-checks) and stage-specific integration tests. For a release candidate, build a new versioned archive from an explicit allowlist excluding private data, credentials, environments and third-party software. Preserve prior releases. Verify its separate SHA-256, extract outside the checkout and test clean installation and replay. Repeat review for a replaced candidate.
+Run the [applicable checks](../../../CONTRIBUTING.md#local-checks) and stage-specific integration tests. For a release candidate, build a new versioned archive from an explicit allowlist excluding private data, credentials, environments and third-party software. Preserve prior releases. Verify its separate SHA-256, extract outside the checkout and test clean installation and replay. A replacement candidate requires review within the same five-review limit.
 
 Write STAGE_4_MORNING_REPORT.md with a completed checklist copy, evidence paths, limitations and continuation instructions. Include the section 1 demonstration, migration guide, physical GPU evidence, matrix and Stage 5 gaps. Do not begin Stage 5. If time expires, report verified partial work and remaining checks. Leave the reusable checklist blank.

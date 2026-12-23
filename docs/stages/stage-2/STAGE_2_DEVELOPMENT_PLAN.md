@@ -1,6 +1,8 @@
 # WedgeTomo — Stage 2 Development Plan
 ## Scientist-facing CLI, metadata interoperability and processing pipelines
 
+**Review scope.** Before assigning, conducting or resuming a review, read the [Scientific Review Boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md). Apply its release-blocking criteria and five-review stop to every milestone. Historical examples and evidence do not expand the assignment.
+
 **Status:** CPU-only Phase A complete · A0–A7 passed · 18 December 2026 at 09:18 UTC
 **Baseline:** WedgeTomo 0.1.0, accepted Stage 1 release
 **Development environment:** macOS initially, followed by Ubuntu on WSL with NVIDIA GPU support
@@ -1046,7 +1048,7 @@ Future implementation should:
 9. Maintain explicit version and capability records.
 10. Independently verify consequential numerical and interoperability claims.
 11. Maintain documentation and reproducible examples as development progresses.
-12. Obtain independent milestone reviews in accordance with the repository contributor instructions.
+12. Obtain independent milestone reviews under the repository instructions and the Scientific Review Boundaries. Check the remaining rounds before each assignment.
 
 The implementation should distinguish between foundational architecture, demonstrated scientific support and planned future capabilities.
 

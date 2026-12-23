@@ -4,6 +4,8 @@
 
 ## How to read this record
 
+- **Review policy approved 23 December 2026.** Read the [Scientific Review Boundaries](../stages/SCIENTIFIC_REVIEW_BOUNDARIES.md) before using any review example below. Earlier investigations explain existing safeguards. They do not authorize new testing or impose additional release conditions. Justin set a limit of five reviews per milestone. A fifth review without PASS fails the milestone and stops the run.
+
 - **Approved** identifies explicit user decisions. **Requirement** identifies a direct user constraint.
 - **Draft** refers to [initial_description.md](initial_description.md), an AI-assisted starting description supplied by the user for refinement. Its details are design inputs unless independently confirmed. **Proposed** identifies recommendations or examples still open to discussion.
 - Research findings inform feasibility and risk. A report's suggested implementation, priority or test is not an approved product decision.

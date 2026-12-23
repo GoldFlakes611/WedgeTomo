@@ -2,6 +2,10 @@
 
 Start with the [project summary](SUMMARY.md#release-status), [contributor guidance](AGENTS.md) and [development library](docs/stages/README.md). Use a branch for each change. Include the behavior, how you checked it and any missing coverage in the pull request.
 
+## Scientific review
+
+Before assigning or starting a review, read the [Scientific Review Boundaries](docs/stages/SCIENTIFIC_REVIEW_BOUNDARIES.md). The policy covers independent scientific calculations, conventional reliability, permitted test environments and which findings can block release. It applies to reproduction work and replacement candidates. Record each round in the milestone ledger. Five reviews without a valid PASS end the implementation run.
+
 ## Local checks
 
 Use the [README environment](README.md#try-it-without-backends). From the repository root, run the same portable checks as [GitHub Actions](.github/workflows/checks.yml).

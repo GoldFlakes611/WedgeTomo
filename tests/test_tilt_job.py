@@ -265,7 +265,20 @@ def test_direct_reconstruction_from_each_boundary_and_reopen(project, tmp_path):
 
 @native
 @pytest.mark.parametrize(
-    "damage", ["log", "hand", "axis", "mode", "pitch", "origin", "flags", "late"]
+    "damage",
+    [
+        "log",
+        "hand",
+        "axis",
+        "mode",
+        "pitch",
+        "origin",
+        "flags",
+        "late",
+        "original-angle",
+        "titles",
+        "extra-title",
+    ],
 )
 def test_bad_native_results_cannot_publish(project, tmp_path, monkeypatch, damage):
     import struct
@@ -297,6 +310,12 @@ def test_bad_native_results_cannot_publish(project, tmp_path, monkeypatch, damag
             struct.pack_into("<f", body, 40, W * PITCH * 2)
         elif damage == "origin":
             struct.pack_into("<f", body, 196, 3.0)
+        elif damage == "original-angle":
+            struct.pack_into("<f", body, 176, -15.0)
+        elif damage == "titles":
+            struct.pack_into("<i", body, 220, 0)
+        elif damage == "extra-title":
+            body[304:312] = b"fallback"
         else:
             struct.pack_into("<I", body, 156, 13 | 32)
         raw.write_bytes(body)

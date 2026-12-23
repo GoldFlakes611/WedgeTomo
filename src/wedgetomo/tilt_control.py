@@ -6,6 +6,7 @@ import re
 import struct
 import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
@@ -44,6 +45,59 @@ def _sampling(
     return spacing, output, cell
 
 
+_TITLE = "TILT: Tomographic reconstruction"
+_MONTH = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def check_title(label: str, interval: tuple[int, int] | None = None) -> bytes:
+    """Validate IMOD's one-second UTC title, independent of the receiver locale."""
+    match = re.fullmatch(
+        re.escape(_TITLE)
+        + r" ([0-9]{2})-([A-Z][a-z]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2}):([0-9]{2})",
+        label,
+    )
+    if match is None:
+        raise ValueError("invalid IMOD reconstruction label")
+    day, mon, year, hour, minute, second = match.groups()
+    try:
+        instant = datetime(
+            2000 + int(year),
+            _MONTH.index(mon) + 1,
+            int(day),
+            int(hour),
+            int(minute),
+            int(second),
+            tzinfo=UTC,
+        )
+    except ValueError as exc:
+        raise ValueError("invalid IMOD reconstruction date") from exc
+    if interval is not None:
+        start, stop = interval
+        require(
+            0 < start <= stop
+            and start // 10**9 <= int(instant.timestamp()) <= stop // 10**9,
+            "IMOD reconstruction label outside the supervised run",
+        )
+    # mrcFillLabelString writes 55 columns, a space, date and two spaces,
+    # time, and padding. The MRC string has no terminating NUL in this slot.
+    return f"{_TITLE:<56}{day}-{mon}-{year}  {hour}:{minute}:{second}     ".encode(
+        "ascii"
+    )
+
+
 def check_log(
     text: str,
     width: int,
@@ -59,6 +113,7 @@ def check_log(
         None,
     ),
     extrema: tuple[float, float] | None = None,
+    interval: tuple[int, int] | None = None,
 ) -> None:
     """Match the complete IMOD 5.1.12 log for this fixed mode, in order."""
     lines = iter(" ".join(line.split()) for line in text.splitlines() if line.strip())
@@ -158,14 +213,9 @@ def check_log(
     report((width, depth, height), 1)
     label = next(lines, "")
     native = headers[1]
+    expected_label = check_title(label, interval)
     require(
-        re.fullmatch(
-            r"TILT: Tomographic reconstruction \d{1,2}-[A-Za-z]{3}-\d\d \d\d:\d\d:\d\d",
-            label,
-        )
-        and (
-            native is None or " ".join(native[224:304].decode("ascii").split()) == label
-        ),
+        native is None or native[224:304] == expected_label,
         "IMOD report differs from reconstruction label",
     )
     if native is not None:
@@ -207,7 +257,7 @@ def layout(b: bytes, size: int, frame: Detector, depth: int) -> None:
     grid = (width, depth, height)
     require(
         len(b) == 1024
-        and b[208:216] in (b"MAP DD\0\0", b"MAP DA\0\0")
+        and b[208:216] == b"MAP DD\0\0"
         and struct.unpack_from("<4i", b) == (*grid, 2)
         and struct.unpack_from("<3i", b, 16) == (0, 0, 0)
         and struct.unpack_from("<3i", b, 28) == grid
@@ -216,11 +266,20 @@ def layout(b: bytes, size: int, frame: Detector, depth: int) -> None:
         and struct.unpack_from("<2i", b, 88) == (1, 0)
         and struct.unpack_from("<i", b, 108)[0] == 20140
         and b[104:108] == b"    "
+        and b[96:104] == bytes(8)
+        and b[112:152] == bytes(40)
         and b[152:156] == b"IMOD"
         and struct.unpack_from("<I", b, 156)[0] == 13
+        and b[160:184] == bytes(24)
         and struct.unpack_from("<3f", b, 184) == (90.0, 0.0, 0.0)
+        and struct.unpack_from("<fi", b, 216) == (-1.0, 1)
+        and b[304:] == bytes(720)
         and size == 1024 + 4 * math.prod(grid),
         "unexpected native IMOD volume layout",
+    )
+    require(
+        b[224:304] == check_title(" ".join(b[224:304].decode("ascii").split())),
+        "unexpected native IMOD label layout",
     )
     spacing, _, cell = _sampling(width, height, depth, frame.angpix)
     require(

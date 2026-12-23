@@ -147,6 +147,43 @@ class Layout:
             )
             index = end
 
+    def _buffers(self, stride: int) -> tuple[list[int], list[int]]:
+        # The qualified RTX 2080 driver returns rows pitched to 512 bytes.
+        # gpuDone (gpubp.cu:612–636) releases the pitched slice first,
+        # then the two Fourier buffers, then the forward and inverse plans.
+        row = 512 * ((self.width * 4 + 511) // 512)
+        data = [row * self.depth, 4 * self.plane, 4 * self.plane]
+        work: list[int] = []
+        if stride > 3:
+            # Each packed cuFFT plan needs a workspace. Factored stages
+            # use the padded line, otherwise the packed complex line.
+            floats = self.plane
+            if stride == 7:
+                floats -= 2 * len(self.angles)
+            work = [4 * floats] * 2
+        # The cuFFT module allocation is specific to the pinned runtime.
+        module = [6_811_504]
+        return data + module + work, data + work + module
+
+    def check_counts(
+        self, kernels: int, filters: int, backprojections: int, peak: int
+    ) -> None:
+        """Check the feasible job counters when the detailed trace is offline."""
+        stride, remainder = divmod(kernels - backprojections, self.height)
+        fft = fft_width(self.width) // 2
+        require(
+            filters == self.height
+            and backprojections == self.height * len(self.regions())
+            and not remainder
+            and (
+                stride == 3
+                or 7 <= stride <= 5 + 2 * (fft.bit_length() - 1)
+                and stride % 2 == 1
+            )
+            and peak == sum(self._buffers(stride)[0]),
+            "GPU counters disagree with the IMOD projection geometry",
+        )
+
     def _allocations(
         self,
         memory: list[tuple[int, int, int]],
@@ -154,23 +191,7 @@ class Layout:
         last: int,
         transform: list[str],
     ) -> None:
-        # The qualified RTX 2080 driver returns rows pitched to 512 bytes.
-        # gpuDone (gpubp.cu:612–636) releases the pitched slice first,
-        # then the two Fourier buffers, then the forward and inverse plans.
-        row = 512 * ((self.width * 4 + 511) // 512)
-        data = [row * self.depth, 4 * self.plane, 4 * self.plane]
-        work: list[int] = []
-        if len(transform) > 3:
-            # Each packed cuFFT plan needs a workspace. Factored stages
-            # use the padded line, otherwise the packed complex line.
-            floats = self.plane
-            if "_factor" not in transform[1]:
-                floats -= 2 * len(self.angles)
-            work = [4 * floats] * 2
-        # The cuFFT module allocation is specific to the pinned runtime.
-        module = [6_811_504]
-        setup = data + module + work
-        cleanup = data + work + module
+        setup, cleanup = self._buffers(len(transform))
         require(
             len(memory) == len(setup) + len(cleanup)
             and [(op, size) for _, op, size in memory]

@@ -17,6 +17,7 @@ from wedgetomo import (
     local_queue,
     process_guard,
     profiles,
+    tilt_control,
     tilt_layout,
 )
 
@@ -463,6 +464,30 @@ def captured():
     return report, verify
 
 
+def test_imod_title_uses_utc_calendar_and_supervised_seconds():
+    title = "TILT: Tomographic reconstruction 29-Feb-24 00:00:00"
+    moment = 1709164800 * 10**9
+    written = tilt_control.check_title(title, (moment + 1, moment + 999999999))
+    assert len(written) == 80
+    assert written[56:] == b"29-Feb-24  00:00:00     "
+    assert tilt_control.check_title(title, (moment - 100, moment)) == written
+    for span in ((moment + 10**9, moment + 2 * 10**9), (moment - 10**9, moment - 1)):
+        with pytest.raises(ValueError, match="supervised"):
+            tilt_control.check_title(title, span)
+    for bad in ("29-Feb-23", "30-Feb-24", "29-Zzz-24", "29-FEB-24"):
+        with pytest.raises(ValueError):
+            tilt_control.check_title(title.replace("29-Feb-24", bad))
+
+
+def test_capture_requires_native_integer_widths_and_page_counts(captured):
+    doc, verify = captured
+    doc["samples"][0]["compute_rss_bytes"] = doc["worker_peak_rss_bytes"] = 1
+    with pytest.raises(ValueError):
+        verify()
+    with pytest.raises(ValueError):
+        gpu_record.Worker(**(asdict(WORKER) | {"pid": 2**32 + 11}))
+
+
 def test_live_sample_must_be_inside_positive_allocation(captured):
     doc, _ = captured
     events = HEADER + gapped(132, 137)
@@ -618,6 +643,31 @@ def test_imod_native_layout_at_other_widths(shape, plane, total, regions):
 
 def test_p1_memory_and_serial_kernel_schedule():
     cfg = tilt_layout.Layout(160, 160, 64, tuple(range(-60, 61, 4)))
+    counts = (960, 160, 480, 65536 + 2 * 22072 + 6811504)
+    cfg.check_counts(*counts)
+    for field in range(len(counts)):
+        wrong = list(counts)
+        wrong[field] += 1
+        with pytest.raises(ValueError, match="projection geometry"):
+            cfg.check_counts(*wrong)
+    summary = dict(
+        uuid=UUID,
+        elapsed_s=0.5,
+        board_peak_bytes=2 * device.MIB,
+        nvml_worker_state="observed",
+        kernel_count=960,
+        filter_calls=160,
+        backprojection_calls=480,
+        device_allocation_peak_bytes=counts[-1],
+    )
+    gpu_record.TiltSummary(**summary)
+    for bad in (
+        dict(kernel_count=0),
+        dict(board_peak_bytes=65536 * device.MIB),
+        dict(elapsed_s=float("inf")),
+    ):
+        with pytest.raises(ValueError):
+            gpu_record.TiltSummary(**(summary | bad))
     assert cfg.messages(True) == (
         "Allocated 3 MB for main arrays",
         "Allocated 0 MB for arrays (including 1 input planes) on the GPU",

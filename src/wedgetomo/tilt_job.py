@@ -3,6 +3,7 @@
 import hashlib
 import math
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -321,7 +322,16 @@ def execute(
         tilt_statistics.verify(
             inputs, (*cfg.frame.xy, len(cfg.angles)), check=ctx.check
         )
+    started_ns = time.time_ns()
     text = ctx.run(work / TILT)
+    ended_ns = time.time_ns()
+    if gpu:
+        from . import gpu_record
+
+        require(len(ctx.device_evidence) == 1, "missing device observation")
+        started_ns, ended_ns = gpu_record.Report.model_validate(
+            ctx.device_evidence[0]
+        ).timing()
     require(
         all(ctx.seal(name) == seal for name, seal in staged.items())
         and all(
@@ -347,6 +357,7 @@ def execute(
             angles=cfg.angles,
             pitch=cfg.frame.angpix,
             headers=(inputs.read(1024), header),
+            interval=(started_ns, ended_ns),
         )
         details = tilt_control.sample_stream(
             inputs, native, cfg.frame, cfg.depth, cfg.angles, check=ctx.check
@@ -386,14 +397,11 @@ def execute(
     )
     roles: tuple[str, ...] = (RAW, LOG, TILT, ANGLES)
     if gpu:
-        require(len(ctx.device_evidence) == 1, "missing device observation")
         report = ctx.device_evidence[0]
         require(
             digest(work / cuda_events.TRACE) == report["trace_sha256"],
             "GPU trace changed",
         )
-        from . import gpu_record
-
         cuda_events.tilt(report["cuda"], h)
         with (work / cuda_events.TRACE).open("rb") as trace:
             gpu_record.verify_tilt(

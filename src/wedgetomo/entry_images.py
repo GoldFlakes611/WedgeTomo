@@ -388,6 +388,16 @@ def verify_record(
     if record.path not in present:
         return None
     values = _measurements(root, operation, m, record)
+    if operation == "imod.tilt-gpu":
+        from . import gpu_record
+
+        exe = (*p.upstream, p.execution)[0]
+        timeout = next(
+            (row.value for row in exe.resources if row.name == "timeout_s"), None
+        )
+        if type(timeout) is not int:
+            raise ValueError("missing reconstruction timeout")
+        gpu_record.TiltSummary.model_validate(values["gpu"]).check(m, timeout)
     planes = values["plane_sha256"]
     by_id = {view.id: view for view in m.views}
     expected: dict[str, list[str | None]] = {}

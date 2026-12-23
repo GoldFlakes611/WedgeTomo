@@ -31,12 +31,12 @@ class Board(Schema):
 
 
 class Worker(Schema):
-    pid: PositiveInt
-    parent: PositiveInt
-    session: PositiveInt
-    start_ticks: PositiveInt
-    file_device: PositiveInt
-    inode: PositiveInt
+    pid: int = Field(gt=0, lt=2**31)
+    parent: int = Field(gt=0, lt=2**31)
+    session: int = Field(gt=0, lt=2**31)
+    start_ticks: int = Field(gt=0, lt=2**64)
+    file_device: int = Field(gt=0, lt=2**64)
+    inode: int = Field(gt=0, lt=2**64)
 
 
 class Endpoint(Schema):
@@ -57,7 +57,9 @@ class Usage(Schema):
 
 class Sample(Usage):
     driver_pid: PositiveInt | None
-    compute_rss_bytes: NonNegativeInt
+    # The qualified WSL reader multiplies whole resident pages by 4096. Use
+    # the producer's page size, independent of the receiving host.
+    compute_rss_bytes: int = Field(ge=0, multiple_of=4096)
 
 
 class Report(Schema):
@@ -198,6 +200,39 @@ class Report(Schema):
         )
 
 
+class TiltSummary(Schema):
+    uuid: str
+    elapsed_s: float = Field(gt=0, le=3600)
+    board_peak_bytes: int = Field(gt=0, le=device.QUALIFIED[2])
+    nvml_worker_state: Literal["observed", "omitted"]
+    kernel_count: int = Field(gt=0, le=1000000)
+    backprojection_calls: PositiveInt
+    filter_calls: PositiveInt
+    device_allocation_peak_bytes: PositiveInt
+
+    def check(self, member: s.Member, timeout_s: int) -> None:
+        from .projections import view_order
+
+        if not member.volume:
+            raise ValueError("missing GPU sampling grid")
+        require(
+            device.UUID.fullmatch(self.uuid)
+            and self.elapsed_s <= timeout_s
+            and self.device_allocation_peak_bytes
+            <= profiles.get("imod.tilt-gpu").vram_mib * device.MIB,
+            "inconsistent IMOD GPU usage summary",
+        )
+        layout = Layout(
+            *member.volume.shape_xyz, tuple(v.effective_deg for v in view_order(member))
+        )
+        layout.check_counts(
+            self.kernel_count,
+            self.filter_calls,
+            self.backprojection_calls,
+            self.device_allocation_peak_bytes,
+        )
+
+
 def summary(report: Record) -> Record:
     return {
         "uuid": report["board"]["uuid"],
@@ -314,14 +349,6 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
         )
         stack = Stack.from_member(member, aligned=True)
         angles = tuple(v.effective_deg for v in stack.views)
-        tilt_control.check_log(
-            text.decode("utf8"),
-            *member.volume.shape_xyz,
-            gpu=True,
-            angles=angles,
-            pitch=stack.frame.angpix,
-            extrema=(member.density.minimum, member.density.maximum),
-        )
         with snapshot.open_asset(root, report) as stream:
             raw = stream.read(snapshot.MAX_DOCS + 1)
         require(
@@ -330,6 +357,15 @@ def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
             "invalid GPU record",
         )
         doc = parse_json(raw.decode("utf8"))
+        tilt_control.check_log(
+            text.decode("utf8"),
+            *member.volume.shape_xyz,
+            gpu=True,
+            angles=angles,
+            pitch=stack.frame.angpix,
+            extrema=(member.density.minimum, member.density.maximum),
+            interval=Report.model_validate(doc).timing(),
+        )
         attempt = (*p.transferred_from, p.source)[0].attempt if direct else None
         with snapshot.open_asset(root, trace) as stream:
             verify_tilt(

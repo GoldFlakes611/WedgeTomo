@@ -130,7 +130,8 @@ class Evidence:
         elif len(words) == 6 and words[:2] == ["memory", "0"]:
             pid, t, operation, size = map(int, words[2:])
             require(
-                pid == self.worker.pid
+                0 < pid < 2**32
+                and pid == self.worker.pid
                 and self.low_ns <= t <= self.high_ns
                 and operation in (1, 2)
                 and size > 0

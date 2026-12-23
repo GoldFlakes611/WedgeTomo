@@ -79,6 +79,7 @@ src/wedgetomo/dispatch.py
 src/wedgetomo/dispatch_files.py
 src/wedgetomo/entry.py
 src/wedgetomo/entry_contract.py
+src/wedgetomo/entry_derived.py
 src/wedgetomo/entry_images.py
 src/wedgetomo/execution.py
 src/wedgetomo/falcon.py

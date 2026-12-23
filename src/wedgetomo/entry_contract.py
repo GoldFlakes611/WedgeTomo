@@ -15,13 +15,13 @@ from .storage import encode
 RECORDS = "intake_series_sha256"
 
 
-def _token(m: s.Member) -> str:
+def _token(m: s.Member, *, sizes: bool = True) -> str:
     """Bind scientific fields and role content independently of the storage locator."""
     fields = m.model_dump(mode="json", exclude={"assets"})
-    fields["assets"] = [
-        a.model_dump(mode="json", include={"role", "kind", "branch", "size", "sha256"})
-        for a in m.assets
-    ]
+    include = {"role", "kind", "branch", "sha256"}
+    if sizes:
+        include.add("size")
+    fields["assets"] = [a.model_dump(mode="json", include=include) for a in m.assets]
     return snapshot.fingerprint(encode(fields))
 
 
@@ -99,11 +99,36 @@ def _intrinsic(m: s.Member) -> None:
         )
 
 
+def readers(builds: tuple[s.Build, ...], acq: object) -> None:
+    """Validate the recorded codec profile without requiring an installed decoder."""
+    expected: list[tuple[str, str]] = []
+    if isinstance(acq, s.FalconAcquisition):
+        expected.append(("imagecodecs", pixelio.CODECS))
+    if isinstance(acq, s.MovieAcquisition) and acq.encoding == "tiff-lzw-u16":
+        expected.extend([("imagecodecs", pixelio.CODECS), ("tifffile", pixelio.TIFF)])
+    require(
+        builds
+        and builds[0].name == "wedgetomo"
+        and [(b.name, b.version) for b in builds[1:]] == expected
+        and all(b.sha256 and not b.launcher_sha256 for b in builds),
+        "recorded reader does not match the qualified decoder profile",
+    )
+
+
 def _direct(
     execution: s.Execution, m: s.Member, outputs: tuple[s.Resource, ...]
 ) -> None:
+    from .requests import receipt
+
     files = m.resources()
     acq = m.acquisition
+    readers(execution.builds, acq)
+    require(
+        execution.environment_sha256
+        == receipt([b.model_dump(mode="json") for b in execution.builds])
+        and not execution.wrappers,
+        "intake reader environment differs from recorded builds",
+    )
     profile = "eer" if isinstance(acq, s.FalconAcquisition) else m.stage
     pitch = m.density.grid.angpix if m.density else m.frame.angpix if m.frame else None
     expected: tuple[s.Setting, ...] = (
@@ -297,6 +322,7 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
             "section",
             "acquisition",
             "nominal_deg",
+            "effective_deg",
             "frames",
             "source_label",
             "prior_e_A2",
@@ -356,6 +382,10 @@ def verify_assets(
     doc = _original(root, m)
     base = _baseline(m, doc)
     match(m, base, direct=direct)
+    if not direct:
+        from . import entry_derived
+
+        entry_derived.verify(root, m, base, available)
     inputs = {
         name: files[name]
         for name in intake_pixels.files(doc)

@@ -48,7 +48,7 @@ def _roles(operation: str, m: s.Member) -> set[str]:
 def _execution(execution: s.Execution, m: s.Member) -> None:
     """Recover v1 settings from the request and outputs without opening a producer."""
     from . import processing, profiles
-    from .entry_contract import RECORDS
+    from .entry_contract import RECORDS, readers
 
     operation = execution.operation
     profile = profiles.get(operation)
@@ -123,6 +123,7 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         if operation == "wedge.integrate":
             if not isinstance(m.acquisition, s.MovieAcquisition) or not m.gain:
                 raise ValueError("missing integrated movie calibration")
+            readers(execution.builds, m.acquisition)
             if m.acquisition.encoding == "tiff-lzw-u16":
                 builds.extend(["imagecodecs", "tifffile"])
             factor = params["binning"]

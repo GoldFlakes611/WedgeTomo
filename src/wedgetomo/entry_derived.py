@@ -1,0 +1,195 @@
+"""Read back original bindings across task, selection and result publications."""
+
+import hashlib
+import math
+import os
+from pathlib import Path
+
+from . import entry_contract, image_steps, pixelio, snapshot
+from . import science as s
+from .bundle import parse_json
+from .geometry import require
+from .intake_pixels import MANIFEST
+from .projections import Stack, image
+
+
+def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, object]:
+    """Bind scientific content in the product record independently of the snapshot."""
+    if not any(MANIFEST in m.resources() for m in members):
+        return {}
+    # A staged input acquires its final size only at publication. The whole
+    # file digest already commits to all bytes and their length.
+    ordered = [entry_contract._token(m, sizes=False) for m in members]
+    canonical = execution.model_copy(
+        update={
+            "effective": tuple(
+                t for t in execution.effective if t.name != entry_contract.RECORDS
+            )
+        }
+    )
+    return {
+        "member_sha256": ordered,
+        "execution_sha256": snapshot.fingerprint(snapshot.canonical(canonical)),
+    }
+
+
+def check_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
+    """A transfer can move paths. Its first producer and members stay unchanged."""
+    from .profiles import ADAPTER
+
+    p = data.header.provenance
+    execution = (*p.upstream, p.execution)[0]
+    if execution.adapter not in (ADAPTER, "wedge.intake/1"):
+        return
+    members = tuple(data.members[spec.series] for spec in data.header.members)
+    expected = bind(members, execution)
+    if not expected:
+        return
+    outputs = {r.role: r for r in (*p.upstream_outputs, p.outputs)[0]}
+    if not (record := outputs.get("record.json")):
+        raise ValueError("missing scientific job record")
+    if record.path not in present:
+        require(
+            not any(a.path in present for m in members for a in m.assets),
+            "scientific pixels supplied without their producing job record",
+        )
+        return
+    with snapshot.open_asset(root, record) as f:
+        raw = f.read(snapshot.MAX_DOCS + 1)
+    require(
+        len(raw) <= snapshot.MAX_DOCS
+        and hashlib.sha256(raw).hexdigest() == record.sha256,
+        "changed scientific job record",
+    )
+    doc = parse_json(raw.decode("utf8"))
+    require(
+        isinstance(doc, dict)
+        and all(doc.get(k) == v for k, v in expected.items())
+        and doc.get("pins")
+        == {pin.role: pin.revision for pin in (*p.upstream_pins, p.pins)[0]},
+        "scientific job record disagrees with members, settings or inputs",
+    )
+
+
+def _integrated(
+    root: Path, member: s.Member, available: set[str]
+) -> tuple[s.Treatment, ...]:
+    acq = member.acquisition
+    gain = member.gain
+    if not isinstance(acq, s.MovieAcquisition) or not gain or not member.frame:
+        raise ValueError("missing movie calibration")
+    factor = int(acq.binning)
+    require(
+        1 <= factor <= 8
+        and factor == acq.binning
+        and all(n % factor == 0 for n in acq.detector_xy)
+        and member.frame.xy == tuple(n // factor for n in acq.detector_xy)
+        and member.frame.angpix == factor * acq.sampling.angpix,
+        "unexpected integrated image sampling",
+    )
+    files = member.resources()
+    for index, view in enumerate(member.views):
+        name = f"sum-{index:04}.mrc"
+        require(
+            view.image == name and view.plane_sha256 and name in files,
+            "integrated image order disagrees with exposure ledger",
+        )
+        if files[name].path in available:
+            image(root, member, view)
+    return image_steps.integration_history(gain, acq, factor)
+
+
+def _perpendicular(root: Path, member: s.Member, available: set[str]) -> None:
+    """Check the exact on-disk permutation without trusting paths from the document."""
+    from . import tilt_control, tilt_job
+
+    files = member.resources()
+    if not member.volume or not member.aligned:
+        raise ValueError("missing derived volume")
+    volume = member.volume
+    stack = Stack.from_member(member, aligned=True)
+    width, height = stack.frame.xy
+    depth = volume.shape_xyz[2]
+    cfg = tilt_job.Parameters(
+        stack.frame, tuple(v.effective_deg for v in stack.views), depth
+    )
+    require(
+        volume.producer == "tilt"
+        and volume.algorithm == "linear filtered backprojection"
+        and volume.weighting == "unweighted"
+        and volume.filter == s.RAMP
+        and volume.halves is None
+        and volume.origin_A == cfg.origin
+        and volume.shape_xyz[:2] == stack.frame.xy
+        and volume.voxel_A == (stack.frame.angpix,) * 3
+        and all(
+            name in files for name in ("tilt-raw.mrc", "tilt-input.mrc", "tilt.log")
+        )
+        and all(
+            name in files
+            and files[name].sha256 == hashlib.sha256(text.encode("ascii")).hexdigest()
+            for name, text in cfg.controls().items()
+        ),
+        "inconsistent native reconstruction geometry, controls or algorithm",
+    )
+    original = stack.asset
+    inputs = files["tilt-input.mrc"]
+    require(
+        volume.parents == tuple(dict.fromkeys((original.sha256, inputs.sha256))),
+        "reconstruction parents differ from selected projections",
+    )
+    if member.aligned != inputs.role and {original.path, inputs.path} <= available:
+        with snapshot.open_asset(root, inputs) as f:
+            planes = pixelio.mrc_planes(
+                f, stack.frame.xy, len(stack.views), stack.frame.angpix
+            )
+            for ref, plane in zip(stack.planes(root), planes, strict=True):
+                require(
+                    pixelio.plane_sha256(plane) == pixelio.plane_sha256(ref),
+                    "IMOD input disagrees with selected aligned projections",
+                )
+    native = files["tilt-raw.mrc"]
+    result = files[volume.asset]
+    if not {native.path, result.path} <= available:
+        return
+    pixelio.bounds((width, height), depth)
+    with (
+        snapshot.open_asset(root, native) as raw,
+        snapshot.open_asset(root, result) as canonical,
+    ):
+        tilt_control.layout(
+            raw.read(1024), os.fstat(raw.fileno()).st_size, stack.frame, depth
+        )
+        require(
+            os.fstat(canonical.fileno()).st_size
+            == 1024 + 4 * math.prod(volume.shape_xyz),
+            "unexpected canonical volume layout",
+        )
+        # Raw sections are indexed by Y, with each X row stored in reverse Z.
+        row = width * 4
+        for j in range(height):
+            section = pixelio.read_at(raw, 1024 + j * depth * row, depth * row)
+            for k in range(depth):
+                offset = 1024 + ((depth - 1 - k) * height + j) * row
+                require(
+                    section[k * row : (k + 1) * row]
+                    == pixelio.read_at(canonical, offset, row),
+                    "canonical voxels disagree with native perpendicular volume",
+                )
+
+
+def verify(root: Path, m: s.Member, baseline: s.Member, available: set[str]) -> None:
+    """Account for each additional correction since intake, including in sets."""
+    history = baseline.history
+    if baseline.stage == "movies" and m.stage != "movies":
+        history += _integrated(root, m, available)
+    if baseline.fit and m.aligned:
+        history += (image_steps.resampling_history(),)
+    if m.volume and m.volume.asset == "reconstruction.mrc":
+        history += (s.radial_filter(),)
+        _perpendicular(root, m, available)
+    require(
+        [snapshot.canonical(x) for x in history]
+        == [snapshot.canonical(x) for x in m.history],
+        "correction history disagrees with original intake and applied operations",
+    )

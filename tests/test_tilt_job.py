@@ -478,3 +478,60 @@ def test_fixed_tilt_execution_follows_geometry_across_transfer(
         _rewrite(path, change)
         with pytest.raises(ValueError, match="execution settings"):
             snapshot.read(path)
+
+
+@native
+@pytest.mark.parametrize("kind", ["fitted", "resampled"])
+def test_gathered_reconstruction_keeps_exact_input_and_native_depth(
+    project, tmp_path, kind
+):
+    import shutil
+
+    from test_entry_contract import _copy, _reject, _rewrite
+
+    from wedgetomo import snapshot, transfer
+
+    source = start(project, tmp_path / "input", kind)
+    q = request(source)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    rid = result.publication
+    target = tmp_path / "clean"
+    bad = tmp_path / "wrong"
+    storage.initialize(target, "Control")
+    storage.initialize(bad, "Rejected")
+    file = _copy(project, rid, tmp_path)
+    assert (
+        transfer.ingest(target, file, assets=project, expected=storage.digest(file))[
+            "state"
+        ]
+        == "succeeded"
+    )
+    m = snapshot.read(file).members["setB"]
+    for role in ("reconstruction.mrc", "tilt-input.mrc"):
+        asset = m.resources()[role]
+        other = project / ("flipped-" + role)
+        shutil.copyfile(project / asset.path, other)
+        with mrcfile.mmap(other, mode="r+") as f:
+            f.data[:] = f.data[::-1].copy()
+        new = storage.digest(other)
+        assert new != asset.sha256
+
+        def redirect(member, _, role=role, other=other, original=asset.sha256, new=new):
+            row = next(r for r in member["assets"] if r["role"] == role)
+            row.update(path=other.name, sha256=new)
+            vol = member["volume"]
+            vol["parents"] = [new if v == original else v for v in vol["parents"]]
+
+        file = _copy(project, rid, tmp_path)
+        _rewrite(file, redirect, new_receipt=True)
+        _reject(bad, file, project, portable=False)
+    for key, value in (("weighting", "dose-weighted"), ("algorithm", "SIRT")):
+        file = _copy(project, rid, tmp_path)
+        _rewrite(
+            file,
+            lambda member, _, key=key, value=value: member["volume"].update(
+                {key: value}
+            ),
+            new_receipt=True,
+        )
+        _reject(bad, file, project, portable=False)

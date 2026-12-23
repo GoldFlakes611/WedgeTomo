@@ -297,3 +297,152 @@ def test_decimal_cell_length_conflicts_still_fail(project, tmp_path, anisotropic
     doc["source"]["file"] = entry_fixtures.asset(path)
     with pytest.raises(ValueError, match="sampling"):
         intake.preview(project, write(base, doc))
+
+
+@pytest.mark.parametrize("tiff", [False, True])
+def test_derived_job_record_binds_order_and_exact_corrections(project, tmp_path, tiff):
+    from test_image_steps import request, start
+
+    original = start(project, tmp_path, "movies", tiff=tiff)
+    req = request(original, "wedge.integrate", binning=2)
+    result = services.execute(
+        project, req, expected=services.preview(project, req).receipt
+    )
+    assert result.state == "succeeded"
+    altered = tmp_path / "altered"
+    storage.initialize(altered, "Modified")
+    accepted = tmp_path / "accepted"
+    storage.initialize(accepted, "Original")
+
+    def reverse_roles(m, _):
+        a, b = m["views"][0], m["views"][-1]
+        for key in ("image", "plane_sha256"):
+            a[key], b[key] = b[key], a[key]
+
+    def reverse_assets(m, _):
+        first, last = m["views"][0], m["views"][-1]
+        files = {a["role"]: a for a in m["assets"]}
+        a, b = files[first["image"]], files[last["image"]]
+        for key in ("path", "sha256"):
+            a[key], b[key] = b[key], a[key]
+        first["plane_sha256"], last["plane_sha256"] = (
+            last["plane_sha256"],
+            first["plane_sha256"],
+        )
+
+    def wrong_angle(m, _):
+        m["views"][1]["effective_deg"] = -33.0
+
+    def wrong_plane(m, _):
+        m["views"][1]["plane_sha256"] = "4" * 64
+
+    def wrong_history(m, _):
+        m["history"].pop()
+
+    for rid in (result.tasks[0].revision, result.publication):
+        original_path = _copy(project, rid, tmp_path)
+        rebound = transfer.ingest(
+            accepted,
+            original_path,
+            assets=project,
+            expected=storage.digest(original_path),
+        )
+        assert rebound["state"] == "succeeded"
+        for mutate in (
+            reverse_roles,
+            reverse_assets,
+            wrong_angle,
+            wrong_plane,
+            wrong_history,
+        ):
+            path = _copy(project, rid, tmp_path)
+            _rewrite(path, mutate, new_receipt=True)
+            with pytest.raises(ValueError):
+                transfer.ingest(
+                    altered, path, assets=project, expected=storage.digest(path)
+                )
+    with storage.transaction(altered, reading=True) as db:
+        assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+
+
+def test_gathered_record_disallows_unreported_change_of_interpolation(
+    project, tmp_path
+):
+    from test_image_steps import request, start
+
+    source = start(project, tmp_path, "fitted")
+    req = request(source, "wedge.resample")
+    result = services.execute(
+        project, req, expected=services.preview(project, req).receipt
+    )
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Receiver")
+
+    def change(m, _):
+        event = next(
+            t
+            for t in m["history"]
+            if t["operation"] == "alignment" and t["state"] == "applied"
+        )
+        next(v for v in event["settings"] if v["name"] == "kernel")["value"] = "nearest"
+
+    for rid in (result.tasks[0].revision, result.publication):
+        file = _copy(project, rid, tmp_path)
+        _rewrite(file, change, new_receipt=True)
+        _reject(dest, file, project, portable=False)
+
+
+def test_eer_counts_are_committed_independently_of_the_snapshot(project, tmp_path):
+    from test_detector_io import codecs, eer_file
+
+    codecs()
+    rev = publish(project, write(tmp_path, eer_file(tmp_path / "frames.eer")))
+    dest = tmp_path / "altered"
+    storage.initialize(dest, "Detector")
+
+    def move_count(m, _):
+        frames = m["acquisition"]["readout"]["frames"]
+        frames[0]["events"] += 1
+        frames[1]["events"] -= 1
+
+    path = _copy(project, rev, tmp_path)
+    _rewrite(path, move_count, new_receipt=True)
+    _reject(dest, path, project, portable=False)
+    for action in ("missing", "version", "digest"):
+
+        def change(m, e, action=action):
+            reader = next(row for row in e["builds"] if row["name"] == "imagecodecs")
+            if action == "missing":
+                e["builds"].remove(reader)
+            elif action == "version":
+                reader["version"] = "2020.1.1"
+            else:
+                reader["sha256"] = "5" * 64
+
+        path = _copy(project, rev, tmp_path)
+        _rewrite(path, change)
+        _reject(dest, path, project)
+
+
+def test_tiff_reader_version_is_part_of_the_qualified_profile(project, tmp_path):
+    from test_image_steps import request, start
+
+    rev = start(project, tmp_path, "movies", tiff=True)
+    req = request(rev, "wedge.integrate", binning=2)
+    result = services.execute(
+        project, req, expected=services.preview(project, req).receipt
+    )
+    assert result.state == "succeeded"
+    dest = tmp_path / "altered"
+    storage.initialize(dest, "Detector")
+    for rid in (rev, result.tasks[0].revision):
+        for tool in ("imagecodecs", "tifffile"):
+
+            def change(m, e, tool=tool):
+                next(row for row in e["builds"] if row["name"] == tool)["version"] = (
+                    "2020.1.1"
+                )
+
+            path = _copy(project, rid, tmp_path)
+            _rewrite(path, change)
+            _reject(dest, path, project)

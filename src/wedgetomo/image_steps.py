@@ -191,6 +191,35 @@ def _member(m: s.Member, **updates: object) -> s.Member:
     return s.Member.model_validate({**m.model_dump(), **updates})
 
 
+def integration_history(
+    gain: s.Gain, acq: s.MovieAcquisition, factor: int
+) -> tuple[s.Treatment, ...]:
+    history = [
+        s.Treatment(
+            operation="gain",
+            state="applied",
+            model=gain.operation,
+            evidence=gain.asset,
+        ),
+        s.Treatment(
+            operation="integrate",
+            state="applied",
+            model="static frame sum",
+            evidence=acq.metadata,
+        ),
+    ]
+    if factor > 1:
+        history.append(
+            s.Treatment(
+                operation="bin",
+                state="applied",
+                model="integer area sum",
+                settings=(s.Setting(name="factor", value=factor),),
+            )
+        )
+    return tuple(history)
+
+
 def integrate(root: Path, m: s.Member, factor: int, out: Writer) -> s.Member:
     acq, scale = calibration(root, m)
     assert m.gain
@@ -217,29 +246,7 @@ def integrate(root: Path, m: s.Member, factor: int, out: Writer) -> s.Member:
         rows.append(
             v.model_copy(update={"image": role, "plane_sha256": out.hashes[role][0]})
         )
-    history = [
-        s.Treatment(
-            operation="gain",
-            state="applied",
-            model=m.gain.operation,
-            evidence=m.gain.asset,
-        ),
-        s.Treatment(
-            operation="integrate",
-            state="applied",
-            model="static frame sum",
-            evidence=acq.metadata,
-        ),
-    ]
-    if factor > 1:
-        history.append(
-            s.Treatment(
-                operation="bin",
-                state="applied",
-                model="integer area sum",
-                settings=(s.Setting(name="factor", value=factor),),
-            )
-        )
+    history = integration_history(m.gain, acq, factor)
     revised = acq.model_copy(
         update={
             "binning": float(factor),
@@ -281,6 +288,19 @@ def assemble(root: Path, m: s.Member, out: Writer) -> s.Member:
     )
 
 
+def resampling_history() -> s.Treatment:
+    return s.Treatment(
+        operation="alignment",
+        state="applied",
+        model="global rigid",
+        branch="unweighted",
+        settings=(
+            s.Setting(name="kernel", value="bilinear"),
+            s.Setting(name="boundary", value="zero extension"),
+        ),
+    )
+
+
 def resample(
     root: Path, m: s.Member, out: Writer, *, role: str = "aligned.mrc"
 ) -> s.Member:
@@ -298,22 +318,12 @@ def resample(
             yield rigid_plane(plane, row.transform)
 
     result = out.stack(role, "aligned", first.target, len(m.included), pixels())
-    event = s.Treatment(
-        operation="alignment",
-        state="applied",
-        model="global rigid",
-        branch="unweighted",
-        settings=(
-            s.Setting(name="kernel", value="bilinear"),
-            s.Setting(name="boundary", value="zero extension"),
-        ),
-    )
     return _member(
         m,
         aligned=result.role,
         aligned_ids=m.included,
         assets=(*m.assets, result),
-        history=(*m.history, event),
+        history=(*m.history, resampling_history()),
     )
 
 

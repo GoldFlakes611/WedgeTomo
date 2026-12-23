@@ -173,6 +173,9 @@ def expected(
             outputs[role] = encode(table) + "\n"
             meta["table_sha256"] = snapshot.fingerprint(outputs[role])
         payload = Payload((member,), dict(data.blocks))
+    from . import entry_derived
+
+    execution = _execution(c)
     outputs["record.json"] = (
         encode(
             {
@@ -180,11 +183,12 @@ def expected(
                 "kind": product["kind"],
                 "metadata": meta,
                 "pins": c.pins,
+                **entry_derived.bind(payload.members, execution),
             }
         )
         + "\n"
     )
-    return replace(payload, execution=_execution(c)), meta, outputs
+    return replace(payload, execution=execution), meta, outputs
 
 
 def _images(process: Process) -> bool:

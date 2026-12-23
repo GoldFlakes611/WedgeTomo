@@ -303,9 +303,22 @@ def _body(
     else:
         member = intake_records.regular(doc, assets, density)
     data_record = _summary(c, data)
-    text = encode({"format": catalog.PROFILE, **data_record, "pins": c.pins}) + "\n"
+    from . import entry_derived
+
+    execution = _execution(c, data)
+    text = (
+        encode(
+            {
+                "format": catalog.PROFILE,
+                **data_record,
+                "pins": c.pins,
+                **entry_derived.bind((member,), execution),
+            }
+        )
+        + "\n"
+    )
     return (
-        Payload((member,), {}, execution=_execution(c, data)),
+        Payload((member,), {}, execution=execution),
         data_record["metadata"],
         text,
     )

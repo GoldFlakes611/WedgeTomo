@@ -53,6 +53,8 @@ def finish(
     details: Record,
 ) -> Product:
     """Bind exactly the verified files, evidence, block identities and derived metadata."""
+    from . import entry_derived
+
     original = ctx.plan["product"]
     meta = dict(original["metadata"])
     meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
@@ -67,6 +69,7 @@ def finish(
                     "kind": original["kind"],
                     "metadata": meta,
                     "pins": c.pins,
+                    **entry_derived.bind((member,), execution),
                 }
             )
             + "\n"
@@ -85,6 +88,7 @@ def finish(
                 {
                     "operation": execution.operation,
                     "pins": c.pins,
+                    **entry_derived.bind((member,), execution),
                     "staged": sorted(files),
                 }
             )

@@ -42,10 +42,13 @@ def check_log(text: str, width: int, height: int, depth: int) -> None:
 
 def header(raw: Path, frame: Detector, depth: int) -> None:
     """Native layout on disk is X, negative Z, Y with a depth offset."""
+    with raw.open("rb") as f:
+        layout(f.read(1024), raw.stat().st_size, frame, depth)
+
+
+def layout(b: bytes, size: int, frame: Detector, depth: int) -> None:
     width, height = frame.xy
     grid = (width, depth, height)
-    with raw.open("rb") as f:
-        b = f.read(1024)
     require(
         len(b) == 1024
         and b[208:216] in (b"MAP DD\0\0", b"MAP DA\0\0")
@@ -60,7 +63,7 @@ def header(raw: Path, frame: Detector, depth: int) -> None:
         and b[152:156] == b"IMOD"
         and struct.unpack_from("<I", b, 156)[0] == 13
         and struct.unpack_from("<3f", b, 184) == (90.0, 0.0, 0.0)
-        and raw.stat().st_size == 1024 + 4 * math.prod(grid),
+        and size == 1024 + 4 * math.prod(grid),
         "unexpected native IMOD volume layout",
     )
     require(

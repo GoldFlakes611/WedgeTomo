@@ -37,7 +37,7 @@ Report counts by backend and operation, including the denominator, excluded item
 
 ### H1 · Advanced scientific models · requires H0
 
-- Keep a frozen set of Stage 4 .wmd snapshots. Read, validate, export and import them with Stage 5 without changing their bytes. Compare IDs, correction history and physical mappings with the original reader. Test newer unsupported schemas and record explicit compatibility limits.
+- Keep a frozen set of Stage 4 snapshots in the format selected at G1. Read, validate, export and import them with Stage 5 without changing their bytes. Compare IDs, correction history and physical mappings with the original reader. Test newer unsupported schemas and record explicit compatibility limits.
 - Extend versioned records for backend-specific trajectories, fiducial tracks and rejection masks, local patch fits, spatial and temporal grids, tilt refinement, anisotropic sampling, defocus surfaces and per-view weighting as found in H0. Preserve original coefficients and model validity domains. Never substitute a global approximation for the canonical model.
 - Provide a small backend-independent reader and evaluation examples. Test transforms at knots, between knots, at boundaries and beyond the valid field. Check coordinate composition, interpolation, handedness, precision and any declared inverse. Use independent expected coordinates and deliberate transposition, sign and unit errors.
 - Migrate Stage 4 projects containing mixed branches. Verify unchanged IDs, equivalent mappings, selective array reads, missing evidence handling, rollback, corruption detection and backup recovery. Unknown model revisions remain inspectable with dependent operations blocked.
@@ -52,7 +52,7 @@ Report counts by backend and operation, including the denominator, excluded item
 | Aligned stacks | Global and local geometry, resampled pixels, aligned frames and externally applied corrections | Show which operations remain possible when originals are absent. Detect double alignment and unjustified inversion |
 | Tomograms | Standalone volumes and linked external results with origins, axes, filtering, sampling and known reconstruction history | Compare physical landmarks after export and relocation. Distinguish reference-only use, inspection and reproducible reconstruction |
 
-Transfer a multi-series .wmd alignment with local models to a separate project without the source database or producer. Test conflicting IDs, moved or missing assets, mismatched hashes and downstream reuse after verified relinking. Exercise actual files for each claimed profile. Import existing results without rerunning the producer. If a package file changes, require a new import with explicit lineage. Validate staged copies against their original digests before and after native execution.
+Transfer a multi-series alignment snapshot with local models to a separate project without the source database or producer. Test conflicting IDs, moved or missing assets, mismatched hashes and downstream reuse after verified relinking. Exercise actual files for each claimed profile. Import existing results without rerunning the producer. If a package file changes, require a new import with explicit lineage. Validate staged copies against their original digests before and after native execution.
 
 ### H3 · Backend functionality and advanced parameters · requires H1 and H2
 
@@ -85,7 +85,7 @@ Compare native and WedgeTomo runs separately from cross-algorithm comparisons. R
 ### H6 · Scale, recovery and operator experience · requires H4
 
 - Create reproducible projects with 5, 30, 100 and a proposed 500 series. Include at least two competing alignments, mixed selections, repeated attempts and shared inputs. Use generated records for scale and representative real GPU jobs for device measurements. Report which workloads were synthetic.
-- Measure .wmd size and duplication across retries and branches, standalone read time and total project storage including all snapshots. Compare compressed and uncompressed arrays for numerical equality.
+- Measure job snapshot size and duplication across retries and branches, standalone read time and total project storage including all snapshots. Compare compressed and uncompressed arrays for numerical equality.
 - Measure database, model blocks, indexes, retained native evidence and images separately. Report bytes per series, incremental branch cost, peak RAM and VRAM, cold and warm query timings, submission, retry, backup and restore. Compare with H0 budgets and the proposed typical 1 MB per series target. Investigate costs approaching gigabytes of metadata. Avoid hard-coded project limits.
 - Exercise cancellation, memory pressure, disk exhaustion in disposable storage, interrupted publication, worker disappearance, concurrent readers and competing GPU jobs. Verify no orphan reservations, overwritten products, duplicate dispatch or incorrect preferred results. Restore to a different path with some external assets absent.
 - Have an independent reviewer perform discovery, preview, mixed selection, partial export, failed-member diagnosis and retry from the CLI guide alone. Verify JSON schema stability, exit status, actionable errors and identical scientific decisions via Python. Document any breaking change and migration.

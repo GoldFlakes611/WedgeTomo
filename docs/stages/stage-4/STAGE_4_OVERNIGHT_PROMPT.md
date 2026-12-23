@@ -15,7 +15,7 @@ On invocation you are authorized to download, build, install and test missing or
 
 Before proceeding with work that needs a tool, run a representative operation through its intended launcher and verify the output and any required GPU activity. Save reproducible build and test evidence. Fix failures and retest. If still blocked, document the cause and continue unrelated work.
 
-Implement the section 3 .wmd contract in G1. Publish one immutable SQLite snapshot per published scientific job revision from the authoritative project database. Verify standalone CLI access, cross-project import and recovery before sign-off.
+In G1 run the section 3 SQLite (.wmd) versus JSON + NPZ benchmark before selecting the job format. Obtain independent review and document the decision. Publish one immutable snapshot per published scientific job revision from the authoritative project database. Verify standalone CLI access, cross-project import and recovery before sign-off.
 
 ## Execution boundaries
 

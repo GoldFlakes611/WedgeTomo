@@ -17,14 +17,14 @@ Use with the [plan](STAGE_5_DEVELOPMENT_PLAN.md). Leave this template unchecked.
 
 ## H1 · Advanced models
 
-- [ ] Verify backward-compatible .wmd reads, validation, JSON export and import with frozen Stage 4 fixtures. Preserve bytes and model semantics.
+- [ ] Verify backward-compatible job snapshot reads, validation, JSON export and import with frozen Stage 4 fixtures. Preserve bytes and model semantics.
 - [ ] Represent all required trajectories, tracks, grids, optics, dose and geometry models in the canonical format.
 - [ ] Check independent evaluation at interior, edge and invalid coordinates. Detect wrong units, order and direction.
 - [ ] Migrate mixed projects with rollback, unchanged mappings, selective reads and corruption handling.
 
 ## H2 · Formats
 
-- [ ] Transfer advanced .wmd records between projects with ID collisions and missing assets. Verify relinking by digest.
+- [ ] Transfer advanced job snapshot records between projects with ID collisions and missing assets. Verify relinking by digest.
 
 - [ ] Exercise each claimed MRC, TIFF and EER profile, including negative inputs, grouping and dose controls.
 - [ ] Verify IMOD, AreTomo3, Warp and RELION sidecars against exact assets and native reader reloads.
@@ -50,7 +50,7 @@ Use with the [plan](STAGE_5_DEVELOPMENT_PLAN.md). Leave this template unchecked.
 
 ## H6 · Scale and recovery
 
-- [ ] Measure .wmd duplication, read latency and combined storage across branches and retries. Confirm lossless array compression.
+- [ ] Measure job snapshot duplication, read latency and combined storage across branches and retries. Confirm lossless array compression.
 
 - [ ] Benchmark 5/30/100 and proposed 500-series projects against H0 budgets. Distinguish generated records from real execution.
 - [ ] Measure storage by category, branch growth, query latency, memory, backup and restore.

@@ -53,16 +53,29 @@ Extend the [project catalog](../../catalog.md) and existing revision, role and a
 
 Keep searchable fields in project-local SQLite. Store compact typed arrays in versioned binary blocks where useful, with shape, axis labels, dtype, byte order, compression, checksum and bounded decoding. Prefer native mathematical coefficients over sampled dense fields when equivalent. Share unchanged blocks across revisions. Keep movies, images, volumes and bulky evidence as managed or tracked assets outside the metadata payload. Define portable relative references and explicit missing-asset states. Document the wire format with independent reader examples that need no backend installation.
 
-Measure the central database and all .wmd snapshots separately and together. Count SQLite plus all required blocks, indexes and revision overhead separately from image and evidence bytes. Proposed planning target is about 1 MB per series for a typical workflow. Measure fixed costs and worst cases too. Never meet a size target by discarding model parameters, reducing precision silently or moving essential metadata into the excluded evidence category.
+Measure the central database and all job snapshots separately and together. Count SQLite plus all required blocks, indexes and revision overhead separately from image and evidence bytes. Proposed planning target is about 1 MB per series for a typical workflow. Measure fixed costs and worst cases too. Never meet a size target by discarding model parameters, reducing precision silently or moving essential metadata into the excluded evidence category.
 
-### WedgeTomo Metadata (.wmd)
+### G1 snapshot benchmark and format decision
 
-The existing project database is the sole authority. Publish one immutable SQLite .wmd file per published scientific job revision. A revision can cover many series. Use a revision-specific location under the job, for example `Alignment/job003/revisions/<revision-id>/job003.wmd`. Preserve earlier snapshots across retries, selections and relocation. Failed attempts publish none. For partial batches include only validated results and identify missing members explicitly.
+Before freezing the job format, prototype both encodings against the same versioned scientific schema. The authoritative project database stays SQLite.
+
+- **SQLite (.wmd)** uses typed array blocks and a closed, portable database with no journal dependencies.
+- **JSON + NPZ** uses a UTF-8 manifest with optional numeric-only NPZ arrays. Disable pickle, check relative paths and sidecar hashes, and publish the entire staged directory as a unit.
+
+Use identical seeded records for small metadata-only jobs and array-heavy motion and local alignment jobs at 1, 5, 30, 100 and 500 series. Include repeated revisions. Match precision, compression effort and durability guarantees. Require both prototypes to undergo independent readback, exact array and identity checks, physical mapping comparisons, relocation, corruption, missing-component and interrupted-publication tests. Disqualify any candidate with unresolved fidelity or recovery errors.
+
+Before timing, record workload priorities, acceptable budgets and a meaningful difference threshold. Alternate candidate order, separate first reads from warm reads and report repeated trials, medians and spread. Measure complete write and publication, validation, full reload, single-series lookup, array loading, peak memory, total bytes and file count. Include all sidecars and checksum work. Compare independent scripting effort and transfer complexity. Preserve scripts, raw measurements, environment and fixture hashes under evidence/stage-4/G1/.
+
+Obtain independent benchmark review and record the decision and trade-offs in the architecture log before committing to a production encoding. If performance is comparable, prefer the simpler reliable workflow for inspection and transfer. If neither qualifies, fix and retest. Carry only the chosen format into release and Stage 5.
+
+### Job snapshot contract
+
+The existing project database is the sole authority. Publish one immutable snapshot per published scientific job revision. A revision can cover many series. Use a revision-specific location under the job, for example `Alignment/job003/revisions/<revision-id>/`. Preserve earlier snapshots across retries, selections and relocation. Failed attempts publish none. For partial batches include only validated results and identify missing members explicitly.
 
 - Define a standalone, versioned subset of the canonical schema shared with the project. Include source project, job, revision and attempt identities, operation, effective parameters, build identities, pinned inputs, outputs, view ledger, relevant upstream scientific context, models, corrections and provenance. Include the required typed numerical blocks with lossless compression where beneficial. Exclude unrelated history, machine secrets and image data. Reference assets by portable locator and digest.
-- Generate from frozen canonical records in staging. Close SQLite with all data in one file, verify schema, integrity and semantic agreement, then record the snapshot digest and location in the project publication record. Reconcile interrupted publication before exposing results or retrying. Never ingest edits automatically or overwrite a published snapshot.
+- Generate from frozen canonical records in staging. Finalize all files and verify schema, integrity and semantic agreement, then record the snapshot digest and location in the project publication record. Reconcile interrupted publication before exposing results or retrying. Never ingest edits automatically or overwrite a published snapshot.
 - Provide `wedge metadata inspect FILE`, `wedge metadata validate FILE` and `wedge metadata export FILE --json`. Open read-only without a project or backend. Document typed array export and distinguish internal consistency, verified external digest and asset availability. A standalone file cannot authenticate itself.
-- Support explicit cross-project import as new validated records with retained source identities. Resolve collisions without overwrites. Permit inspection with missing assets and require verified inputs before downstream processing. Treat imported databases and paths as untrusted. Bound decoding and reject incompatible versions.
+- Support explicit cross-project import as new validated records with retained source identities. Resolve collisions without overwrites. Permit inspection with missing assets and require verified inputs before downstream processing. Treat imported files and paths as untrusted. Bound decoding and reject incompatible versions.
 
 ## 4. Service and compatibility contract
 
@@ -99,7 +112,8 @@ All gates include the [common checks](STAGE_4_DELIVERABLES.md#common-checks). De
 
 ### G1 · Canonical metadata and persistence · requires G0
 
-- Publish and independently read a .wmd snapshot from a multi-series alignment. Check CLI inspection, JSON equivalence, corruption detection and explicit import into an unrelated project. Simulate interruption, partial success and retry. Verify original bytes and project authority remain intact.
+- Complete the section 3 snapshot benchmark and decision before implementing the selected encoding.
+- Publish and independently read a job snapshot from a multi-series alignment. Check CLI inspection, JSON equivalence, corruption detection and explicit import into an unrelated project. Simulate interruption, partial success and retry. Verify original bytes and project authority remain intact.
 - Implement section 3, document extensions and unsupported versions. Migrate copies of prior projects transactionally. Verify crash rollback, read-only preview, backup, relocation, missing assets, corrupt blocks and old-client behavior. Preserve all old identities.
 - Round-trip one global model and one small nonuniform local model through an independent reader. Evaluate off-grid points, boundaries and inverse direction where defined. Query one series without inflating unrelated arrays. Mutate preserved native copies and demonstrate unchanged canonical values with explicit evidence warnings.
 

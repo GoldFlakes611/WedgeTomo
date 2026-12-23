@@ -496,3 +496,11 @@ Use a standalone SQLite snapshot per published scientific job revision. The cent
 ### Confirmed · Benchmark job formats before choosing
 
 Stage 4 G1 will compare SQLite (.wtmd) with JSON plus optional NPZ arrays on identical records. The SQLite candidate uses .wtmd for WedgeTomo Metadata. The encoding remains open pending independent review of fidelity, recovery, speed, storage and usability. Keep SQLite as the central authority and publish one immutable portable snapshot per scientific job revision. Stage 5 qualifies the selected format.
+
+## 2026-12-23 · Stage 4 implementation authorized
+
+The user invoked the [overnight prompt](../stages/stage-4/STAGE_4_OVERNIGHT_PROMPT.md) for G0–G8, including isolated dependency setup and independent reviews. The 0.3.0 release remains the starting point. Stage 5 and automatic lossy execution remain outside this work.
+
+The [operation trace](../stages/stage-4/baseline.md) resolves the RELION question for e7823d2. No native CUDA movie-to-tomogram operation was found. Keep the double CPU consumer. GPU options in wrappers identify delegated work and require their own producer evidence. Classification has no bearing on reconstruction.
+
+The IMOD 5.1.12 GPU path directly samples a linear texture. The default CPU path interpolates twice. The first cross-check exceeded the predeclared like-for-like tolerance. A fresh matched pair with COSINTERP 0 passed the original limits and an independent direct interpolation calculation. Preserve both profiles, require explicit GPU error actions, and use the matched CPU profile for claims about GPU arithmetic. A CUDA device reservation alone is insufficient. Kernel activity recorded by CUPTI identified WarpWorker2 as the motion producer, and showed physical backprojection by both IMOD and AreTomo3.

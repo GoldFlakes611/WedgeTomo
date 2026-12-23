@@ -2,7 +2,7 @@
 
 ## GPU integration and interoperable tomogram construction
 
-**Ready for implementation · 22 December 2026 · No implementation started**
+**Implementation in progress · 23 December 2026 · Baseline 0.3.0**
 
 [Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
 
@@ -164,7 +164,7 @@ Run the portable, typing, CPU integration and qualified GPU suites. Reproduce th
 
 | Gate | Status | Evidence to record |
 |---|---|---|
-| G0 | Planned | Inventory, build and functional test logs, frozen protocols, RELION decision |
+| G0 | In review | [Operation trace](baseline.md), [protocol](verification.md), local evidence/stage-4/G0 |
 | G1 | Planned | Migration and reader tests |
 | G2 | Planned | API and matrix fixtures |
 | G3 | Planned | File profiles and rejection tests |

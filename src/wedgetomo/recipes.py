@@ -6,6 +6,7 @@ from pydantic import Field, JsonValue, model_validator
 
 from .geometry import require
 from .measured import Name, Positive, Record, Sha
+from .requests import Gather, Process
 from .storage import Record as DictRecord
 
 Revision = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
@@ -134,7 +135,11 @@ MEASURED = {
 }
 
 
+SCIENTIFIC = frozenset({"process", "science-set"})
+
 SETTINGS: dict[str, type[Record]] = {
+    "process": Process,
+    "science-set": Gather,
     "measured-align": PatchTracking,
     "measured-imod": Weighted,
     "measured-relion": Unweighted,
@@ -146,6 +151,8 @@ SETTINGS: dict[str, type[Record]] = {
     "link": Link,
 }
 FOLDERS = {
+    "process": "ScientificJobs",
+    "science-set": "ScientificSets",
     "measured-align": "AlignTiltSeries",
     "measured-imod": "ReconstructTomograms",
     "measured-relion": "ReconstructTomograms",
@@ -162,6 +169,8 @@ SERIES = {"tilt-series", "measured-alignment", "selection"}
 class Recipe(Record):
     format: Literal["wedge.job/1"] = "wedge.job/1"
     kind: Literal[
+        "process",
+        "science-set",
         "import",
         "metadata-import",
         "exclude",
@@ -180,6 +189,8 @@ class Recipe(Record):
     @property
     def input(self) -> str | None:
         """The primary lineage hint. Never use this alone for eligibility."""
+        if self.kind == "process":
+            return next(iter(self.pins.values()), None)
         for key in (
             "series",
             "alignment",
@@ -200,6 +211,12 @@ class Recipe(Record):
 
     def roles(self) -> dict[str, set[str]]:
         p = self.effective()
+        if self.kind == "process":
+            return {p["role"]: {"published scientific revision"}}
+        if self.kind == "science-set":
+            sources = Gather.model_validate(p).pins()
+            require(self.pins == sources, "choices and frozen inputs disagree")
+            return {key: {"published scientific revision"} for key in sources}
         if self.kind == "metadata-import":
             return {}
         if self.kind == "import":

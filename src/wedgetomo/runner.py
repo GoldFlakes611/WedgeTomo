@@ -280,12 +280,18 @@ def _run(
                 "retry requires a failed, interrupted or cancelled attempt",
             )
         number = previous["number"] + 1 if previous else 1
+        if c.kind == "process":
+            from .dispatch import admit
+
+            admit(db, job, number, retry)
     plan = _plan(root, c, attempt)
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
         with transaction(root) as db:
             require(jobs.get(db, job) == c, "job changed, inspect and retry")
             jobs.idle(db, job, ticket)
+            if c.kind == "process":
+                admit(db, job, number, retry)
             data = inherited(root, db, c)
             if db.execute("SELECT 1 FROM job_folders WHERE job=?", (job,)).fetchone():
                 from . import folders

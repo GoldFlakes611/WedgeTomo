@@ -7,7 +7,7 @@ from pathlib import Path
 from . import __version__, catalog, imports, maps
 from .execution import Execution, Product
 from .geometry import require
-from .recipes import MEASURED, Recipe
+from .recipes import MEASURED, SCIENTIFIC, Recipe
 from .storage import Record, artifact_path, encode, one, transaction, verified
 
 
@@ -140,6 +140,10 @@ def _extract(root: Path, c: Recipe, parent: Record) -> Record:
 def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
     with transaction(root, reading=True) as db:
         inherited = catalog.inherit(root, db, c)
+        if c.kind in SCIENTIFIC:
+            from .processing import plan as process_plan
+
+            return process_plan(db, c, inherited)
     if c.kind in MEASURED:
         from .adapters import resolve
 
@@ -178,6 +182,10 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
 
 def execute(ctx: Execution, c: Recipe) -> Product:
     ctx.check()
+    if c.kind in SCIENTIFIC:
+        from .processing import execute as run_process
+
+        return run_process(ctx, c)
     if c.kind in MEASURED:
         from .adapters import resolve
 
@@ -262,7 +270,11 @@ def validate(
     ctx: Execution, db: sqlite3.Connection, rev: str, c: Recipe, product: Product
 ) -> None:
     """Run inside the provisional success transaction, after the last managed copy."""
-    if c.kind == "metadata-import":
+    if c.kind in SCIENTIFIC:
+        from .processing import validate as check_product
+
+        check_product(ctx, db, c, product)
+    elif c.kind == "metadata-import":
         from .transfer import validate as validate_transfer
 
         validate_transfer(ctx, c, product)

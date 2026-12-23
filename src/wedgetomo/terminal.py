@@ -97,8 +97,49 @@ def _listing(jobs: list[Record]) -> str:
     return "\n".join(lines) if jobs else "No active jobs."
 
 
+def _science(d: Record) -> str:
+    if "log" in d:
+        return str(d["log"]).rstrip("\n")
+    lines = [str(d["summary"])]
+    if "members" in d:
+        lines.append(f"Receipt {d['receipt']}")
+        lines.append(
+            f"Runtime {d['runtime']['installation']} / {d['runtime']['device']}"
+        )
+        lines.append(f"Settings {_value(d['effective'])}")
+        for m in d["members"]:
+            state = "eligible" if m["eligible"] else "blocked"
+            lines.append(f"{m['series']}  {m['status']}  {state}")
+            for f in m["findings"]:
+                if f["status"] != "fully-supported":
+                    lines.append(f"  {f['code']}  {f['consequence']} {f['mitigation']}")
+            lines.append("  Pending  " + ", ".join(m["pending"]))
+    if "tasks" in d:
+        lines.append(f"Batch {d['batch']}  {d['state']}")
+        for t in d["tasks"]:
+            lines.append(
+                f"{t['series']}  job {t['job']}  attempt {t['number']}  {t['state']}  {t['revision'] or t['detail']}"
+            )
+        if d["omitted"]:
+            lines.append("Omitted  " + ", ".join(d["omitted"]))
+        if d["publication"]:
+            lines.append(f"Result revision {d['publication']}")
+    for metric in d.get("metrics", []):
+        lines.append(
+            f"{metric['name']} ({metric['method']})  {metric['left']} → {metric['right']} {metric['unit']}"
+        )
+    lines.extend(d.get("warnings", []))
+    return "\n".join(lines)
+
+
 def render(a: argparse.Namespace, result: object) -> str:
     action = getattr(a, "action", None)
+    if a.command == "science":
+        if action == "matrix":
+            return str(result).rstrip("\n")
+        if getattr(a, "human", False):
+            assert isinstance(result, dict)
+            return _science(result)
     human = not getattr(a, "json", False) and (
         a.command == "compatibility"
         or (

@@ -1,0 +1,645 @@
+"""Frozen multi-series requests, independent numerical checks and adverse launches."""
+
+import json
+import math
+import os
+import sqlite3
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from science_fixtures import fitted, provenance
+
+from wedgetomo import (
+    checks,
+    dispatch,
+    jobs,
+    metadata,
+    processing,
+    profiles,
+    projects,
+    requests,
+    runner,
+    services,
+    snapshot,
+    storage,
+    transfer,
+)
+from wedgetomo.execution import Product
+from wedgetomo.recipes import Recipe
+
+ROOT = Path(__file__).resolve().parents[1]
+POINTS = [[-4.0, -0.5], [32.0, 31.5], [49.25, 13.125], [68.0, 63.5]]
+
+
+def install(project, path, offset=0.0):
+    path.mkdir()
+    x, a = fitted("s1", offset, local=False)
+    y, b = fitted("s2", offset, local=True)
+    data = snapshot.Snapshot.freeze(provenance(), (x, y), {**a, **b})
+    for asset in data.assets():
+        f = path / asset.path
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(asset.path)
+    item = path / "pair.wtmd"
+    digest = snapshot.write(item, data)
+    return transfer.ingest(project, item, expected=digest, assets=path)["revision"]
+
+
+@pytest.fixture
+def rid(project, tmp_path):
+    return install(project, tmp_path / "source")
+
+
+def request_for(rid, key="wedge.coordinates", series=("s1", "s2"), **params):
+    return requests.Request(
+        format="wedge.science-request/1",
+        profile=key,
+        parameters=params,
+        inputs=[
+            requests.Target(series=s, pins={profiles.get(key).role: rid})
+            for s in series
+        ],
+    )
+
+
+def invoke(*args, code=0, human=False):
+    p = subprocess.run(
+        [sys.executable, "-m", "wedgetomo.cli", "science", *map(str, args)],
+        text=True,
+        capture_output=True,
+        env={**os.environ, "PATH": ""},
+    )
+    assert p.returncode == code, p.stderr or p.stdout
+    if code == 1:
+        return json.loads(p.stderr)["error"]
+    return p.stdout if human else json.loads(p.stdout)
+
+
+def inventory(project):
+    return {
+        str(f.relative_to(project)): storage.digest(f) if f.is_file() else "dir"
+        for f in project.rglob("*")
+    }
+
+
+def run(project, req, **params):
+    preview = services.preview(project, req)
+    return services.execute(project, req, expected=preview.receipt, **params)
+
+
+def artifact(project, rid, role):
+    with storage.transaction(project, reading=True) as db:
+        return (
+            project
+            / storage.one(
+                db, "SELECT path FROM artifacts WHERE revision=? AND role=?", rid, role
+            )[0]
+        )
+
+
+def test_registry_schema_matrix_and_cli(monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    for binary in profiles.WARP:
+        if binary.variable:
+            monkeypatch.delenv(binary.variable, raising=False)
+    for item in profiles.REGISTRY.values():
+        for tool in item.binaries:
+            if tool.variable:
+                monkeypatch.delenv(tool.variable, raising=False)
+    obj = invoke("discover")
+    assert obj == services.discover()
+    assert obj["format"] == "wedge.discovery/1"
+    table = invoke("matrix", human=True)
+    assert (
+        table
+        == profiles.matrix()
+        == (ROOT / "docs/stages/stage-4/matrix.md").read_text()
+    )
+    schema = invoke("schemas")
+    assert schema == requests.schemas()
+    assert {"Request", "Preview", "Result", "Selection", "Compared"} <= set(
+        schema["models"]
+    )
+    for row in obj["profiles"]:
+        key = row["profile"]
+        d = profiles.get(key)
+        assert row["parameters"] == schema["parameters"][key]
+        assert row["build"] == d.build and row["required_roles"] == [d.role]
+        assert f"`{key}`" in table and d.scope in table
+        if d.binaries:
+            assert row["runtime"]["installation"] == "missing"
+    assert profiles.get("aretomo3.global").coupled
+    assert profiles.get("warp.motion").producer == "WarpWorker2"
+    assert profiles.get("warp.motion").wrappers == ("WarpTools fs_motion",)
+    assert profiles.get("relion.native-gpu").verdict == "unsupported"
+    assert "unsupported" in invoke("discover", "--profile", "not.a.profile", code=1)
+
+
+def test_cli_and_python_preview_are_read_only(project, tmp_path, rid):
+    req = request_for(rid, "wedge.rigid-table")
+    file = tmp_path / "input.json"
+    file.write_text(req.model_dump_json())
+    before = inventory(project)
+    mixed = services.preview(project, req)
+    assert mixed.model_dump(mode="json") == invoke("preview", project, file)
+    text = invoke("preview", project, file, "--human", human=True)
+    assert mixed.receipt in text and "LOCAL_FIELD_LOSS" in text and "blocked" in text
+    assert mixed.eligible == ["s1"]
+    assert mixed.effective == {"direction": "forward", "units": "Å"}
+    assert mixed.requested == {} and mixed.resources["threads"] == 1
+    assert mixed.launched is mixed.published is False
+    g, local = mixed.members
+    assert g.status == "fully-supported" and g.loaded_blocks == 2
+    assert local.status == "partially-supported" and local.loaded_blocks == 3
+    assert local.pending == ["VALIDATE_PRODUCTS", "RECHECK_INPUTS"]
+    loss = next(f for f in local.findings if f.code == "LOCAL_FIELD_LOSS")
+    assert loss.field == "transform.local" and loss.affected == ["v0", "v1"]
+    # The maximum of the Euclidean norm of a bilinear interpolant occurs
+    # at a knot. Here the upper right knot is (0.6, 0.7).
+    assert loss.preserved["maximum_displacement_A"] == pytest.approx(
+        dict.fromkeys(("v0", "v1"), math.sqrt(85) / 10), abs=1e-12
+    )
+    assert loss.discarded and loss.evidence and loss.consequence and loss.mitigation
+    assert mixed.status == "partially-supported"
+    assert inventory(project) == before
+    err = invoke("execute", project, file, "--expect", mixed.receipt, code=1)
+    assert "explicitly" in err
+    for only in ([], ["s2"], ["s1", "s1"], ["absent"]):
+        with pytest.raises(ValueError):
+            services.execute(project, req, expected=mixed.receipt, only=only)
+    assert inventory(project) == before
+    result = invoke("execute", project, file, "--expect", mixed.receipt, "--only", "s1")
+    assert result["state"] == "succeeded" and result["omitted"] == ["s2"]
+    job = result["tasks"][0]
+    table = json.loads(artifact(project, job["revision"], "rigid.json").read_text())
+    assert table["rows"][1]["shift_A"] == [0.3125, -3.4375]
+    assert table["rows"][0]["matrix"] == [0.8, -0.6, 0.6, 0.8]
+    assert invoke("submission", project, result["batch"])["request"] == req.model_dump(
+        mode="json"
+    )
+    assert invoke("status", project, result["batch"]) == result
+    assert "rigid.json" in invoke("logs", project, result["batch"], "s1")["log"]
+    assert len(invoke("lineage", project, result["publication"])["nodes"]) == 3
+
+
+def test_independent_off_grid_forward_and_inverse(project, rid):
+    r = run(project, request_for(rid, points_px=POINTS))
+    assert r.state == "succeeded" and r.publication
+    for t in r.tasks:
+        table = json.loads(
+            artifact(project, t.revision, "coordinates.json").read_text()
+        )
+        assert [row["view"] for row in table["rows"]] == ["v0", "v1"]
+        for row in table["rows"]:
+            for (x, y), pair in zip(POINTS, row["results_px"], strict=True):
+                z = complex(x - 32, y - 31.5) * complex(4, 3) / 5 + complex(
+                    32.125, 30.125
+                )
+                if t.series == "s2":
+                    a, b = (x + 4) / 24, (y + 0.5) / 32
+                    i = min(2, math.floor(a))
+                    z += complex(a * b, i * i + (2 * i + 1) * (a - i) - b) / 25
+                assert abs(z - complex(*pair)) * 2.5 < 1e-10
+    table = json.loads(
+        artifact(project, r.tasks[0].revision, "coordinates.json").read_text()
+    )
+    inverse = run(
+        project,
+        request_for(
+            rid,
+            series=("s1",),
+            direction="inverse",
+            points_px=table["rows"][0]["results_px"],
+        ),
+    )
+    result = json.loads(
+        artifact(project, inverse.tasks[0].revision, "coordinates.json").read_text()
+    )
+    for p, q in zip(POINTS, result["rows"][0]["results_px"], strict=True):
+        assert math.dist(p, q) < 1e-10
+
+
+@pytest.mark.parametrize(
+    ("key", "options", "reason"),
+    [
+        ("wedge.coordinates", {"direction": "inverse"}, "LOCAL_INVERSE_UNDEFINED"),
+        ("wedge.coordinates", {"points_px": [[68.0001, 1]]}, "OUTSIDE_FIELD"),
+        ("wedge.exclude", {"ids": ["v2"], "reason": "bad"}, "INVALID_EXCLUSION"),
+        ("wedge.exclude", {"ids": ["v0", "v1"], "reason": "bad"}, "INVALID_EXCLUSION"),
+        ("warp.motion", {"gain": "none"}, "GAIN_CONFLICT"),
+        ("warp.ctf", {"voltage_kV": 100}, "OPTICS_CONFLICT"),
+        ("imod.patch", {}, "UNALIGNED_REQUIRED"),
+        ("warp.import", {}, "ORIGINALS_REQUIRED"),
+        ("relion.native-gpu", {}, "PROFILE_SCOPE"),
+    ],
+)
+def test_unsupported_dominates_other_findings(
+    project, rid, key, options, reason, monkeypatch
+):
+    monkeypatch.setenv("PATH", "")
+    req = request_for(rid, key, ("s2",), **options).model_copy(
+        update={"build": "unrecognized"}
+    )
+    before = inventory(project)
+    monkeypatch.setattr(runner, "run", lambda *a, **kw: pytest.fail("launched"))
+    view = services.preview(project, req)
+    assert view.status == "unsupported" and not view.eligible
+    assert {reason, "UNVERIFIED_BUILD"} <= {x.code for x in view.members[0].findings}
+    with pytest.raises(ValueError):
+        services.execute(project, req, expected=view.receipt)
+    assert inventory(project) == before
+
+
+def test_missing_binary_distinct_from_qualification_and_changed_build(
+    project, rid, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PATH", "")
+    for b in profiles.RELION:
+        if b.variable:
+            monkeypatch.delenv(b.variable, raising=False)
+    req = request_for(rid, "relion.cpu", ("s1",))
+    preview = services.preview(project, req)
+    assert preview.runtime.installation == "missing" and preview.status == "unverified"
+    exe = tmp_path / profiles.RELION[0].name
+    exe.write_text("#!/bin/sh\nexit 88\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    if profiles.RELION[0].variable:
+        monkeypatch.setenv(profiles.RELION[0].variable, str(exe))
+    changed = services.preview(project, req)
+    assert (
+        changed.runtime.installation == "different-build"
+        and changed.receipt != preview.receipt
+    )
+    with pytest.raises(ValueError, match="stale"):
+        services.execute(project, req, expected=preview.receipt)
+    assert not (project / "ScientificJobs").exists()
+    mixed = request_for(rid, "wedge.rigid-table").model_copy(update={"build": "0.0.1"})
+    blocked = services.preview(project, mixed)
+    assert blocked.status == "unverified" and not blocked.eligible
+    assert "LOCAL_FIELD_LOSS" in {f.code for f in blocked.members[1].findings}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"format": "wedge.science-request/2"},
+        {"profile": "x.unknown"},
+        {"parameters": {"direction": "forwards"}},
+        {"parameters": {"lossy": True}},
+        {"parameters": {"points_px": [[3.0]]}},
+        {"parameters": {"points_px": [[True, 0]]}},
+        {"parameters": {"points_px": [[float("inf"), 0]]}},
+        {"timeout_s": True},
+        {"selection": {"name": "both"}},
+        {"inputs": []},
+        {"build": ""},
+        {"inputs": [{"series": "s1", "pins": {"views": "d" * 32}}]},
+        {"inputs": [{"series": "s1", "pins": {"alignment": "d" * 32}}] * 2},
+        {
+            "inputs": [
+                {"series": "s1", "pins": {"alignment": "d" * 32, "extra": "b" * 32}}
+            ]
+        },
+        {"parameters": {"ctf": "yes"}, "profile": "relion.cpu"},
+        {"parameters": {"thickness_px": 33}, "profile": "relion.cpu"},
+    ],
+)
+def test_refuse_unversioned_coercive_or_ambiguous_requests(change):
+    with pytest.raises(ValueError):
+        requests.Request.model_validate(
+            {**request_for("d" * 32, series=("s1",)).model_dump(), **change}
+        )
+
+
+def test_no_duplicate_json_keys_and_invalid_text(tmp_path):
+    f = tmp_path / "request"
+    for bad in (
+        b'{"name":1,"name":2}',
+        b'{"value":NaN}',
+        b"\xff",
+        b"[" * 10000,
+        b" " * (requests.MAX_REQUEST + 1),
+    ):
+        f.write_bytes(bad)
+        with pytest.raises(ValueError):
+            requests.read(f, requests.Request)
+
+
+def choice(a, b, previous=None):
+    return requests.Selection(
+        format="wedge.science-selection/1",
+        name="preferred",
+        previous=previous,
+        choices=[
+            requests.Choice(series=s, revision=r, reason="inspect reprojection")
+            for s, r in (("s1", a), ("s2", b))
+        ],
+    )
+
+
+def test_selection_cas_old_pins_comparison_and_relocation(project, rid, tmp_path):
+    other = install(project, tmp_path / "alternative", offset=0.125)
+    f = tmp_path / "choose.json"
+    f.write_text(choice(rid, other).model_dump_json())
+    first = invoke("select", project, f)["revision"]
+    req = requests.Request(
+        format="wedge.science-request/1",
+        profile="wedge.coordinates",
+        selection=requests.Preference(name="preferred"),
+    )
+    before = services.preview(project, req)
+    assert before.selection == first
+    assert all(m.pins == {"alignment": first} for m in before.members)
+    a = services.execute(project, req, expected=before.receipt, save=True)
+    assert a.selection == first and a.state == "saved"
+    assert all(not (project / t.folder).exists() for t in a.tasks)
+    newer = services.select(project, choice(other, rid, first))["revision"]
+    with pytest.raises(ValueError, match="stale"):
+        services.select(project, choice(rid, rid, first))
+    with pytest.raises(ValueError, match="stale"):
+        services.execute(project, req, expected=before.receipt)
+    assert services.preview(project, req).selection == newer
+    old_req = req.model_copy(
+        update={"selection": requests.Preference(name="preferred", revision=first)}
+    )
+    assert services.preview(project, old_req).members == before.members
+    assert services.submission(project, a.batch)["selection"] == first
+    outcomes = services.resume(project, a.batch)
+    assert outcomes.state == "succeeded" and outcomes.selection == first
+    assert [t.pins["alignment"] for t in outcomes.tasks] == [first, first]
+    saved = metadata.inspect(project, outcomes.publication)
+    assert [
+        saved["members"][s]["views"][0]["transform"]["rigid"]["shift_px"][0]
+        for s in ("s1", "s2")
+    ] == [0.125, 0.25]
+    assert (
+        metadata.inspect(project, newer)["members"]["s1"]["views"][0]["transform"][
+            "rigid"
+        ]["shift_px"][0]
+        == 0.25
+    )
+    nodes = services.lineage(project, outcomes.publication)["nodes"]
+    assert {n["revision"] for n in nodes} == {
+        rid,
+        other,
+        first,
+        outcomes.publication,
+        *(t.revision for t in outcomes.tasks),
+    }
+    comparison = services.compare(project, "s1", first, newer)
+    assert (
+        comparison.compatible
+        and comparison.metrics[0]["delta"] == 0
+        and not comparison.warnings
+    )
+    assert comparison.model_dump(mode="json") == invoke(
+        "compare", project, "s1", first, newer
+    )
+    jobs.remove(project, a.tasks[0].job)
+    assert services.status(project, a.batch) == outcomes
+    backup, copy = tmp_path / "backup", tmp_path / "restored"
+    projects.backup(project, backup)
+    projects.restore(backup, copy)
+    assert services.status(copy, a.batch) == outcomes
+    assert services.preview(copy, req).selection == newer
+    assert services.resume(copy, a.batch) == outcomes
+
+
+def test_exclusion_preserves_original_doses_and_reports_incomparable(project, rid):
+    r = run(
+        project,
+        request_for(rid, "wedge.exclude", ("s1",), ids=["v0"], reason="low contrast"),
+    )
+    assert r.state == "succeeded"
+    result = r.tasks[0].revision
+    changed = metadata.inspect(project, result)["members"]["s1"]
+    source = metadata.inspect(project, rid, "s1")["members"]["s1"]
+    assert source["views"][0]["exclusion"] is None
+    assert changed["projection_ids"] == ["v1"]
+    assert changed["views"][0]["exclusion"] == "low contrast"
+    assert changed["views"][1:] == source["views"][1:]
+    assert changed["views"][0]["dose_e_A2"] == 1.0
+    diff = services.compare(project, "s1", rid, result)
+    assert diff.coverage["left_only"] == ["v0"] and diff.warnings and not diff.metrics
+    assert not diff.compatible
+
+
+def test_cancellation_and_immutable_partial_retry_on_cli(project, rid, tmp_path):
+    f = tmp_path / "request"
+    req = request_for(rid)
+    f.write_text(req.model_dump_json())
+    view = services.preview(project, req)
+    saved = invoke("execute", project, f, "--expect", view.receipt, "--save")
+    batch = saved["batch"]
+    assert (
+        invoke("cancel", project, batch, "--only", "s2")["tasks"][1]["state"]
+        == "cancelled"
+    )
+    with pytest.raises(ValueError, match="cancelled"):
+        runner.run(project, saved["tasks"][1]["job"])
+    partial = invoke("resume", project, batch, code=2)
+    assert partial["state"] == "partial" and partial["tasks"][1]["number"] == 0
+    before = metadata.inspect(project, partial["publication"])
+    assert before["header"]["provenance"]["missing"][0]["code"] == "CANCELLED"
+    assert "retry only" in invoke("retry", project, batch, "--only", "s1", code=1)
+    complete = invoke("retry", project, batch, "--only", "s2")
+    assert complete["state"] == "succeeded"
+    assert complete["tasks"][0] == partial["tasks"][0]
+    assert complete["tasks"][1]["number"] == 1
+    assert metadata.inspect(project, partial["publication"]) == before
+    assert complete["publication"] != partial["publication"]
+    with pytest.raises(ValueError, match="targeted"):
+        runner.run(project, complete["tasks"][0]["job"])
+    assert services.resume(project, batch).model_dump(mode="json") == complete
+    group = dispatch.gather(services.status(project, batch))
+    with pytest.raises(ValueError, match="no changed"):
+        jobs.create(
+            project,
+            Recipe(
+                kind="science-set", parameters=group.model_dump(), pins=group.pins()
+            ),
+        )
+    forged = group.model_copy(
+        update={"choices": [group.choices[0].model_copy(update={"revision": rid})]}
+    )
+    with pytest.raises(ValueError, match="task outcomes"):
+        jobs.create(
+            project,
+            Recipe(
+                kind="science-set", parameters=forged.model_dump(), pins=forged.pins()
+            ),
+        )
+
+
+def test_saved_plan_invalidated_by_build_and_input_edits(project, rid, monkeypatch):
+    req = request_for(rid)
+    v = services.preview(project, req)
+    t = services.execute(project, req, expected=v.receipt, save=True)
+    location = (
+        project
+        / metadata.inspect(project, rid, "s1")["members"]["s1"]["assets"][0]["path"]
+    )
+    original = location.read_bytes()
+    location.write_bytes(b"plausible but incorrect")
+    with pytest.raises(ValueError, match="stale"):
+        services.execute(project, req, expected=v.receipt)
+    bad = services.preview(project, req)
+    assert bad.status == "unsupported" and bad.eligible == ["s2"]
+    assert any(x.code == "ASSET_UNAVAILABLE" for x in bad.members[0].findings)
+    partial = services.resume(project, t.batch)
+    assert partial.state == "partial" and partial.tasks[0].state == "blocked"
+    assert partial.tasks[0].number == 0 and partial.tasks[1].number == 1
+    location.write_bytes(original)
+    with monkeypatch.context() as m:
+        p = profiles.get(req.profile)
+        m.setitem(profiles.REGISTRY, req.profile, replace(p, build="next"))
+        with pytest.raises(ValueError, match="stale"):
+            services.execute(project, req, expected=v.receipt)
+        unchanged = services.retry(project, t.batch, ["s1"])
+        assert unchanged.tasks[0].state == "blocked" and unchanged.tasks[0].number == 0
+        assert "build" in unchanged.tasks[0].detail
+    done = services.retry(project, t.batch, ["s1"])
+    assert done.state == "succeeded" and done.tasks[1] == partial.tasks[1]
+
+
+def test_freeze_is_atomic_on_second_folder_failure(project, rid, monkeypatch):
+    req = request_for(rid)
+    before = inventory(project)
+    old = jobs.register_recipe
+    count = 0
+
+    def broken(*args, **kwargs):
+        nonlocal count
+        count += 1
+        result = old(*args, **kwargs)
+        if count == 2:
+            raise OSError("reservation collision")
+        return result
+
+    monkeypatch.setattr(jobs, "register_recipe", broken)
+    with pytest.raises(OSError, match="collision"):
+        run(project, req, save=True)
+    assert inventory(project) == before
+    with storage.transaction(project, reading=True) as db:
+        assert not dispatch.enabled(db)
+
+
+@pytest.mark.parametrize(
+    "case", ["coordinates", "input", "build", "ledger", "cancellation"]
+)
+def test_after_staging_recheck_then_retry(project, rid, case, monkeypatch):
+    req = request_for(rid, points_px=POINTS)
+    saved = run(project, req, save=True)
+    source = (
+        project
+        / metadata.inspect(project, rid, "s1")["members"]["s1"]["assets"][0]["path"]
+    )
+    prior = source.read_bytes()
+    original = processing.execute
+
+    def wrong(ctx, c):
+        product = original(ctx, c)
+        if c.kind == "process" and c.parameters["series"] == "s1":
+            if case == "input":
+                source.write_bytes(b"later source")
+            elif case == "build":
+                p = profiles.get(req.profile)
+                monkeypatch.setitem(
+                    profiles.REGISTRY, req.profile, replace(p, build="replaced")
+                )
+            elif case == "cancellation":
+                jobs.cancel(project, saved.tasks[0].job)
+            elif case == "ledger":
+                m = product.payload.members[0].model_copy(update={"series": "other"})
+                return replace(product, payload=replace(product.payload, members=(m,)))
+            else:
+                f = product.files["coordinates.json"]
+                text = json.loads(f.read_text())
+                text["rows"][0]["results_px"][1][0] += 0.01
+                f.write_text(storage.encode(text) + "\n")
+                meta = {**product.metadata, "table_sha256": storage.digest(f)}
+                rec = product.files["record.json"]
+                rec.write_text(
+                    storage.encode({**json.loads(rec.read_text()), "metadata": meta})
+                    + "\n"
+                )
+                return Product(product.kind, meta, product.files, product.payload)
+        return product
+
+    monkeypatch.setattr(processing, "execute", wrong)
+    failed = services.resume(project, saved.batch)
+    monkeypatch.undo()
+    if case == "input":
+        source.write_bytes(prior)
+    assert failed.tasks[0].state == (
+        "cancelled" if case == "cancellation" else "failed"
+    )
+    assert failed.tasks[0].number == 1 and failed.tasks[0].revision is None
+    assert len(metadata.inspect(project)["publications"]) == (
+        1 if case == "build" else 3
+    )
+    if case == "build":
+        assert failed.tasks[1].number == 0 and failed.tasks[1].state == "blocked"
+    else:
+        assert failed.tasks[1].state == "succeeded" and failed.state == "partial"
+    old = services.logs(project, saved.batch, "s1", 1)
+    assert "staged" in old["log"]
+    with pytest.raises(ValueError, match="targeted"):
+        runner.run(project, saved.tasks[0].job, retry=True)
+    result = services.retry(
+        project, saved.batch, ["s1", "s2"] if case == "build" else ["s1"]
+    )
+    assert result.state == "succeeded" and result.tasks[0].number == 2
+    assert result.tasks[0].attempt != failed.tasks[0].attempt
+    assert services.logs(project, saved.batch, "s1", 1) == old
+    if case != "build":
+        assert result.tasks[1] == failed.tasks[1]
+
+
+def test_reconcile_abandoned_process_is_explicit(project, rid):
+    saved = run(project, request_for(rid, series=("s1",)), save=True)
+    cmd = """import os,sys
+from pathlib import Path
+from wedgetomo import processing, services
+orig=processing.execute
+def stop(ctx,recipe):
+    orig(ctx,recipe)
+    os._exit(72)
+processing.execute=stop
+services.resume(Path(sys.argv[1]),sys.argv[2])
+"""
+    p = subprocess.run([sys.executable, "-c", cmd, str(project), saved.batch])
+    assert p.returncode == 72
+    assert services.status(project, saved.batch).tasks[0].state == "running"
+    with pytest.raises(ValueError, match="retry only"):
+        services.retry(project, saved.batch, ["s1"])
+    reconciled = invoke("reconcile", project, saved.batch, "s1", code=2)
+    assert reconciled["tasks"][0]["state"] == "interrupted"
+    assert services.retry(project, saved.batch, ["s1"]).tasks[0].number == 2
+    assert len(metadata.inspect(project)["publications"]) == 3
+
+
+def test_changed_relationships_are_not_ignored(project, rid):
+    done = run(project, request_for(rid, series=("s1",)))
+    t = done.tasks[0]
+    with storage.transaction(project, reading=True) as db:
+        graph = checks.Graph(db)
+        graph.verify(done.publication)
+        assert graph.visited == {done.publication, t.revision, rid}
+    with sqlite3.connect(project / storage.DB) as db:
+        for (name,) in list(
+            db.execute(
+                "SELECT name FROM sqlite_schema WHERE type='trigger' AND tbl_name='attempt_roles'"
+            )
+        ):
+            db.execute(f'DROP TRIGGER "{name}"')
+        db.execute(
+            "UPDATE attempt_roles SET revision=? WHERE attempt=?",
+            (done.publication, t.attempt),
+        )
+    with pytest.raises(ValueError):
+        services.preview(project, request_for(done.publication, series=("s1",)))

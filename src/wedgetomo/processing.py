@@ -1,0 +1,240 @@
+"""Concrete, lossless CPU operations and immutable per-series result sets."""
+
+import platform
+import sqlite3
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__, catalog, links, profiles, snapshot
+from . import science as s
+from .execution import Execution, Payload, Product
+from .geometry import require
+from .recipes import Recipe
+from .requests import POSTCHECKS, Gather, Process, receipt
+from .storage import Record, encode, transaction
+
+
+def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
+    if c.kind == "science-set":
+        g = Gather.model_validate(c.parameters)
+        result = {"kind": f"science-{g.purpose}", "metadata": g.model_dump(mode="json")}
+    else:
+        p = Process.model_validate(c.parameters)
+        profile = profiles.get(p.profile)
+        member, _ = links.load(db, p, c)
+        result = {
+            "kind": "science-result",
+            "metadata": {
+                "series_id": p.series,
+                "profile": p.profile,
+                "ordered_ids": list(member.included),
+                "products": list(profile.products),
+                "receipt": p.receipt,
+            },
+        }
+    return {
+        "commands": [],
+        "outputs": [],
+        "software": {"wedgetomo": __version__},
+        "inherited": inherited,
+        "product": result,
+    }
+
+
+def _values(obj: Record) -> tuple[s.Setting, ...]:
+    result = []
+    for name, value in sorted(obj.items()):
+        if isinstance(value, list):
+            if value and isinstance(value[0], list):
+                value = tuple(x for point in value for x in point)
+            else:
+                value = tuple(value)
+        result.append(
+            s.Setting(
+                name=name, value=value, unit="px" if name.endswith("_px") else None
+            )
+        )
+    return tuple(result)
+
+
+def _execution(c: Recipe) -> s.Execution:
+    resources = c.resources.model_dump()
+    software = profiles.runtime(profiles.get("wedge.coordinates"))
+    requested: Record
+    effective: Record
+    if c.kind == "science-set":
+        group = Gather.model_validate(c.parameters)
+        op = f"wedge.{group.purpose}"
+        requested = effective = {
+            "name": group.name,
+            "series": [v.series for v in group.choices],
+            "revisions": [v.revision for v in group.choices],
+            "reasons": [v.reason for v in group.choices],
+            "previous": group.previous,
+        }
+    else:
+        p = Process.model_validate(c.parameters)
+        op = p.profile
+        requested = p.requested
+        effective = p.effective
+        resources.update(profiles.get(op).demand())
+    return s.Execution(
+        operation=op,
+        adapter=profiles.ADAPTER,
+        producer="wedgetomo",
+        builds=(
+            s.Build(
+                name="wedgetomo",
+                version=__version__,
+                sha256=receipt(software.model_dump(mode="json")),
+            ),
+        ),
+        environment_sha256=receipt(
+            [
+                platform.python_version(),
+                np.__version__,
+                software.model_dump(mode="json"),
+            ]
+        ),
+        requested=_values(requested),
+        effective=_values(effective),
+        resources=_values(resources),
+        commands=(),
+        verdict="fully-supported",
+    )
+
+
+def _mapping(p: Process, member: s.Member, data: snapshot.Snapshot) -> Record:
+    rows = []
+    views = {v.id: v for v in member.views}
+    for name in member.included:
+        view = views[name]
+        t = view.transform
+        if t is None:
+            raise ValueError("missing mapping")
+        row: Record = {
+            "view": name,
+            "source": t.source.model_dump(mode="json"),
+            "target": t.target.model_dump(mode="json"),
+        }
+        if p.profile == "wedge.rigid-table":
+            require(t.local is None, "cannot dispatch a lossy table conversion")
+            row.update(
+                matrix=list(t.rigid.matrix),
+                shift_A=[x * t.target.angpix for x in t.rigid.shift_px],
+            )
+        elif p.profile == "wedge.coordinates":
+            opts = profiles.Coordinates.model_validate(p.effective)
+            b = data.blocks[t.local.block] if t.local else None
+            coords = [
+                t.forward(x, y, b) if opts.direction == "forward" else t.inverse(x, y)
+                for x, y in opts.points_px
+            ]
+            row.update(
+                direction=opts.direction,
+                points_px=opts.points_px,
+                results_px=[list(pair) for pair in coords],
+            )
+        else:
+            raise ValueError("unavailable conversion")
+        rows.append(row)
+    return {"format": f"{p.profile}/1", "series": member.series, "rows": rows}
+
+
+def _exclude(m: s.Member, parameters: Record) -> s.Member:
+    p = profiles.Exclusions.model_validate(parameters)
+    ids = set(p.ids)
+    require(
+        ids < set(m.included) and m.stage not in ("context", "volume"),
+        "invalid exclusion",
+    )
+    return s.Member.model_validate(
+        {
+            **m.model_dump(),
+            "views": tuple(
+                v.model_copy(update={"exclusion": p.reason}) if v.id in ids else v
+                for v in m.views
+            ),
+            "projection_ids": tuple(x for x in m.included if x not in ids),
+            "associated": (),
+            "assets": tuple(a for a in m.assets if a.kind != "volume"),
+        }
+    )
+
+
+def expected(
+    db: sqlite3.Connection, c: Recipe, product: Record
+) -> tuple[Payload, Record, dict[str, str]]:
+    """Compute the exact numerical product from authoritative inputs only."""
+    outputs = {}
+    meta = dict(product["metadata"])
+    if c.kind == "science-set":
+        payload = links.gather(db, Gather.model_validate(c.parameters))
+    else:
+        p = Process.model_validate(c.parameters)
+        meta["checks"] = dict.fromkeys(POSTCHECKS, "passed")
+        member, data = links.load(db, p, c)
+        if p.profile == "wedge.exclude":
+            member = _exclude(member, p.effective)
+            meta["ordered_ids"] = list(member.included)
+        else:
+            table = _mapping(p, member, data)
+            role = profiles.get(p.profile).products[0]
+            outputs[role] = encode(table) + "\n"
+            meta["table_sha256"] = snapshot.fingerprint(outputs[role])
+        payload = Payload((member,), dict(data.blocks))
+    outputs["record.json"] = (
+        encode(
+            {
+                "format": catalog.PROFILE,
+                "kind": product["kind"],
+                "metadata": meta,
+                "pins": c.pins,
+            }
+        )
+        + "\n"
+    )
+    return replace(payload, execution=_execution(c)), meta, outputs
+
+
+def execute(ctx: Execution, c: Recipe) -> Product:
+    with transaction(ctx.root, reading=True) as db:
+        require(
+            links.require_current(ctx.root, db, c) == ctx.plan["inherited"],
+            "stale scientific inputs",
+        )
+        product = ctx.plan["product"]
+        payload, meta, texts = expected(db, c, product)
+    files: dict[str, Path] = {}
+    for role, content in texts.items():
+        ctx.check()
+        path = ctx.directory / role
+        with path.open("x", encoding="utf8") as f:
+            f.write(content)
+        files[role] = path
+    ctx.append(
+        (
+            encode({"operation": c.kind, "pins": c.pins, "staged": sorted(files)})
+            + "\n"
+        ).encode()
+    )
+    return Product(product["kind"], meta, files, payload)
+
+
+def validate(
+    ctx: Execution, db: sqlite3.Connection, c: Recipe, product: Product
+) -> None:
+    """Re-evaluate after copying, before sealing the job and releasing its outputs."""
+    original = plan(db, c, ctx.plan["inherited"])["product"]
+    payload, meta, texts = expected(db, c, original)
+    require(
+        original == ctx.plan["product"]
+        and product.kind == original["kind"]
+        and product.payload == payload
+        and product.metadata == meta
+        and product.hashes
+        == {role: snapshot.fingerprint(body) for role, body in texts.items()},
+        "scientific result disagrees with pinned input or resolved parameters",
+    )

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .bundle import parse_json
 from .geometry import require
-from .recipes import SETTINGS, Recipe
+from .recipes import SCIENTIFIC, SETTINGS, Recipe
 from .storage import Record, availability, encode, one
 
 PROFILE = "wedge.catalog/1"
@@ -109,6 +109,10 @@ def history(db: sqlite3.Connection, rid: str) -> Record:
 
 def inherit(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
     """Validate every reachable parent once, including non-primary inputs."""
+    if c.kind in SCIENTIFIC:
+        from .links import require_current
+
+        return require_current(root, db, c)
     visited: dict[str, Record] = {}
     active: set[str] = set()
 
@@ -210,3 +214,7 @@ def check_history(db: sqlite3.Connection) -> None:
             FROM revisions r LEFT JOIN catalog c ON c.revision=r.id"""):
         if row["revision"] or (row["attempt"] and row["kind"] not in LEGACY):
             history(db, row["id"])
+
+    from .dispatch import check_history as check_scientific_batches
+
+    check_scientific_batches(db)

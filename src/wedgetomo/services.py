@@ -1,0 +1,304 @@
+"""Stage 4 service entry points. All persisted operations share normal job attempts."""
+
+import sqlite3
+from pathlib import Path
+from typing import Literal
+
+from . import catalog, checks, dispatch, jobs, metadata, profiles, runner
+from .geometry import require
+from .recipes import Recipe
+from .requests import Compared, Gather, Request, Result, Selection, Task
+from .science import Member, Metric
+from .storage import Record, transaction
+
+discover = profiles.discover
+preview = checks.preview
+status = dispatch.status
+
+
+def select(root: Path, selection: Selection) -> Record:
+    """Compare-and-swap the named head. Referencing older selections remains valid."""
+    selection = Selection.model_validate(selection.model_dump(warnings=False))
+    group = Gather(
+        purpose="selection",
+        name=selection.name,
+        choices=selection.choices,
+        previous=selection.previous,
+    )
+    result = _publish(root, group)
+    return {
+        "format": "wedge.selection-result/1",
+        "selection": selection.model_dump(mode="json"),
+        **result,
+    }
+
+
+def _publish(root: Path, group: Gather) -> Record:
+    c = Recipe(
+        kind="science-set", pins=group.pins(), parameters=group.model_dump(mode="json")
+    )
+    job = jobs.create(root, c)
+    outcome = runner.run(root, job["job"])
+    require(
+        outcome["state"] == "succeeded",
+        f"set publication failed at job {job['job']}: {outcome['detail']}",
+    )
+    return outcome
+
+
+def _identity(m: Member) -> dict[str, tuple[object, ...]]:
+    files = m.resources()
+    sections = {uid: i for i, uid in enumerate(m.stack_ids)}
+    result: dict[str, tuple[object, ...]] = {}
+    pixels: tuple[str | None, int]
+    for v in m.views:
+        if v.exclusion:
+            continue
+        if m.stack:
+            pixels = (files[m.stack].sha256, sections[v.id])
+        elif v.image:
+            pixels = (files[v.image].sha256, 0)
+        elif v.frames and v.frames.movie in files:
+            pixels = (files[v.frames.movie].sha256, v.frames.count)
+        else:
+            pixels = (v.plane_sha256, v.section)
+        result[v.id] = (v.exposure, v.acquisition, v.nominal_deg, *pixels)
+    return result
+
+
+def _metrics(member: Member) -> dict[tuple[str, str, str, int, str], Metric]:
+    metrics = {
+        (m.name, m.unit, m.population, m.count, m.method): m for m in member.metrics
+    }
+    require(len(metrics) == len(member.metrics), "ambiguous metric definitions")
+    return metrics
+
+
+def compare(root: Path, series: str, left: str, right: str) -> Compared:
+    require(left != right, "choose two distinct revisions")
+    with transaction(root, reading=True) as db:
+        graph = checks.Graph(db)
+        for rid in (left, right):
+            graph.verify(rid)
+        a, b = (metadata.load(db, rid, series).members[series] for rid in (left, right))
+        stale = [
+            name
+            for name, m in (("left", a), ("right", b))
+            if any(
+                graph.file_state(root.resolve(), asset) != "verified"
+                for asset in m.assets
+            )
+        ]
+    warnings = []
+    if stale:
+        warnings.append("Unavailable evidence on " + " and ".join(stale) + ".")
+    if a.included != b.included:
+        warnings.append("Selected projection order or coverage differs.")
+    a_ids, b_ids = _identity(a), _identity(b)
+    if (
+        not a_ids
+        or a_ids != b_ids
+        or any(row[3] is None for row in a_ids.values())
+        or a.frame != b.frame
+    ):
+        warnings.append(
+            "Matching source exposures, pixel digests and frame could not be established."
+        )
+    compatible = not warnings
+    old, new = _metrics(a), _metrics(b)
+    metrics: list[Record] = []
+    if compatible:
+        for key in sorted(old.keys() & new.keys()):
+            x, y = old[key], new[key]
+            metrics.append(
+                {
+                    "name": x.name,
+                    "unit": x.unit,
+                    "method": x.method,
+                    "count": x.count,
+                    "population": x.population,
+                    "left": x.value,
+                    "right": y.value,
+                    "delta": y.value - x.value,
+                    "left_uncertainty": x.uncertainty,
+                    "right_uncertainty": y.uncertainty,
+                }
+            )
+    if old.keys() != new.keys():
+        warnings.append("Some metric methods, units, populations or counts differ.")
+    if not metrics:
+        warnings.append("No like-for-like metric is available.")
+    coverage = {
+        "left": list(a.included),
+        "right": list(b.included),
+        "common": [x for x in a.included if x in b_ids],
+        "left_only": [x for x in a.included if x not in b_ids],
+        "right_only": [x for x in b.included if x not in a_ids],
+    }
+    return Compared(
+        series=series,
+        left=left,
+        right=right,
+        coverage=coverage,
+        compatible=compatible,
+        metrics=metrics,
+        warnings=warnings,
+        summary=f"{len(coverage['common'])} common views and {len(metrics)} comparable metrics.",
+    )
+
+
+def _finish(root: Path, batch: str) -> Result:
+    result = status(root, batch)
+    if result.state not in ("partial", "succeeded"):
+        return result
+    group = dispatch.gather(result)
+    if result.publication:
+        with transaction(root, reading=True) as db:
+            old = Gather.model_validate(
+                catalog.history(db, result.publication)["metadata"]
+            )
+            if old.choices == group.choices and old.missing == group.missing:
+                return result
+    _publish(root, group)
+    return status(root, batch)
+
+
+def _series(result: Result, only: list[str] | None) -> list[Task]:
+    if only is None:
+        return result.tasks
+    require(
+        only
+        and len(only) == len(set(only))
+        and set(only) <= {t.series for t in result.tasks},
+        "name distinct members of this batch",
+    )
+    return [t for t in result.tasks if t.series in only]
+
+
+def _mark(
+    root: Path,
+    batch: str,
+    task: Task,
+    action: Literal["blocked", "retry", "cancelled"],
+    detail: str,
+) -> None:
+    with transaction(root) as db:
+        current = next(
+            t for t in dispatch.inspect(db, batch).tasks if t.job == task.job
+        )
+        require(current == task, "task state changed before request")
+        dispatch.record(db, current, action, detail)
+
+
+def _run(root: Path, batch: str, targets: list[Task], retry: bool) -> Result:
+    for task in targets:
+        if retry:
+            _mark(root, batch, task, "retry", "Explicit retry requested")
+        try:
+            runner.run(root, task.job, retry=bool(task.number))
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            # A preflight failure has no attempt. Preserve it as a distinct
+            # event without fabricating a worker start or adopted files.
+            live = dispatch.task(root, batch, task.series)
+            if live.state in ("running", "cancelling", "succeeded"):
+                raise
+            if live.state != "cancelled":
+                _mark(root, batch, live, "blocked", str(exc))
+    return _finish(root, batch)
+
+
+def execute(
+    root: Path,
+    request: Request,
+    *,
+    expected: str,
+    only: list[str] | None = None,
+    save: bool = False,
+) -> Result:
+    batch = dispatch.freeze(root, request, expected, only)
+    result = status(root, batch)
+    if save:
+        return result
+    return _run(root, batch, result.tasks, False)
+
+
+def resume(root: Path, batch: str) -> Result:
+    return _run(
+        root, batch, [t for t in status(root, batch).tasks if t.state == "new"], False
+    )
+
+
+def retry(root: Path, batch: str, only: list[str]) -> Result:
+    selected = _series(status(root, batch), only)
+    require(
+        all(
+            t.state in ("failed", "interrupted", "cancelled", "blocked")
+            for t in selected
+        ),
+        "retry only failed, interrupted, blocked or cancelled members",
+    )
+    return _run(root, batch, selected, True)
+
+
+def cancel(root: Path, batch: str, only: list[str] | None = None) -> Result:
+    for t in _series(status(root, batch), only):
+        if t.state in ("running", "cancelling", "queued"):
+            jobs.cancel(root, t.job)
+        elif t.state == "new":
+            _mark(root, batch, t, "cancelled", "Cancelled before dispatch")
+    return _finish(root, batch)
+
+
+def reconcile(root: Path, batch: str, series: str) -> Result:
+    t = dispatch.task(root, batch, series)
+    require(t.attempt, "task has no attempt")
+    runner.reconcile(root, t.job)
+    return _finish(root, batch)
+
+
+def logs(root: Path, batch: str, series: str, number: int | None = None) -> Record:
+    t = dispatch.task(root, batch, series)
+    return {
+        "format": "wedge.science-log/1",
+        "batch": batch,
+        "series": series,
+        **jobs.logs(root, t.job, number),
+    }
+
+
+def submission(root: Path, batch: str) -> Record:
+    """Return the original request, named selection revision and exact job IDs."""
+    with transaction(root, reading=True) as db:
+        return dispatch.definition(db, batch)
+
+
+def lineage(root: Path, revision: str) -> Record:
+    """Read all local parent roles, including the boundary at transferred records."""
+    with transaction(root, reading=True) as db:
+        graph = checks.Graph(db)
+        graph.verify(revision)
+        nodes = []
+        for rid in sorted(graph.visited):
+            row = db.execute(
+                "SELECT kind, attempt FROM revisions WHERE id=?", (rid,)
+            ).fetchone()
+            node: Record = {
+                "revision": rid,
+                "kind": row["kind"],
+                "attempt": row["attempt"],
+                "snapshot_sha256": graph.hashes.get(rid),
+            }
+            if row["attempt"]:
+                header = db.execute(
+                    "SELECT header FROM science_jobs WHERE revision=?", (rid,)
+                ).fetchone()[0]
+                from .snapshot import Header, parse
+
+                prov = parse(Header, header).provenance
+                node["provenance"] = prov.model_dump(mode="json")
+            nodes.append(node)
+        return {
+            "format": "wedge.science-lineage/1",
+            "revision": revision,
+            "nodes": nodes,
+        }

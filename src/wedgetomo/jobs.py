@@ -188,6 +188,36 @@ def with_sources(c: Recipe, plan: Record) -> Recipe:
     )
 
 
+def register_recipe(
+    root: Path,
+    db: sqlite3.Connection,
+    c: Recipe,
+    *,
+    output: str | None = None,
+    defer_folder: bool = False,
+) -> Record:
+    """Freeze a checked definition in the caller's transaction, optionally in a group."""
+    from . import folders
+
+    job = db.execute(
+        "INSERT INTO jobs(kind,workspace,config,input) VALUES(?,?,?,?)",
+        (c.kind, c.workspace, c.model_dump_json(), c.input),
+    ).lastrowid
+    assert job is not None
+    db.executemany(
+        "INSERT INTO job_roles VALUES(?,?,?)",
+        [(job, role, rid) for role, rid in c.pins.items()],
+    )
+    if defer_folder:
+        # A group reserves all names atomically. The runner materializes
+        # each browsing view only when the corresponding task is launched.
+        folder = folders.destination(root, db, FOLDERS[c.kind], job, output)
+        db.execute("INSERT INTO job_folders VALUES(?,?)", (job, folder))
+    else:
+        folder = folders.register(root, db, job, FOLDERS[c.kind], output)
+    return {"job": job, "folder": folder, "config": c.model_dump()}
+
+
 def create(
     root: Path, config: Definition, *, output: str | None = None, browse: bool = False
 ) -> Record:
@@ -205,17 +235,7 @@ def create(
                 catalog.inherit(root, db, c) == plan["inherited"],
                 "inputs changed during inspection",
             )
-            job = db.execute(
-                "INSERT INTO jobs(kind,workspace,config,input) VALUES(?,?,?,?)",
-                (c.kind, c.workspace, c.model_dump_json(), c.input),
-            ).lastrowid
-            assert job is not None
-            db.executemany(
-                "INSERT INTO job_roles VALUES(?,?,?)",
-                [(job, role, rid) for role, rid in c.pins.items()],
-            )
-            folder = folders.register(root, db, job, FOLDERS[c.kind], output)
-            return {"job": job, "folder": folder, "config": c.model_dump()}
+            return register_recipe(root, db, c, output=output)
     require(browse or output is None, "unexpected P1 output")
     config = _validated(config)
     with transaction(root) as db:

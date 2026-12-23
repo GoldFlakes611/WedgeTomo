@@ -17,6 +17,7 @@ from . import (
     metadata_cli,
     operations,
     projects,
+    science_cli,
     series,
     terminal,
 )
@@ -47,6 +48,11 @@ def parser() -> argparse.ArgumentParser:
         "--measured",
         action="store_true",
         help="include the measured IMOD patch tracking programs",
+    )
+    science_cli.add(
+        commands.add_parser(
+            "science", help="preview and run per-series scientific jobs"
+        )
     )
     metadata_cli.add(
         commands.add_parser(
@@ -127,6 +133,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "science":
+        return science_cli.dispatch(a)
     if a.command == "metadata":
         return metadata_cli.dispatch(a)
     if a.command == "batch":
@@ -186,6 +194,13 @@ def main() -> int:
         result = dispatch(args)
         print(terminal.render(args, result))
         if (
+            args.command == "science"
+            and args.action in ("execute", "resume", "retry", "reconcile")
+            and isinstance(result, dict)
+            and result.get("state") in {"failed", "partial", "cancelled"}
+        ):
+            return 2
+        if (
             args.command == "job"
             and args.action in (*job_cli.DIRECT, "run", "retry")
             and isinstance(result, dict)
@@ -194,7 +209,26 @@ def main() -> int:
             return 2
         return 0
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as e:
-        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        if args.command == "science":
+            from .requests import Error, Refused
+
+            code = (
+                e.code
+                if isinstance(e, Refused)
+                else (
+                    "STORAGE_ERROR"
+                    if isinstance(e, (OSError, sqlite3.Error))
+                    else "INVALID_REQUEST"
+                )
+            )
+            print(
+                Error(
+                    format="wedge.science-error/1", code=code, error=str(e)
+                ).model_dump_json(),
+                file=sys.stderr,
+            )
+        else:
+            print(json.dumps({"error": str(e)}), file=sys.stderr)
         return 1
 
 

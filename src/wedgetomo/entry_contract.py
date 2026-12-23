@@ -154,16 +154,9 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
             "missing direct intake series",
         )
         _direct(execution, m, (*p.upstream_outputs, p.outputs)[0])
-    if execution.operation == "wedge.resample":
-        require(
-            m.aligned_ids == m.included and m.aligned is not None,
-            "applied stack does not match selected view order",
-        )
-    if execution.operation == "wedge.stack":
-        require(
-            m.stack_ids == m.included and m.stack is not None,
-            "assembled stack does not match selected view order",
-        )
+    from . import entry_images
+
+    entry_images.check(header, m)
     if not attached and not settings:
         return
     if attached:
@@ -328,13 +321,20 @@ def verify_assets(
     files = m.resources()
     if MANIFEST not in files:
         return
+    from . import entry_images
+
+    entry_images.verify_projections(root, m, available)
     if m.volume and m.density and files[m.volume.asset].path in available:
         from . import maps
 
         grid = m.density.grid
         with snapshot.open_asset(root, files[m.volume.asset]) as f:
             actual = maps.inspect_stream(
-                f, mask=False, angpix=grid.angpix, origin_A=grid.origin_A
+                f,
+                mask=False,
+                preserve_pitch=True,
+                angpix=grid.angpix,
+                origin_A=grid.origin_A,
             )
         require(
             actual == m.density, "transferred density or physical grid differs from MRC"

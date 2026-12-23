@@ -113,7 +113,11 @@ def inspect(
                 falcon.layout(stream, item.expected_frames)
             elif asset.kind == "volume" and isinstance(item, entry.Volume):
                 density = maps.inspect_stream(
-                    stream, mask=False, angpix=item.pitch_A, origin_A=item.origin_A
+                    stream,
+                    mask=False,
+                    preserve_pitch=True,
+                    angpix=item.pitch_A,
+                    origin_A=item.origin_A,
                 )
                 require(density.grid.shape_xyz == item.shape_xyz, "map shape mismatch")
             elif pixels:

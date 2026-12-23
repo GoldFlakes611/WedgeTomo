@@ -436,3 +436,45 @@ def test_projection_at_far_edge_must_keep_signed_depth(project, tmp_path, monkey
     assert result.state == "failed" and not result.publication
     assert "backprojection disagrees" in result.tasks[0].detail
     assert result.tasks[0].revision is None
+
+
+@native
+def test_fixed_tilt_execution_follows_geometry_across_transfer(
+    project, tmp_path, monkeypatch
+):
+    import entry_fixtures
+    from test_entry_contract import _copy, _rewrite
+
+    from wedgetomo import snapshot, transfer
+
+    monkeypatch.setattr(entry_fixtures, "PITCH", 2.414)
+    rid = start(project, tmp_path / "input", "fitted")
+    q = request(rid)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    assert result.state == "succeeded", result
+    job = result.tasks[0].revision
+    path = _copy(project, job, tmp_path)
+    dest = tmp_path / "other"
+    storage.initialize(dest, "Reconstructed")
+    imported = transfer.ingest(
+        dest, path, assets=project, expected=storage.digest(path)
+    )
+    with storage.transaction(dest, reading=True) as db:
+        volume = metadata.load(db, imported["revision"]).members["setB"].volume
+        assert volume.voxel_A == (2.414,) * 3 and volume.shape_xyz == (W, H, D)
+    for key, value in (
+        ("thickness_px", D + 2),
+        ("ctf", True),
+        ("native_axes", [1, 3, 2]),
+        ("projection_resamplings", 0),
+        ("dose_weight", True),
+        ("COSINTERP", 1),
+    ):
+        path = _copy(project, job, tmp_path)
+
+        def change(m, e, key=key, value=value):
+            next(x for x in e["effective"] if x["name"] == key).update(value=value)
+
+        _rewrite(path, change)
+        with pytest.raises(ValueError, match="execution settings"):
+            snapshot.read(path)

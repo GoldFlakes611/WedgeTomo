@@ -13,6 +13,7 @@ from test_intake import publish
 
 from wedgetomo import (
     entry_contract,
+    intake,
     metadata,
     profiles,
     requests,
@@ -32,7 +33,7 @@ def _copy(project: Path, rid: str, folder: Path) -> Path:
     return target
 
 
-def _rewrite(file, mutate, *, new_receipt=False):
+def _rewrite(file, mutate, *, new_receipt=False, change_outputs=None):
     """Change the scientific statement while repairing both SQLite document digests."""
 
     def text(doc):
@@ -52,6 +53,8 @@ def _rewrite(file, mutate, *, new_receipt=False):
         header = json.loads(db.execute("SELECT document FROM header").fetchone()[0])
         engine = header["provenance"]["execution"]
         mutate(member, engine)
+        if change_outputs:
+            change_outputs(header["provenance"]["outputs"])
         if new_receipt:
             # A matching semantic receipt still cannot override the original intake.json.
             changed = science.Member.model_validate_json(text(member))
@@ -208,3 +211,89 @@ def test_portable_eer_header_and_histograms(project, tmp_path):
 
         _rewrite(path, mutate, new_receipt=name == "histogram")
         _reject(dest, path, project, portable=name != "histogram")
+
+
+@pytest.mark.parametrize("scope", ["member", "outputs", "aggregate"])
+def test_reversed_derived_projection_binding(project, tmp_path, scope):
+    import mrcfile
+    from test_image_steps import request, start
+
+    original = start(project, tmp_path, "fitted", rotate=True)
+    q = request(original, "wedge.resample")
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    rid = result.publication if scope == "aggregate" else result.tasks[0].revision
+    path = _copy(project, rid, tmp_path)
+    data = snapshot.read(path)
+    resource = data.members["setB"].resources()["aligned.mrc"]
+    control = tmp_path / "control"
+    storage.initialize(control, "Clean")
+    assert (
+        transfer.ingest(control, path, assets=project, expected=storage.digest(path))[
+            "state"
+        ]
+        == "succeeded"
+    )
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Modified")
+    alt = project / "reverse.mrc"
+    shutil.copyfile(project / resource.path, alt)
+    with mrcfile.mmap(alt, mode="r+") as f:
+        f.data[:] = f.data[::-1].copy()
+    assert storage.digest(alt) != resource.sha256
+
+    def redirect(items):
+        a = next(x for x in items if x["role"] == "aligned.mrc")
+        a.update(path=alt.name, sha256=storage.digest(alt))
+
+    _rewrite(
+        path,
+        lambda m, e: redirect(m["assets"]),
+        new_receipt=True,
+        change_outputs=redirect if scope == "outputs" else None,
+    )
+    _reject(dest, path, project, portable=scope == "member")
+
+
+@pytest.mark.parametrize(
+    "source,op,key,value",
+    [
+        ("movies", "wedge.integrate", "binning", 4),
+        ("movies", "wedge.integrate", "gain", "none"),
+        ("views", "wedge.stack", "order", "reversed"),
+        ("fitted", "wedge.resample", "boundary", "wrap"),
+    ],
+)
+def test_derived_settings_must_match_products(
+    project, tmp_path, source, op, key, value
+):
+    from test_image_steps import request, start
+
+    original = start(project, tmp_path, source)
+    q = request(original, op)
+    result = services.execute(project, q, expected=services.preview(project, q).receipt)
+    path = _copy(project, result.tasks[0].revision, tmp_path)
+
+    def change(m, e):
+        next(x for x in e["effective"] if x["name"] == key).update(value=value)
+
+    _rewrite(path, change)
+    dest = tmp_path / "receiver"
+    storage.initialize(dest, "Modified")
+    _reject(dest, path, project)
+
+
+@pytest.mark.parametrize("anisotropic", [False, True])
+def test_decimal_cell_length_conflicts_still_fail(project, tmp_path, anisotropic):
+    import entry_fixtures
+    import mrcfile
+
+    base = tmp_path / "map"
+    doc = document(base, "volume")
+    path = base / "volume.mrc"
+    with mrcfile.mmap(path, mode="r+") as f:
+        good = entry_fixtures.PITCH
+        bad = good * 1.00001
+        f.voxel_size = (good, bad, good) if anisotropic else bad
+    doc["source"]["file"] = entry_fixtures.asset(path)
+    with pytest.raises(ValueError, match="sampling"):
+        intake.preview(project, write(base, doc))

@@ -366,7 +366,11 @@ def test_saved_preview_project_and_runtime_pins(project, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("linked", [True, False])
-def test_volume_exports_are_portable(project, tmp_path, linked):
+@pytest.mark.parametrize("pitch", [1.75, 4.265, 2.414, 0.735])
+def test_volume_exports_are_portable(project, tmp_path, linked, pitch, monkeypatch):
+    import entry_fixtures
+
+    monkeypatch.setattr(entry_fixtures, "PITCH", pitch)
     from wedgetomo import projects, snapshot, transfer
 
     root = tmp_path / "archives"
@@ -395,6 +399,9 @@ def test_volume_exports_are_portable(project, tmp_path, linked):
         separate / member.resources()[member.volume.asset].path
     ).read_bytes() == original
     assert bool(member.views) == linked and member.volume.algorithm is None
+    assert member.density.grid.angpix == pitch
+    assert member.volume.voxel_A == (pitch,) * 3
+    assert member.volume.physical(2, 1, 3) == (2 * pitch, pitch, 3 * pitch)
 
 
 @pytest.mark.parametrize("tiff", [False, True])

@@ -1,0 +1,296 @@
+"""Check Wedge-produced image bindings and section order during standalone readback."""
+
+import hashlib
+from pathlib import Path
+
+from . import pixelio, snapshot
+from . import science as s
+from .bundle import parse_json
+from .geometry import require
+from .projections import Stack, rigid_plane
+from .storage import Record
+
+TILT = {"imod.tilt"}
+OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT
+
+
+def _roles(operation: str, m: s.Member) -> set[str]:
+    if operation == "wedge.integrate":
+        expected = tuple(f"sum-{i:04}.mrc" for i in range(len(m.views)))
+        require(
+            expected and tuple(v.image for v in m.views) == expected,
+            "integrated image roles disagree with exposures",
+        )
+        return set(expected)
+    if operation == "wedge.stack":
+        require(
+            m.stack_ids == m.included and m.stack == "stack.mrc",
+            "assembled stack does not match selected view order",
+        )
+        return {"stack.mrc"}
+    if operation == "wedge.resample":
+        require(
+            m.aligned_ids == m.included and m.aligned == "aligned.mrc",
+            "applied stack does not match selected view order",
+        )
+        return {"aligned.mrc"}
+    require(
+        operation in TILT
+        and m.volume
+        and m.volume.asset == "reconstruction.mrc"
+        and m.density
+        and m.aligned,
+        "missing reconstruction evidence",
+    )
+    return {"tilt-input.mrc", "reconstruction.mrc"}
+
+
+def _execution(execution: s.Execution, m: s.Member) -> None:
+    """Recover v1 settings from the request and outputs without opening a producer."""
+    from . import processing, profiles
+    from .entry_contract import RECORDS
+
+    operation = execution.operation
+    profile = profiles.get(operation)
+    requested = {p.name: p.value for p in execution.requested}
+    params = profile.parameters(requested)
+    normal = processing._values(params)
+    settings = tuple(p for p in execution.effective if p.name != RECORDS)
+    limits = {p.name: p.value for p in execution.resources}
+    timeout = limits.get("timeout_s")
+    require(
+        type(timeout) is int
+        and 1 <= timeout <= 3600
+        and execution.resources
+        == processing._values({**profile.demand(), "timeout_s": timeout})
+        and execution.adapter == profiles.ADAPTER
+        and execution.verdict == "fully-supported"
+        and execution.producer == profile.producer
+        and not execution.wrappers
+        and execution.builds[0].name == "wedgetomo"
+        and execution.builds[0].sha256
+        and execution.requested == processing._values(requested),
+        "unrecognized image execution, settings or resource record",
+    )
+    if operation in TILT:
+        from . import tilt_job
+
+        if not m.volume or not m.aligned:
+            raise ValueError("missing tomographic product")
+        volume = m.volume
+        stack = Stack.from_member(m, aligned=True)
+        cfg = tilt_job.Parameters(
+            stack.frame,
+            tuple(v.effective_deg for v in stack.views),
+            params["thickness_px"],
+        )
+        applied = m.aligned == tilt_job.INPUT
+        files = m.resources()
+        parents = tuple(
+            dict.fromkeys((files[m.aligned].sha256, files[tilt_job.INPUT].sha256))
+        )
+        require(
+            not (params["ctf"] or params["dose_weight"])
+            and volume.shape_xyz == (*cfg.frame.xy, cfg.depth)
+            and volume.voxel_A == (cfg.frame.angpix,) * 3
+            and volume.origin_A == cfg.origin
+            and volume.parents == parents
+            and volume.producer == profile.producer
+            and volume.filter == s.RAMP
+            and volume.weighting == "unweighted"
+            and volume.algorithm == "linear filtered backprojection"
+            and volume.halves is None
+            and m.history
+            and m.history[-1] == s.radial_filter()
+            and all(
+                files[name].sha256 == hashlib.sha256(text.encode("ascii")).hexdigest()
+                for name, text in cfg.controls().items()
+            ),
+            "fixed reconstruction evidence disagrees with the volume or controls",
+        )
+        base = execution.model_copy(
+            update={"builds": execution.builds[:1], "effective": normal}
+        )
+        expected = tilt_job._trace(base, cfg, applied)
+        require(
+            execution.commands == expected.commands
+            and execution.builds == expected.builds,
+            "native program or command disagrees with the image producer",
+        )
+        normal = expected.effective
+    else:
+        builds = ["wedgetomo"]
+        if operation == "wedge.integrate":
+            if not isinstance(m.acquisition, s.MovieAcquisition) or not m.gain:
+                raise ValueError("missing integrated movie calibration")
+            if m.acquisition.encoding == "tiff-lzw-u16":
+                builds.extend(["imagecodecs", "tifffile"])
+            factor = params["binning"]
+            require(
+                m.stage == "views"
+                and m.acquisition.binning == factor
+                and m.frame
+                and m.frame.angpix == factor * m.acquisition.sampling.angpix
+                and m.frame.xy == tuple(n // factor for n in m.acquisition.detector_xy)
+                and m.history[:2]
+                == (
+                    s.Treatment(
+                        operation="gain",
+                        state="applied",
+                        model=m.gain.operation,
+                        evidence=m.gain.asset,
+                    ),
+                    s.Treatment(
+                        operation="integrate",
+                        state="applied",
+                        model="static frame sum",
+                        evidence=m.acquisition.metadata,
+                    ),
+                ),
+                "image settings disagree with movie calibration",
+            )
+        require(
+            not execution.commands
+            and [v.name for v in execution.builds] == builds
+            and all(v.sha256 for v in execution.builds),
+            "unexpected program or command in derived image record",
+        )
+    # Compare the typed wire values. In Python, bool and int can compare equal.
+    require(
+        [snapshot.canonical(t) for t in settings]
+        == [snapshot.canonical(t) for t in normal],
+        "image execution settings disagree with request or physical product",
+    )
+
+
+def check(header: snapshot.Header, member: s.Member) -> None:
+    p = header.provenance
+    execution = (*p.upstream, p.execution)[0]
+    operation = execution.operation
+    if operation not in OPERATIONS:
+        return
+    outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
+    files = member.resources()
+    roles = _roles(operation, member) | {"record.json"}
+    if operation in TILT:
+        roles.update({"tilt.in", "angles.tlt", "tilt.log", "tilt-raw.mrc"})
+    require(
+        len(header.members) == 1 and outputs.keys() == roles,
+        "missing or unexpected image product",
+    )
+    for name in roles - {"record.json"}:
+        item = files.get(name)
+        output = outputs[name]
+        require(
+            item is not None
+            and (item.path, item.sha256, item.size, item.locator)
+            == (output.path, output.sha256, output.size, output.locator),
+            f"image product binding disagrees with original output for {name}",
+        )
+    _execution(execution, member)
+
+
+def _measurements(
+    root: Path, operation: str, m: s.Member, record: s.Resource
+) -> Record:
+    with snapshot.open_asset(root, record) as f:
+        raw = f.read(snapshot.MAX_DOCS + 1)
+    require(
+        len(raw) <= snapshot.MAX_DOCS
+        and hashlib.sha256(raw).hexdigest() == record.sha256,
+        "missing or changed image product record",
+    )
+    data = parse_json(raw.decode("utf8"))
+    meta = data.get("metadata") if isinstance(data, dict) else None
+    require(
+        isinstance(meta, dict)
+        and meta.get("profile") == operation
+        and meta.get("series_id") == m.series
+        and meta.get("ordered_ids") == list(m.included)
+        and isinstance(meta.get("measurements"), dict),
+        "image record disagrees with producer or projection order",
+    )
+    assert isinstance(meta, dict)
+    planes = meta["measurements"].get("plane_sha256")
+    if not isinstance(planes, dict) or planes.keys() != _roles(operation, m):
+        raise ValueError("missing or unexpected image section records")
+    return planes
+
+
+def verify_record(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:
+    """Use the original output record even after repeated project transfers."""
+    p = data.header.provenance
+    operation = (*p.upstream, p.execution)[0].operation
+    if operation not in OPERATIONS:
+        return
+    m = next(iter(data.members.values()))
+    outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
+    record = outputs["record.json"]
+    if record.path not in present:
+        return
+    planes = _measurements(root, operation, m, record)
+    frame = m.frame
+    if not frame:
+        raise ValueError("produced image lacks a detector")
+    for name, hashes in planes.items():
+        if name == "reconstruction.mrc" and m.volume:
+            w, h, n = m.volume.shape_xyz
+        elif name in ("aligned.mrc", "tilt-input.mrc"):
+            w, h = Stack.from_member(m, aligned=True).frame.xy
+            n = len(m.included)
+        else:
+            w, h = frame.xy
+            n = len(m.included) if name == "stack.mrc" else 1
+        pixelio.bounds((w, h), n)
+        require(
+            isinstance(hashes, list) and len(hashes) == n,
+            "incomplete image section ledger",
+        )
+        asset = outputs[name]
+        if asset.path not in present:
+            continue
+        size = w * h * 4
+        with snapshot.open_asset(root, asset) as f:
+            for i, expected in enumerate(hashes):
+                actual = pixelio.read_at(f, 1024 + i * size, size)
+                require(
+                    hashlib.sha256(actual).hexdigest() == expected,
+                    f"output section {i} disagrees with image record for {name}",
+                )
+
+
+def verify_projections(root: Path, m: s.Member, present: set[str]) -> None:
+    """Check retained stacks in gathered and individually published revisions."""
+    files = m.resources()
+    by_id = {v.id: v for v in m.views}
+    if m.stack and files[m.stack].path in present and m.frame:
+        with snapshot.open_asset(root, files[m.stack]) as f:
+            planes = pixelio.mrc_planes(f, m.frame.xy, len(m.stack_ids), m.frame.angpix)
+            for uid, plane in zip(m.stack_ids, planes, strict=True):
+                require(
+                    pixelio.plane_sha256(plane) == by_id[uid].plane_sha256,
+                    "source stack disagrees with exposure pixels",
+                )
+    if not m.aligned or files[m.aligned].path not in present:
+        return
+    if not (m.stack and m.fit and m.fit.transforms == "intake.json"):
+        return
+    if files[m.stack].path not in present:
+        return
+    # The original stack and fixed mappings survived. Replay all stored
+    # sections, including any exposures excluded after alignment.
+    if not m.aligned_ids:
+        raise ValueError("missing aligned section order")
+    rows = tuple(by_id[i] for i in m.aligned_ids)
+    original = Stack.from_member(m, aligned=False)
+    src = Stack(original.asset, original.frame, original.ids, rows, True)
+    target = Stack.from_member(m, aligned=True)
+    dst = Stack(target.asset, target.frame, target.ids, rows, False)
+    for v, plane, actual in zip(rows, src.planes(root), dst.planes(root), strict=True):
+        if v.transform is None or v.transform.target != target.frame:
+            raise ValueError("inconsistent fitted target frame")
+        expected = rigid_plane(plane, v.transform)
+        require(
+            pixelio.plane_sha256(expected) == pixelio.plane_sha256(actual),
+            "aligned section disagrees with original fitted projections",
+        )

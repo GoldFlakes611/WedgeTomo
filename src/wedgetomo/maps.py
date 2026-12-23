@@ -59,6 +59,7 @@ def inspect_stream(
     mask: bool,
     angpix: float | None = None,
     origin_A: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    preserve_pitch: bool = False,
 ) -> Density:
     """Verify the header and all density samples on the same open file."""
     source.seek(0)
@@ -104,7 +105,10 @@ def inspect_stream(
             and all(math.isclose(a, angpix, rel_tol=1e-6) for a in sampling),
             "conflicting or anisotropic sampling",
         )
-        angpix = sampling[0]
+        # A float32 cell length divided by a grid size rarely recovers
+        # the exact decimal calibration declared in an intake ledger.
+        if not preserve_pitch:
+            angpix = sampling[0]
     if angpix is None or not math.isfinite(angpix) or angpix <= 0:
         raise ValueError("invalid map sampling")
     grid = Grid(shape_xyz=(x, y, z), angpix=angpix, origin_A=origin_A)

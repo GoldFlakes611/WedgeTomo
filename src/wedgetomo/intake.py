@@ -329,7 +329,11 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     if isinstance(item, entry.Volume):
         with files["volume.mrc"].open("rb") as volume:
             density = maps.inspect_stream(
-                volume, mask=False, angpix=item.pitch_A, origin_A=item.origin_A
+                volume,
+                mask=False,
+                preserve_pitch=True,
+                angpix=item.pitch_A,
+                origin_A=item.origin_A,
             )
     if isinstance(item, entry.Eer):
         files[HISTOGRAM] = ctx.directory / HISTOGRAM

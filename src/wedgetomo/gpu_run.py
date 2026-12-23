@@ -31,7 +31,6 @@ class Capture:
         self.elapsed = 0.0
         self.started = 0.0
         self.rss = 0
-        self.live: set[tuple[int, int]] = set()
         self.leader: int | None = None
         self.driver = device.driver_device()
         self.free_disk = 0
@@ -100,7 +99,6 @@ class Capture:
                     "GPU PID or process session changed",
                 )
                 row["driver_pid"] = self.leader
-                self.live.add((self.leader, usage.time_ns))
         row["compute_rss_bytes"] = rss
         self.samples.append(row)
         self.rss = max(self.rss, rss)
@@ -173,7 +171,7 @@ class Capture:
             self.work.name,
             self.lease.board.uuid,
             worker,
-            start["time_ns"],
+            owned["time_ns"],
             end["time_ns"],
             self.lease.vram_mib,
         )
@@ -181,13 +179,10 @@ class Capture:
             trace, self.work / cuda_events.TRACE, evidence
         )
         in_use = sum(
-            pid == leader
-            and measurements["first_memory_ns"]
-            <= stamp
-            <= measurements["last_memory_ns"]
-            for pid, stamp in self.live
+            row["driver_pid"] == leader and evidence.allocated_bytes(row["time_ns"]) > 0
+            for row in self.samples
         )
-        require(in_use > 0, "no concurrent kernel device evidence")
+        require(in_use > 0, "no worker observation during active CUDA allocation")
         require(
             os.path.samestat(self.driver, device.driver_device()),
             "GPU character device changed",

@@ -252,7 +252,17 @@ def test_device_admission_and_hidden_cpu(project, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "issue",
-    ["cpu", "bad-input", "fallback-log", "trace", "kernel-device", "memory", "loss"],
+    [
+        "cpu",
+        "bad-input",
+        "fallback-log",
+        "gpu-denied",
+        "no-device",
+        "trace",
+        "kernel-device",
+        "memory",
+        "loss",
+    ],
 )
 def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
     rid = source(project, tmp_path, "resampled")
@@ -272,6 +282,17 @@ def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
         text = original_run(ctx, stdin)
         if issue == "fallback-log":
             text += "\nUsing CPU after failure\n"
+        if issue in ("gpu-denied", "no-device"):
+            message = (
+                "MESSAGE: Use of the GPU was requested but a GPU will not be used"
+                if issue == "gpu-denied"
+                else "No GPU is available"
+            )
+            assert "Using GPU for backprojection" in text
+            text = text.replace(
+                "Using GPU for backprojection",
+                message + "\nUsing GPU for backprojection",
+            )
         return text
 
     def late(capture, guardian, leader):
@@ -319,7 +340,9 @@ def test_gpu_failures_leave_no_revision(project, tmp_path, monkeypatch, issue):
         "cpu": "GPU process observations",
         "kernel-device": "GPU process observations",
         "bad-input": "exited",
-        "fallback-log": "unexpected IMOD mode",
+        "fallback-log": "unexpected IMOD message after reconstruction",
+        "gpu-denied": "unexpected IMOD mode",
+        "no-device": "unexpected IMOD mode",
     }[issue] in t.detail, t.detail
     work = runner.directory(project, t.attempt)
     assert process_guard.verify(work)[-1]["empty"]

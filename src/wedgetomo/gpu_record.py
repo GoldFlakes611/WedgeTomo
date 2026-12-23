@@ -133,7 +133,7 @@ class Report(Schema):
         )
         return b["time_ns"], c["time_ns"]
 
-    def observations(self, low: int, high: int) -> None:
+    def observations(self, evidence: cuda_events.Evidence) -> None:
         board = device.Device(**self.board.model_dump())
         board.validate(local=False)
         profile = profiles.get(self.profile)
@@ -168,8 +168,12 @@ class Report(Schema):
                 "conflicting GPU sample or memory accounting",
             )
             last = row.time_ns
-            if row.driver_pid and low <= last <= high:
-                require(row.board_bytes > 0, "empty GPU during observed allocation")
+            traced = evidence.allocated_bytes(last)
+            require(
+                row.board_bytes >= traced,
+                "GPU occupancy below concurrent CUDA allocations",
+            )
+            if row.driver_pid and traced:
                 live += 1
             if row.processes:
                 count += 1
@@ -250,7 +254,7 @@ def verify(
         json.dumps(events, sort_keys=True) == json.dumps(r.cuda, sort_keys=True),
         "GPU operation evidence disagrees with CUDA trace",
     )
-    r.observations(events["first_memory_ns"], events["last_memory_ns"])
+    r.observations(evidence)
 
 
 def check(root: Path, data: snapshot.Snapshot, present: set[str]) -> None:

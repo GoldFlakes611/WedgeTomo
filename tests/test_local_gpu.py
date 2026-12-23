@@ -201,6 +201,22 @@ def test_operation_specific_trace():
         cuda_events.tilt(result, 2)
 
 
+def test_backprojection_counts_respect_native_slice_regions():
+    fast = "_Z10bpNoXtFastPfiyiiiiififff"
+    edge = "_Z10bpNoXtTestPfiyiiiiiififfff"
+    result = read(HEADER + EVENTS)
+    symbols = result["symbols"]
+    symbols["_Z9filterFFTPfS_iif"] = 160
+    for a, b in ((0, 160), (160, 0), (160, 160), (160, 320)):
+        symbols[fast], symbols[edge] = a, b
+        cuda_events.tilt(result, 160)
+        assert result["backprojection_calls"] == a + b
+    for a, b in ((0, 480), (320, 160), (1, 159), (0, 320)):
+        symbols[fast], symbols[edge] = a, b
+        with pytest.raises(ValueError, match="backprojection"):
+            cuda_events.tilt(result, 160)
+
+
 @pytest.mark.parametrize(
     "old,new",
     [
@@ -228,6 +244,46 @@ def test_operation_specific_trace():
 def test_wrong_worker_trace_or_allocation_cannot_pass(old, new):
     with pytest.raises(ValueError):
         read((HEADER + EVENTS).replace(old, new))
+
+
+def gapped(release, allocate):
+    # Deliver the second allocation first, as can happen across CUPTI buffers.
+    return EVENTS.replace(
+        "end\n",
+        f"memory 0 11 {allocate} 1 8192\nmemory 0 11 {release} 2 8192\nend\n",
+    )
+
+
+def test_cuda_activity_boundaries_and_out_of_order_buffers():
+    events = gapped(132, 137)
+    trace = cuda_events.Evidence(ATTEMPT, UUID, WORKER, 90, 190, 1)
+    result = trace.parse(io.BytesIO((HEADER + events).encode()), None)
+    cuda_events.tilt(result, 1)
+    assert result["device_allocation_peak_bytes"] == 8192
+    assert result["outstanding_at_last_event_bytes"] == 0
+    for t in range(90, 191):
+        assert trace.allocated_bytes(t) == (
+            8192 if 100 <= t < 132 or 137 <= t < 160 else 0
+        )
+    # The balance never drops to zero during the overlap or a same-tick swap.
+    for start in (126, 130):
+        overlap = read(HEADER + gapped(130, start))
+        assert overlap["device_allocation_peak_bytes"] == 16384
+
+
+@pytest.mark.parametrize(
+    "release,allocate",
+    [(110, 159), (125, 126), (127, 128), (131, 133), (136, 138), (153, 154)],
+)
+def test_kernel_requires_allocation_for_its_entire_duration(release, allocate):
+    with pytest.raises(ValueError, match="outside active device allocations"):
+        read(HEADER + gapped(release, allocate))
+
+
+def test_equal_total_bytes_cannot_hide_unmatched_cuda_releases():
+    changed = EVENTS.replace("160 2 8192", "159 2 4096\nmemory 0 11 160 2 4096")
+    with pytest.raises(ValueError, match="unmatched CUDA device release"):
+        read(HEADER + changed)
 
 
 def test_unreaped_descendant_retains_lease_until_verified(
@@ -402,6 +458,31 @@ def captured():
     return report, verify
 
 
+def test_live_sample_must_be_inside_positive_allocation(captured):
+    doc, _ = captured
+    events = HEADER + gapped(132, 137)
+    compressed = gzip.compress(events.encode())
+    doc.update(trace_sha256=hashlib.sha256(compressed).hexdigest(), cuda=read(events))
+
+    def verify():
+        gpu_record.verify(doc, io.BytesIO(compressed), 1, ATTEMPT)
+
+    row = doc["samples"][0]
+    for stamp in (100, 131, 137, 159):
+        row["time_ns"] = stamp
+        verify()
+    for stamp in (99, 132, 134, 136, 160):
+        row["time_ns"] = stamp
+        with pytest.raises(ValueError, match="missing worker"):
+            verify()
+    doc["samples"] = [dict(row, time_ns=t) for t in (130, 134, 142)]
+    doc.update(nvml_worker_samples=3, live_samples_during_allocation=2)
+    verify()
+    doc["live_samples_during_allocation"] = 3
+    with pytest.raises(ValueError, match="missing worker"):
+        verify()
+
+
 @pytest.mark.parametrize(
     "key",
     [
@@ -417,6 +498,7 @@ def captured():
         "unknown",
         "board",
         "allocation",
+        "shortfall",
         "capture",
         "profile",
         "totals",
@@ -450,6 +532,14 @@ def test_import_refuses_conflicting_gpu_reports(captured, key):
     elif key == "allocation":
         row.update(board_bytes=0, free_bytes=BOARD.total_bytes, processes={"11": None})
         doc.update(board_peak_bytes=0, process_nvml_peak_bytes=None)
+    elif key == "shortfall":
+        row.update(board_bytes=8191, free_bytes=BOARD.total_bytes - 8191, processes={})
+        doc.update(
+            board_peak_bytes=8191,
+            process_nvml_peak_bytes=None,
+            nvml_worker_samples=0,
+            nvml_worker_state="omitted",
+        )
     elif key == "capture":
         doc["capture_end_ns"] = 180
     elif key == "profile":

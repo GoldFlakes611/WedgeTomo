@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import os
 import stat
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -83,6 +84,8 @@ class Evidence:
     vram_mib: int
     symbols: Counter[str] = field(default_factory=Counter)
     memory: list[tuple[int, int, int]] = field(default_factory=list)
+    _balances: list[int] = field(default_factory=list, init=False)
+    _kernels: list[tuple[int, int]] = field(default_factory=list, init=False)
     devices: set[tuple[int, str]] = field(default_factory=set)
     first: int = 0
     last: int = 0
@@ -103,6 +106,8 @@ class Evidence:
             )
             self.symbols[words[4]] += 1
             require(len(self.symbols) <= 8192, "too many distinct CUDA kernels")
+            require(len(self._kernels) < 1_000_000, "too many CUDA kernel events")
+            self._kernels.append((start, stop))
             self.first = min(self.first or start, start)
             self.last = max(self.last, stop)
             self.kernel_ns += stop - start
@@ -121,6 +126,44 @@ class Evidence:
             raise ValueError(
                 "incomplete CUDA profiling, dropped records or unexpected device"
             )
+
+    def allocated_bytes(self, time_ns: int) -> int:
+        """Balance after all events at this timestamp, excluding freed memory."""
+        i = bisect_right(self.memory, time_ns, key=lambda row: row[0])
+        return self._balances[i - 1] if i else 0
+
+    def _account(self) -> tuple[int, int]:
+        # CUPTI activity buffers can arrive out of order. Charge allocations
+        # before releases at equal timestamps for a conservative peak. The
+        # profiler records sizes, not addresses, so pair by size and count.
+        self.memory.sort()
+        outstanding: Counter[int] = Counter()
+        empty: list[int] = []
+        live = peak = 0
+        for t, operation, size in self.memory:
+            if operation == 1:
+                outstanding[size] += 1
+                live += size
+            else:
+                require(outstanding[size] > 0, "unmatched CUDA device release")
+                outstanding[size] -= 1
+                live -= size
+            require(live <= self.vram_mib * device.MIB, "exceeded VRAM reservation")
+            peak = max(live, peak)
+            self._balances.append(live)
+            if not live:
+                empty.append(t)
+        require(peak > 0, "no observed CUDA device allocations")
+        # Each kernel needs backing throughout [start, stop). Checking only
+        # its endpoints misses an entire free/reallocate cycle in between.
+        for start, stop in self._kernels:
+            i = bisect_right(empty, start)
+            require(
+                self.allocated_bytes(start) > 0
+                and (i == len(empty) or empty[i] >= stop),
+                "CUDA kernel outside active device allocations",
+            )
+        return peak, live
 
     def parse(
         self,
@@ -159,15 +202,7 @@ class Evidence:
             self.symbols and self.kernel_ns > 0,
             "no CUDA activity attributable to native operation",
         )
-        live = peak = 0
-        for _, operation, size in sorted(self.memory):
-            live += size if operation == 1 else -size
-            require(
-                0 <= live <= self.vram_mib * device.MIB,
-                "unbalanced device allocations or exceeded VRAM reservation",
-            )
-            peak = max(live, peak)
-        require(peak > 0, "no observed CUDA device allocations")
+        peak, live = self._account()
         return dict(
             raw_sha256=checksum.hexdigest(),
             kernel_count=sum(self.symbols.values()),
@@ -177,8 +212,8 @@ class Evidence:
             kernel_duration_sum_ns=self.kernel_ns,
             device_allocation_peak_bytes=peak,
             memory_events=len(self.memory),
-            first_memory_ns=min(t for t, _, _ in self.memory),
-            last_memory_ns=max(t for t, _, _ in self.memory),
+            first_memory_ns=self.memory[0][0],
+            last_memory_ns=self.memory[-1][0],
             outstanding_at_last_event_bytes=live,
             final_flush=self.complete,
         )
@@ -186,14 +221,19 @@ class Evidence:
 
 def tilt(details: Record, height: int) -> None:
     symbols = details["symbols"]
-    bp = sum(
-        symbols.get(symbol, 0)
-        for symbol in ("_Z10bpNoXtFastPfiyiiiiififff", "_Z10bpNoXtTestPfiyiiiiiififfff")
-    )
-    filters = sum(n for s, n in symbols.items() if s == "_Z9filterFFTPfS_iif")
+    # IMOD 5.1.12 gpubp.cu:1196–1237 splits each slice into up to
+    # two edge regions and one interior. Without an interior, a single
+    # bounds-checked launch covers the whole slice.
+    fast = symbols.get("_Z10bpNoXtFastPfiyiiiiififff", 0)
+    edge = symbols.get("_Z10bpNoXtTestPfiyiiiiiififfff", 0)
+    bp = fast + edge
+    filters = symbols.get("_Z9filterFFTPfS_iif", 0)
     require(
-        height <= bp <= 3 * height
-        and bp % height == 0
+        height > 0
+        and (
+            (fast == 0 and edge == height)
+            or (fast == height and edge in (0, height, 2 * height))
+        )
         and filters == height
         and details["outstanding_at_last_event_bytes"] == 0
         and details["first_memory_ns"] <= details["first_kernel_ns"]

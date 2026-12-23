@@ -5,7 +5,12 @@ import math
 import os
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import BinaryIO
+
+import numpy as np
 
 from . import (
     entry_contract,
@@ -20,7 +25,7 @@ from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
 from .projections import Stack, image, rigid_plane
-from .storage import Record, encode
+from .storage import Record, digest, encode
 
 
 def bind(members: tuple[s.Member, ...], execution: s.Execution) -> dict[str, object]:
@@ -255,23 +260,80 @@ def integrated(
     return image_steps.integration_history(gain, acq, factor)
 
 
-def _restore_input(
-    root: Path, member: s.Member, available: set[str], stack: Stack
-) -> tilt_statistics.Stats | None:
-    shape = (*stack.frame.xy, len(stack.views))
+def _check_recovered(
+    path: Path, asset: s.Resource, hashes: tuple[str, ...], measurements: Record | None
+) -> None:
+    require(
+        asset.size == path.stat().st_size and asset.sha256 == digest(path),
+        f"rebuilt {asset.role} disagrees with its declared content",
+    )
+    if measurements is not None:
+        require(
+            measurements["plane_sha256"].get(asset.role) == list(hashes),
+            f"rebuilt {asset.role} disagrees with the image section ledger",
+        )
+
+
+@contextmanager
+def _selected_input(
+    root: Path,
+    member: s.Member,
+    available: set[str],
+    stack: Stack,
+    measurements: Record | None,
+) -> Iterator[BinaryIO | None]:
+    """Replay the exact selected stack for verification, never to replace a missing asset."""
+    files = member.resources()
+    inputs = files["tilt-input.mrc"]
+    if inputs.path in available:
+        with snapshot.open_asset(root, inputs) as f:
+            yield f
+        return
     if stack.asset.path in available:
-        return tilt_statistics.summarize(stack.planes(root), shape)[0]
-    if not member.stack or member.resources()[member.stack].path not in available:
-        return None
-    original = Stack.from_member(member, aligned=False)
+        planes = stack.planes(root)
+    elif member.stack and files[member.stack].path in available:
+        original = Stack.from_member(member, aligned=False)
 
-    def selected() -> Iterator[pixelio.Plane]:
-        for view, plane in zip(original.views, original.planes(root), strict=True):
-            if not view.transform or view.transform.target != stack.frame:
-                raise ValueError("missing transform for reconstruction input")
-            yield rigid_plane(plane, view.transform)
+        def selected() -> Iterator[pixelio.Plane]:
+            for view, plane in zip(original.views, original.planes(root), strict=True):
+                if not view.transform or view.transform.target != stack.frame:
+                    raise ValueError("missing transform for reconstruction input")
+                yield rigid_plane(plane, view.transform)
 
-    return tilt_statistics.summarize(selected(), shape)[0]
+        planes = selected()
+    else:
+        yield None
+        return
+    # The fixed geometry check bounds this private file to 512 MiB plus a header.
+    with TemporaryDirectory(prefix="wedge-selected-") as folder:
+        path = Path(folder) / "selected.mrc"
+        hashes = pixelio.write_stack(
+            path, stack.frame.xy, len(stack.views), stack.frame.angpix, planes
+        )
+        _check_recovered(path, inputs, hashes, measurements)
+        with path.open("rb") as recovered:
+            yield recovered
+
+
+def _check_xyz(
+    raw: BinaryIO, volume: s.Volume, result: s.Resource, measurements: Record | None
+) -> None:
+    """Bind even an absent canonical ledger to the surviving perpendicular samples."""
+    w, h, d = volume.shape_xyz
+    stored = np.memmap(raw, dtype="<f4", mode="r", offset=1024, shape=(h, d, w))
+    planes = (np.ascontiguousarray(stored[:, z, :]) for z in range(d - 1, -1, -1))
+    with TemporaryDirectory(prefix="wedge-canonical-") as folder:
+        path = Path(folder) / "canonical.mrc"
+        hashes = pixelio.write_stack(
+            path,
+            (w, h),
+            d,
+            volume.voxel_A[0],
+            planes,
+            volume=True,
+            origin_A=volume.origin_A,
+        )
+        _check_recovered(path, result, hashes, measurements)
 
 
 def perpendicular(
@@ -314,9 +376,9 @@ def perpendicular(
     original = stack.asset
     inputs = files["tilt-input.mrc"]
     if inputs.path in available:
-        with snapshot.open_asset(root, inputs) as projections:
+        with snapshot.open_asset(root, inputs) as supplied:
             pixelio.generated_layout(
-                pixelio.read_at(projections, 0, 1024),
+                pixelio.read_at(supplied, 0, 1024),
                 cfg.frame.xy,
                 len(cfg.angles),
                 cfg.frame.angpix,
@@ -338,90 +400,93 @@ def perpendicular(
     native = files["tilt-raw.mrc"]
     result = files[volume.asset]
     log = files["tilt.log"]
-    if log.path in available:
-        with snapshot.open_asset(root, log) as f:
-            text = f.read(snapshot.MAX_DOCS + 1)
-        require(
-            len(text) <= snapshot.MAX_DOCS
-            and hashlib.sha256(text).hexdigest() == log.sha256,
-            "invalid IMOD reconstruction log",
-        )
-
-        def read_header(asset: s.Resource) -> bytes | None:
-            if asset.path not in available:
-                return None
-            with snapshot.open_asset(root, asset) as stream:
-                return pixelio.read_at(stream, 0, 1024)
-
-        selected_stats = None
-        if inputs.path not in available:
-            selected_stats = _restore_input(root, member, available, stack)
-        raw_stats = None
-        if native.path not in available and result.path in available:
-            with snapshot.open_asset(root, result) as canonical_map:
-                raw_stats = tilt_statistics.from_canonical(
-                    canonical_map, volume.shape_xyz
-                )
-        tilt_control.check_log(
-            text.decode("utf8"),
-            width,
-            height,
-            depth,
-            gpu=volume.producer == "tilt-gpu",
-            angles=cfg.angles,
-            pitch=cfg.frame.angpix,
-            headers=(read_header(inputs), read_header(native)),
-            recovered=(selected_stats, raw_stats),
-            extrema=(member.density.minimum, member.density.maximum),
-        )
-    # Even a partial transfer must agree on every available generated file.
-    # With no native map the canonical volume still has a physical prediction.
-    target = native if native.path in available else result
-    if {inputs.path, target.path} <= available:
-        with (
-            snapshot.open_asset(root, inputs) as projections,
-            snapshot.open_asset(root, target) as raw,
-        ):
-            observed = tilt_control.sample_stream(
-                projections,
-                raw,
-                cfg.frame,
-                depth,
-                cfg.angles,
-                canonical=target is result,
-            )
-        if measurements is not None:
+    with _selected_input(root, member, available, stack, measurements) as projections:
+        if log.path in available:
+            with snapshot.open_asset(root, log) as f:
+                text = f.read(snapshot.MAX_DOCS + 1)
             require(
-                all(
-                    math.isclose(measurements[key], value, rel_tol=1e-8, abs_tol=1e-12)
-                    for key, value in observed.items()
-                ),
-                "reported errors disagree with independent reconstruction",
+                len(text) <= snapshot.MAX_DOCS
+                and hashlib.sha256(text).hexdigest() == log.sha256,
+                "invalid IMOD reconstruction log",
             )
-    else:
-        if inputs.path in available:
-            with snapshot.open_asset(root, inputs) as selected:
-                pixelio.mrc_header(
-                    selected, cfg.frame.xy, len(cfg.angles), cfg.frame.angpix
-                )
-                tilt_statistics.verify(selected, (*cfg.frame.xy, len(cfg.angles)))
-        if native.path in available:
-            with snapshot.open_asset(root, native) as original_map:
-                tilt_control.layout(
-                    original_map.read(1024),
-                    os.fstat(original_map.fileno()).st_size,
+
+            def read_header(asset: s.Resource) -> bytes | None:
+                if asset.path not in available:
+                    return None
+                with snapshot.open_asset(root, asset) as stream:
+                    return pixelio.read_at(stream, 0, 1024)
+
+            raw_stats = None
+            if native.path not in available and result.path in available:
+                with snapshot.open_asset(root, result) as canonical_map:
+                    raw_stats = tilt_statistics.from_canonical(
+                        canonical_map, volume.shape_xyz
+                    )
+            tilt_control.check_log(
+                text.decode("utf8"),
+                width,
+                height,
+                depth,
+                gpu=volume.producer == "tilt-gpu",
+                angles=cfg.angles,
+                pitch=cfg.frame.angpix,
+                headers=(
+                    pixelio.read_at(projections, 0, 1024) if projections else None,
+                    read_header(native),
+                ),
+                recovered=(None, raw_stats),
+                extrema=(member.density.minimum, member.density.maximum),
+            )
+        # Even a partial transfer must agree on every available generated file.
+        # With no native map the canonical volume still has a physical prediction.
+        target = native if native.path in available else result
+        if projections is not None and target.path in available:
+            with snapshot.open_asset(root, target) as raw:
+                observed = tilt_control.sample_stream(
+                    projections,
+                    raw,
                     cfg.frame,
                     depth,
+                    cfg.angles,
+                    canonical=target is result,
                 )
-                tilt_statistics.verify(
-                    original_map, (width, depth, height), native=True
+            if measurements is not None:
+                require(
+                    all(
+                        math.isclose(
+                            measurements[key], value, rel_tol=1e-8, abs_tol=1e-12
+                        )
+                        for key, value in observed.items()
+                    ),
+                    "reported errors disagree with independent reconstruction",
                 )
+        else:
+            if projections is not None:
+                pixelio.mrc_header(
+                    projections, cfg.frame.xy, len(cfg.angles), cfg.frame.angpix
+                )
+                tilt_statistics.verify(projections, (*cfg.frame.xy, len(cfg.angles)))
+            if native.path in available:
+                with snapshot.open_asset(root, native) as original_map:
+                    tilt_control.layout(
+                        original_map.read(1024),
+                        os.fstat(original_map.fileno()).st_size,
+                        cfg.frame,
+                        depth,
+                    )
+                    tilt_statistics.verify(
+                        original_map, (width, depth, height), native=True
+                    )
     if result.path in available and (
         native.path in available or inputs.path not in available
     ):
         with snapshot.open_asset(root, result) as xyz:
             tilt_statistics.verify(xyz, volume.shape_xyz)
-    if not {native.path, result.path} <= available:
+    if native.path not in available:
+        return
+    if result.path not in available:
+        with snapshot.open_asset(root, native) as surviving:
+            _check_xyz(surviving, volume, result, measurements)
         return
     pixelio.bounds((width, height), depth)
     with (

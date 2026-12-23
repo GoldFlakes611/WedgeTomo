@@ -114,6 +114,8 @@ class Evidence:
             self.devices.add((int(words[1]), words[2]))
         elif len(words) == 5 and words[:2] == ["kernel", "0"]:
             start, stop = int(words[2]), int(words[3])
+            # The pinned CUPTI recorder emits at most 200 bytes per name.
+            require(0 < len(words[4]) <= 200, "invalid CUDA kernel name length")
             require(
                 self.low_ns <= start < stop <= self.high_ns,
                 "kernel outside supervised time window",
@@ -206,7 +208,21 @@ class Evidence:
             require(size <= 2**30, "oversized CUDA activity stream")
             if archive is not None:
                 archive.write(line)
-            self._event(line.decode("ascii").split())
+            words = line[:-1].decode("ascii").split(" ")
+            require(
+                words and all(w.isprintable() and w for w in words),
+                "invalid CUDA trace field",
+            )
+            if words[0] in {"kernel", "memory", "device"}:
+                fields = words[1:] if words[0] == "memory" else words[1:-1]
+                require(
+                    all(
+                        w.isdecimal() and str(int(w)) == w and int(w) < 2**64
+                        for w in fields
+                    ),
+                    "invalid unsigned CUDA trace value",
+                )
+            self._event(words)
         require(self.complete or not require_end, "missing final CUDA activity flush")
         require(
             self.devices == {(0, self.uuid[4:].replace("-", ""))},

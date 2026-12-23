@@ -195,7 +195,7 @@ _POST = "_Z18postprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args
 _PRE = "_Z17preprocess_kernelIfjL20loadstore_modifier_t2EEv19real_complex_args_tIT0_E"
 _FFT = re.compile(
     r"_Z(15regular_fft_r2c|15regular_fft_c2r|11regular_fft|10vector_fft|18regular_fft_factor|16prime_fft_factor)"
-    r"ILj([1-9][0-9]*)E3EPTIJ((?:Lj[1-9][0-9]*E)+)EELj([1-9][0-9]*)ELj([0-9]+)E(Lj1E)?"
+    r"ILj([1-9][0-9]*)E3EPTIJ((?:Lj[1-9][0-9]*E)+)EELj([1-9][0-9]*)ELj(0|[1-9][0-9]*)E(Lj1E)?"
     r"L9padding_t(6|14)EL9twiddle_t0EL20loadstore_modifier_t2EL8layout_t([01])Ejf"
     r"(21HostConfigPlaceholder)?Ev18kernel_arguments_tIT([78])_E"
 )
@@ -203,7 +203,7 @@ _FFT = re.compile(
 
 def _stage(symbol: str) -> tuple[str, int]:
     match = _FFT.fullmatch(symbol)
-    if not match:
+    if not match or len(symbol) > 200:
         raise ValueError("unexpected CUDA transform kernel or precision")
     kind, n, digits, threads, gap, extra, _, layout, placeholder, arg = match.groups()
     count = int(n)

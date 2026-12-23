@@ -603,21 +603,62 @@ def test_rehashed_native_pair_and_physical_report_require_projection_replay(
                     sha(v.tobytes()) for v in flipped
                 ]
 
+    def partial(path, omit):
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        data = snapshot.read(path)
+        files = data.members["setB"].resources()
+        missing = {files[name].path for name in omit}
+        with tempfile.TemporaryDirectory(dir=tmp_path) as d:
+            for loc in data.locations():
+                if loc in missing:
+                    continue
+                target = Path(d) / loc
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(project / loc, target)
+            transfer.ingest(dest, path, assets=Path(d), expected=storage.digest(path))
+
+    def wrong_readout(row, engine, meta, assets, replace):
+        log = (project / assets["tilt.log"]["path"]).read_text()
+        lines = log.splitlines(keepends=True)
+        i = [i for i, line in enumerate(lines) if "Pixel size:" in line][-1]
+        assert PITCH == 1.75 and lines[i].count("1.75") == 3
+        lines[i] = lines[i].replace("1.75", "1.7508", 1)
+        replace("tilt.log", "".join(lines).encode())
+
+    def wrong_plane(name):
+        def change(row, engine, meta, assets, replace):
+            hashes = meta["measurements"]["plane_sha256"][name]
+            assert hashes[0] != hashes[-1]
+            hashes.reverse()
+
+        return change
+
+    for name in ("tilt-input.mrc", "reconstruction.mrc"):
+        path = _copy(project, result.tasks[0].revision, tmp_path)
+        _rebind(project, path, wrong_plane(name))
+        with pytest.raises(ValueError, match="rebuilt.*section ledger"):
+            partial(path, (name,))
+
     def failed_log(row, engine, meta, assets, replace):
         replace("tilt.log", b"ERROR: reconstruction failed\n")
 
     for rev in (result.tasks[0].revision, result.publication):
-        for mutate, message in (
-            (mirror, "backprojection disagrees"),
-            (failed_log, "unexpected IMOD"),
+        # Rebuild the selected projections from the surviving original fit,
+        # even when the two contradictory volumes agree with each other.
+        for mutate, omit, message in (
+            (mirror, ("tilt-input.mrc",), "backprojection disagrees"),
+            (mirror, ("tilt-input.mrc", "tilt-raw.mrc"), "backprojection disagrees"),
+            (wrong_readout, ("tilt-raw.mrc",), "dimensions or sampling"),
+            (mirror, (), "backprojection disagrees"),
+            (failed_log, (), "unexpected IMOD"),
         ):
             path = _copy(project, rev, tmp_path)
             _rebind(project, path, mutate)
-            snapshot.read(path)
             with pytest.raises(ValueError, match=message):
-                transfer.ingest(
-                    dest, path, assets=project, expected=storage.digest(path)
-                )
+                partial(path, omit)
 
     example = _copy(project, result.tasks[0].revision, tmp_path)
     original = snapshot.read(example).members["setB"]

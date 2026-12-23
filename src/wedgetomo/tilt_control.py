@@ -24,6 +24,26 @@ def cutoff(width: int) -> float:
     return int(np.float32(0.35) * width) / width
 
 
+def _sampling(
+    width: int, height: int, depth: int, pitch: float
+) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
+    """Reproduce the grid conversions in the stack writer and tilt.cpp:4026–4031."""
+    input_grid = (width, height, 1)
+    spacing = tuple(
+        float(np.float32(float(np.float32(n * pitch)) / n)) for n in input_grid
+    )
+    x, y, _ = spacing
+    output_grid = (width, depth, height)
+    cell = tuple(
+        float(np.float32(n * delta))
+        for n, delta in zip(output_grid, (x, x, y), strict=True)
+    )
+    output = tuple(
+        float(np.float32(c / n)) for c, n in zip(cell, output_grid, strict=True)
+    )
+    return spacing, output, cell
+
+
 def check_log(
     text: str,
     width: int,
@@ -42,6 +62,7 @@ def check_log(
 ) -> None:
     """Match the complete IMOD 5.1.12 log for this fixed mode, in order."""
     lines = iter(" ".join(line.split()) for line in text.splitlines() if line.strip())
+    sampling = _sampling(width, height, depth, pitch)
 
     def exact(expected: str) -> None:
         require(
@@ -57,8 +78,8 @@ def check_log(
             len(fields) == 9
             and fields[0] == "Dimensions:"
             and fields[4:6] == ["Pixel", "size:"]
-            and tuple(map(int, fields[1:4])) == shape
-            and all(math.isclose(float(v), pitch, rel_tol=5.01e-4) for v in fields[6:]),
+            and fields[1:4] == list(map(str, shape))
+            and fields[6:] == [f"{value:.4g}" for value in sampling[index]],
             "IMOD log disagrees with dimensions or sampling",
         )
         header = headers[index]
@@ -201,19 +222,11 @@ def layout(b: bytes, size: int, frame: Detector, depth: int) -> None:
         and size == 1024 + 4 * math.prod(grid),
         "unexpected native IMOD volume layout",
     )
+    spacing, _, cell = _sampling(width, height, depth, frame.angpix)
     require(
-        all(
-            math.isclose(actual / n, frame.angpix, rel_tol=1.0e-6)
-            for actual, n in zip(struct.unpack_from("<3f", b, 40), grid, strict=True)
-        )
-        and all(
-            math.isclose(x, y, rel_tol=1.0e-6, abs_tol=1.0e-5)
-            for x, y in zip(
-                struct.unpack_from("<3f", b, 196),
-                (0.0, -depth * frame.angpix / 2, 0.0),
-                strict=True,
-            )
-        ),
+        struct.unpack_from("<3f", b, 40) == cell
+        and struct.unpack_from("<3f", b, 196)
+        == (0.0, float(np.float32(-depth * spacing[0] / 2)), 0.0),
         "native reconstruction pitch or origin differs",
     )
 

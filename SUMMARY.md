@@ -12,7 +12,7 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks the i
 | [2 · Measured data and transfer](#stage-2) | The team tested a 41-view preparation of EMPIAR-10491 TS_1 and project transfer. | [Measured processing](evidence/stage-2/A7/qualification.md) is limited to the documented preparation and eligible external result. The data lack ground truth for absolute hand, accuracy and resolution. |
 | [3 · Persistent execution](#stage-3) | Version 0.3.0 supports a local queue, batch jobs, partial results and selective retries. | Slurm tests used an offline Ubuntu guest with two test users and simulated GPU slots. Physical GPU execution and production clusters remain unverified. |
 
-[Stage 4](docs/stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md) is in development. The [workstation checks](docs/stages/stage-4/baseline.md) distinguish GPU execution from scientific qualification. The released CPU profiles remain unchanged.
+[Stage 4](docs/stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md) is in development. The [workstation checks](docs/stages/stage-4/baseline.md) distinguish GPU execution from scientific qualification. G0 readiness passed on the qualified workstation. The [job metadata guide](docs/stages/stage-4/metadata.md) covers the new snapshot and project upgrade. Back up a working project before using the development code. A new scientific result upgrades its project, which older clients will refuse. The released CPU profiles remain unchanged.
 
 ## Find a guide
 

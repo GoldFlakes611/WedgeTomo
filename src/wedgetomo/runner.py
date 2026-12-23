@@ -183,6 +183,10 @@ def _commit(
                 "INSERT INTO outcomes VALUES(?,?,?)",
                 (ctx.attempt, time.time_ns(), encode(scheduler)),
             )
+        if c.kind != "probe":
+            from . import metadata
+
+            metadata.activate(ctx.root, db)
         rev = uid()
         db.execute(
             "INSERT INTO revisions(id,kind,parent,attempt,metadata) VALUES(?,?,?,?,?)",
@@ -233,6 +237,12 @@ def _commit(
             from .provenance import verify_publication
 
             verify_publication(ctx.root, db, revision)
+        if c.kind != "probe":
+            from .canonical import capture
+
+            result["metadata_snapshot"] = metadata.store(
+                ctx.root, db, capture(db, rev, product.payload)
+            )
         return {**result, "revision": rev}
 
 
@@ -341,6 +351,16 @@ def _run(
             result = _commit(ctx, c, product)
         except (Exception, KeyboardInterrupt) as exc:
             with transaction(root) as db:
+                # The durable decision can precede an interrupted file install.
+                # Entry to the transaction reconciles it before any retry.
+                committed = db.execute(
+                    """SELECT a.job,a.id AS attempt,a.number,a.state,a.detail,r.id AS revision
+                     FROM attempts a JOIN revisions r ON r.attempt=a.id
+                     WHERE a.id=? AND a.state='succeeded'""",
+                    (attempt,),
+                ).fetchone()
+                if committed:
+                    return dict(committed)
                 return finish(
                     db,
                     root,

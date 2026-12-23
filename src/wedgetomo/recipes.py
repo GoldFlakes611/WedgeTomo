@@ -69,6 +69,14 @@ class Import(Record):
         return self
 
 
+class Transfer(Record):
+    source: Name
+    sha256: Sha
+    trusted_digest: bool
+    assets: Name | None
+    inventory_sha256: Sha
+
+
 class Exclude(Record):
     ids: list[Name] = Field(min_length=1)
     reason: Name
@@ -131,6 +139,7 @@ SETTINGS: dict[str, type[Record]] = {
     "measured-imod": Weighted,
     "measured-relion": Unweighted,
     "import": Import,
+    "metadata-import": Transfer,
     "exclude": Exclude,
     "collect": Collection,
     "extract-volume": VolumeIndex,
@@ -141,6 +150,7 @@ FOLDERS = {
     "measured-imod": "ReconstructTomograms",
     "measured-relion": "ReconstructTomograms",
     "import": "Import",
+    "metadata-import": "MetadataImport",
     "exclude": "ExcludeTiltImages",
     "collect": "Collections",
     "extract-volume": "ExtractVolumes",
@@ -153,6 +163,7 @@ class Recipe(Record):
     format: Literal["wedge.job/1"] = "wedge.job/1"
     kind: Literal[
         "import",
+        "metadata-import",
         "exclude",
         "collect",
         "extract-volume",
@@ -189,6 +200,8 @@ class Recipe(Record):
 
     def roles(self) -> dict[str, set[str]]:
         p = self.effective()
+        if self.kind == "metadata-import":
+            return {}
         if self.kind == "import":
             roles: dict[str, set[str]] = {}
             if p["type"] == "mask":

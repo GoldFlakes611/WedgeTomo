@@ -86,6 +86,7 @@ def _measured(p: Import, path: Path) -> tuple[str, Record, dict[str, Path]]:
     meta = {
         "source_profile": series.profile,
         **series_summary(series),
+        "prepared_xy": list(series.prepared_xy),
         "assets": mapping,
         "volumes": [v.model_dump(mode="json") for v in series.volumes],
         "eligibility": {

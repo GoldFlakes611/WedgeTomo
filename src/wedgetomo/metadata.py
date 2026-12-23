@@ -1,0 +1,350 @@
+"""Canonical project records and crash-recoverable job snapshot publication."""
+
+import os
+import re
+import sqlite3
+import stat
+from pathlib import Path
+
+from . import folders, schema, snapshot
+from .geometry import require
+from .science import Member, Source
+from .snapshot import Header, Snapshot, canonical, fingerprint, parse
+from .storage import Record, digest, integrity, one, regular, sync_dir, transaction, uid
+
+
+def _views(revision: str, member: Member) -> list[tuple[object, ...]]:
+    return [
+        (
+            revision,
+            member.series,
+            v.id,
+            v.section,
+            v.acquisition,
+            v.tilt_order,
+            v.effective_deg,
+            v.exclusion,
+        )
+        for v in member.views
+    ]
+
+
+def _identity(db: sqlite3.Connection, revision: str) -> Source:
+    row = one(
+        db,
+        """SELECT p.id,a.job,r.attempt FROM revisions r JOIN attempts a ON r.attempt=a.id
+                CROSS JOIN project p WHERE r.id=? AND a.state='succeeded' AND r.kind!='probe'""",
+        revision,
+    )
+    return Source(
+        project=row["id"], job=row["job"], revision=revision, attempt=row["attempt"]
+    )
+
+
+def load(db: sqlite3.Connection, revision: str, series: str | None = None) -> Snapshot:
+    """Materialize the authoritative values without reading an exported file."""
+    require(schema.has_metadata(db), "project has no canonical metadata yet")
+    row = one(db, "SELECT * FROM science_jobs WHERE revision=?", revision)
+    doc = row["header"]
+    require(fingerprint(doc) == row["sha256"], "canonical header checksum mismatch")
+    header = parse(Header, doc)
+    source = header.provenance.source
+    require(
+        source == _identity(db, revision)
+        and (source.job, source.attempt, header.provenance.execution.operation)
+        == (row["job"], row["attempt"], row["operation"]),
+        "canonical publication identity mismatch",
+    )
+    from .canonical import check_links
+
+    check_links(db, header.provenance)
+    members = {}
+    blocks = {}
+    sql = "SELECT * FROM science_members WHERE revision=?"
+    rows = (
+        db.execute(sql, (revision,))
+        if series is None
+        else db.execute(sql + " AND series=?", (revision, series))
+    )
+    for item in rows:
+        member = parse(Member, item["document"])
+        name = item["series"]
+        require(
+            name == member.series and item["stage"] == member.stage,
+            "inconsistent series index",
+        )
+        views = db.execute(
+            """SELECT * FROM science_views WHERE revision=? AND series=? ORDER BY section""",
+            (revision, name),
+        )
+        require(
+            [tuple(v) for v in views] == _views(revision, member),
+            "inconsistent view index",
+        )
+        refs = db.execute(
+            "SELECT block FROM science_uses WHERE revision=? AND series=? ORDER BY block",
+            (revision, name),
+        )
+        require(
+            tuple(r[0] for r in refs) == member.block_ids(), "inconsistent array index"
+        )
+        members[name] = member
+        for key in member.block_ids():
+            if key not in blocks:
+                stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
+                blocks[key] = snapshot.read_block(key, stored["spec"], stored["data"])
+    result = Snapshot(header, members, blocks)
+    result.validate(series)
+    return result
+
+
+def _location(root: Path, db: sqlite3.Connection, source: Source) -> Path:
+    row = db.execute(
+        "SELECT path FROM job_folders WHERE job=?", (source.job,)
+    ).fetchone()
+    # Legacy P1 jobs may have no browsing directory.
+    name = row[0] if row else f"Metadata/job{source.job:03}"
+    folder = folders._directory(root, source.job, name)
+    dest = folder / "revisions" / source.revision / "job.wtmd"
+    require(
+        all(not d.is_symlink() for d in (dest.parent, dest.parent.parent, dest)),
+        "unsafe metadata destination",
+    )
+    return dest
+
+
+def location(root: Path, db: sqlite3.Connection, row: sqlite3.Row) -> Path:
+    target = _location(root, db, _identity(db, row["revision"]))
+    require(
+        target.relative_to(root).as_posix() == row["path"],
+        "publication location mismatch",
+    )
+    return target
+
+
+def _stage(root: Path, revision: str) -> Path:
+    require(re.fullmatch("[a-f0-9]{32}", revision), "invalid snapshot revision")
+    return root / "runs" / f".{revision}.wtmd"
+
+
+def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
+    """Insert into the same transaction as the revision. Re-read before encoding."""
+    data.validate()
+    head = data.header
+    provenance = head.provenance
+    source = provenance.source
+    revision = source.revision
+    require(
+        db.in_transaction and source == _identity(db, revision),
+        "expected a matching provisional result",
+    )
+    doc = canonical(head)
+    db.execute(
+        "INSERT INTO science_jobs VALUES(?,?,?,?,?,?)",
+        (
+            revision,
+            source.job,
+            source.attempt,
+            provenance.execution.operation,
+            doc,
+            fingerprint(doc),
+        ),
+    )
+    for key, block in data.blocks.items():
+        db.execute(
+            "INSERT INTO science_blocks VALUES(?,?,?) ON CONFLICT(id) DO NOTHING",
+            (key, canonical(block.spec), block.data),
+        )
+    for name, member in data.members.items():
+        db.execute(
+            "INSERT INTO science_members VALUES(?,?,?,?)",
+            (revision, name, member.stage, canonical(member)),
+        )
+        db.executemany(
+            "INSERT INTO science_views VALUES(?,?,?,?,?,?,?,?)",
+            _views(revision, member),
+        )
+        db.executemany(
+            "INSERT INTO science_uses VALUES(?,?,?)",
+            ((revision, name, k) for k in member.block_ids()),
+        )
+    frozen = load(db, revision)
+    require(frozen.equivalent(data), "stored scientific values differ from publication")
+    target = _location(root, db, source)
+    require(not target.exists(), "snapshot already exists")
+    token = uid()
+    stage = _stage(root, token)
+    checksum = snapshot.write(stage, frozen)
+    path = target.relative_to(root).as_posix()
+    db.execute(
+        "INSERT INTO publications VALUES(?,?,?,?)",
+        (revision, path, checksum, stage.stat().st_size),
+    )
+    db.execute("INSERT INTO pending_files VALUES(?,?)", (revision, token))
+    return {
+        "path": path,
+        "sha256": checksum,
+        "members": len(data.members),
+        "blocks": len(data.blocks),
+    }
+
+
+def _file(path: Path, row: sqlite3.Row, *, links: int = 1) -> None:
+    info = path.lstat()
+    require(
+        stat.S_ISREG(info.st_mode)
+        and info.st_nlink == links
+        and info.st_size == row["size"]
+        and digest(path) == row["sha256"],
+        "changed or unsafe snapshot",
+    )
+
+
+def directories(root: Path, target: Path) -> None:
+    d = root
+    for part in target.parent.relative_to(root).parts:
+        d = d / part
+        require(not d.is_symlink(), "unsafe directory in snapshot path")
+        if not d.exists():
+            d.mkdir(mode=0o700)
+            sync_dir(d.parent)
+        require(
+            d.is_dir() and d.stat().st_dev == root.stat().st_dev,
+            "nonlocal snapshot path",
+        )
+
+
+def reconcile(root: Path, db: sqlite3.Connection) -> None:
+    """Under the project lock, complete only a trusted durable pending record.
+
+    Link provides create-if-absent semantics. A crash between link and unlink
+    leaves two names for the same inode, distinguishable from a foreign file.
+    """
+    for pending in list(db.execute("SELECT revision,stage FROM pending_files")):
+        revision = pending[0]
+        row = one(db, "SELECT * FROM publications WHERE revision=?", revision)
+        target = location(root, db, row)
+        stage = _stage(root, pending[1])
+        directories(root, target)
+        if not target.exists():
+            _file(stage, row)
+            require(
+                snapshot.read(stage, expected=row["sha256"]).equivalent(
+                    load(db, revision)
+                ),
+                "pending snapshot disagrees with canonical records",
+            )
+            os.link(stage, target, follow_symlinks=False)
+        if stage.exists() or stage.is_symlink():
+            _file(stage, row, links=2)
+            require(
+                target.samefile(stage), "conflicting publication, preserve both files"
+            )
+            sync_dir(target.parent)
+            stage.unlink()
+            sync_dir(stage.parent)
+        _file(target, row)
+        require(
+            snapshot.read(target, expected=row["sha256"]).equivalent(
+                load(db, revision)
+            ),
+            "published snapshot disagrees with canonical records",
+        )
+        sync_dir(target.parent)
+        db.execute("DELETE FROM pending_files WHERE revision=?", (revision,))
+
+
+def check(db: sqlite3.Connection) -> None:
+    if not schema.has_metadata(db):
+        return
+    require(
+        db.execute("SELECT 1 FROM pending_files").fetchone() is None,
+        "unresolved metadata publication",
+    )
+    require(
+        db.execute("""SELECT r.id FROM revisions r LEFT JOIN publications p ON r.id=p.revision
+                WHERE (r.attempt IS NOT NULL AND r.kind!='probe')!=(p.revision IS NOT NULL)
+                LIMIT 1""").fetchone()
+        is None,
+        "missing or unexpected metadata publication",
+    )
+    for row in db.execute("SELECT revision FROM publications"):
+        load(db, row[0])
+
+
+def listing(root: Path, db: sqlite3.Connection) -> list[Record]:
+    if not schema.has_metadata(db):
+        return []
+    items = []
+    for row in db.execute("SELECT * FROM publications ORDER BY rowid"):
+        target = location(root, db, row)
+        state = "missing"
+        if target.exists():
+            state = (
+                "verified"
+                if regular(target)
+                and target.stat().st_size == row["size"]
+                and digest(target) == row["sha256"]
+                else "damaged"
+            )
+        items.append({**dict(row), "state": state})
+    return items
+
+
+def activate(root: Path, db: sqlite3.Connection) -> None:
+    if schema.has_metadata(db):
+        return
+    from .canonical import capture
+
+    schema.enable_metadata(db)
+    rows = list(
+        db.execute(
+            "SELECT id FROM revisions WHERE attempt IS NOT NULL AND kind!='probe' ORDER BY rowid"
+        )
+    )
+    for row in rows:
+        store(root, db, capture(db, row[0]))
+    integrity(db)
+
+
+def migrate(root: Path, *, preview: bool = False) -> Record:
+    root = root.resolve(strict=True)
+    with transaction(root, reading=preview) as db:
+        initial = schema.version_number(db)
+        target = (
+            initial if schema.has_metadata(db) else initial + schema.METADATA_OFFSET
+        )
+        count = one(
+            db,
+            "SELECT count(*) FROM revisions WHERE attempt IS NOT NULL AND kind!='probe'",
+        )[0]
+        if not preview:
+            activate(root, db)
+        return {
+            "preview": preview,
+            "from": initial,
+            "to": target,
+            "scientific_revisions": count,
+        }
+
+
+def inspect(
+    root: Path,
+    revision: str | None = None,
+    series: str | None = None,
+    *,
+    recover: bool = False,
+) -> Record:
+    root = root.resolve(strict=True)
+    with transaction(root, reading=not recover) as db:
+        if revision is not None:
+            data = load(db, revision, series)
+            return {
+                **data.export(),
+                "loaded_blocks": len(data.blocks),
+                "availability": {
+                    a.path: snapshot.status(root, a) for a in data.assets()
+                },
+            }
+        check(db)
+        return {"publications": listing(root, db)}

@@ -150,16 +150,22 @@ QUEUE = (
 
 def enroll(db: sqlite3.Connection) -> None:
     """Run in the coordinator's transaction after checking exclusive ownership."""
-    if db.execute("PRAGMA user_version").fetchone()[0] == VERSION:
+    version = version_number(db)
+    if version in (VERSION, VERSION + METADATA_OFFSET):
         for statement in QUEUE:
             db.execute(statement)
-        db.execute(f"PRAGMA user_version={MANAGED_VERSION}")
+        db.execute(f"PRAGMA user_version={version + 1}")
 
 
 def managed(db: sqlite3.Connection) -> bool:
     return bool(
         db.execute("PRAGMA user_version").fetchone()[0]
-        in (MANAGED_VERSION, SCHEDULED_VERSION)
+        in (
+            MANAGED_VERSION,
+            SCHEDULED_VERSION,
+            MANAGED_VERSION + METADATA_OFFSET,
+            LAST_VERSION,
+        )
     )
 
 
@@ -270,7 +276,7 @@ BATCH = (
 
 
 def scheduled(db: sqlite3.Connection) -> bool:
-    return bool(db.execute("PRAGMA user_version").fetchone()[0] == SCHEDULED_VERSION)
+    return bool(version_number(db) in (SCHEDULED_VERSION, LAST_VERSION))
 
 
 def enable_batches(db: sqlite3.Connection) -> None:
@@ -279,7 +285,7 @@ def enable_batches(db: sqlite3.Connection) -> None:
     if not scheduled(db):
         for statement in BATCH:
             db.execute(statement)
-        db.execute(f"PRAGMA user_version={SCHEDULED_VERSION}")
+        db.execute(f"PRAGMA user_version={version_number(db) + 1}")
 
 
 def scheduled_attempt(db: sqlite3.Connection, attempt: str) -> bool:
@@ -329,3 +335,69 @@ def boundary(db: sqlite3.Connection, job: int) -> int:
             "SELECT COALESCE(MAX(through_number),0) FROM job_resets WHERE job=?", (job,)
         ).fetchone()[0]
     )
+
+
+# Versions 6, 7 and 8 retain the exact scheduling state of versions 3, 4 and 5.
+# A pre-metadata writer must refuse a project once it owns these records.
+METADATA_OFFSET = 3
+LAST_VERSION = SCHEDULED_VERSION + METADATA_OFFSET
+METADATA = (
+    """CREATE TABLE science_jobs(
+        revision TEXT PRIMARY KEY NOT NULL REFERENCES revisions(id),
+        job INTEGER NOT NULL REFERENCES jobs(id), attempt TEXT NOT NULL UNIQUE REFERENCES attempts(id),
+        operation TEXT NOT NULL, header TEXT NOT NULL, sha256 TEXT NOT NULL CHECK(length(sha256)=64))""",
+    """CREATE TABLE science_members(
+        revision TEXT NOT NULL REFERENCES science_jobs(revision), series TEXT NOT NULL,
+        stage TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY(revision,series))""",
+    "CREATE INDEX science_by_series ON science_members(series,stage,revision)",
+    """CREATE TABLE science_views(
+        revision TEXT NOT NULL, series TEXT NOT NULL, view_id TEXT NOT NULL, section INTEGER NOT NULL,
+        acquisition INTEGER, tilt_order INTEGER NOT NULL, angle_deg REAL NOT NULL, exclusion TEXT,
+        PRIMARY KEY(revision,series,view_id),
+        FOREIGN KEY(revision,series) REFERENCES science_members(revision,series))""",
+    """CREATE TABLE science_blocks(
+        id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=64), spec TEXT NOT NULL, data BLOB NOT NULL)""",
+    """CREATE TABLE science_uses(
+        revision TEXT NOT NULL, series TEXT NOT NULL, block TEXT NOT NULL REFERENCES science_blocks(id),
+        PRIMARY KEY(revision,series,block),
+        FOREIGN KEY(revision,series) REFERENCES science_members(revision,series))""",
+    """CREATE TABLE publications(
+        revision TEXT PRIMARY KEY NOT NULL REFERENCES science_jobs(revision),
+        path TEXT NOT NULL UNIQUE, sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+        size INTEGER NOT NULL CHECK(size>0))""",
+    """CREATE TABLE pending_files(
+        revision TEXT PRIMARY KEY NOT NULL REFERENCES publications(revision),
+        stage TEXT NOT NULL UNIQUE CHECK(length(stage)=32))""",
+    *(
+        f"""CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
+        BEGIN SELECT RAISE(ABORT,'immutable {table}'); END"""
+        for table in (
+            "science_jobs",
+            "science_members",
+            "science_views",
+            "science_blocks",
+            "science_uses",
+            "publications",
+        )
+        for op in ("UPDATE", "DELETE")
+    ),
+)
+
+
+def version_number(db: sqlite3.Connection) -> int:
+    return int(db.execute("PRAGMA user_version").fetchone()[0])
+
+
+def has_metadata(db: sqlite3.Connection) -> bool:
+    return VERSION + METADATA_OFFSET <= version_number(db) <= LAST_VERSION
+
+
+def enable_metadata(db: sqlite3.Connection) -> None:
+    if has_metadata(db):
+        return
+    version = version_number(db)
+    if not db.in_transaction or not VERSION <= version <= SCHEDULED_VERSION:
+        raise ValueError("metadata migration requires an active project transaction")
+    for sql in METADATA:
+        db.execute(sql)
+    db.execute(f"PRAGMA user_version={version + METADATA_OFFSET}")

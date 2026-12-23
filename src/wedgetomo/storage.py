@@ -123,7 +123,7 @@ def check_db(db: sqlite3.Connection, identity: str) -> int:
         "not a Wedge database",
     )
     version = int(db.execute("PRAGMA user_version").fetchone()[0])
-    require(1 <= version <= schema.SCHEDULED_VERSION, f"unsupported schema {version}")
+    require(1 <= version <= schema.LAST_VERSION, f"unsupported schema {version}")
     require(
         [r[0] for r in db.execute("SELECT id FROM project")] == [identity],
         "project identity mismatch",
@@ -247,7 +247,32 @@ def transaction(root: Path, *, reading: bool = False) -> Iterator[sqlite3.Connec
                 integrity(db)
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")
+            if (
+                schema.has_metadata(db)
+                and db.execute("SELECT 1 FROM pending_files LIMIT 1").fetchone()
+            ):
+                from .metadata import reconcile
+
+                require(
+                    not reading,
+                    "pending metadata publication, run metadata recover first",
+                )
+                reconcile(root, db)
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
             yield db
+            if (
+                not reading
+                and schema.has_metadata(db)
+                and db.execute("SELECT 1 FROM pending_files LIMIT 1").fetchone()
+            ):
+                from .metadata import reconcile
+
+                # The journaled row becomes durable first. The coordinator lock
+                # spans both transactions. A future writer repairs a lost reply.
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
+                reconcile(root, db)
 
 
 def artifact_path(root: Path, revision: str, role: str) -> Path:

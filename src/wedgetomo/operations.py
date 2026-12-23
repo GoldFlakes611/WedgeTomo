@@ -267,7 +267,7 @@ def preview(root: Path, c: jobs.Definition, output: str | None = None) -> Record
         if key in data
     }
     excluded = data.get("excluded", {})
-    if members:
+    if members and c.kind == "collect":
         members_meta = [
             v["metadata"]
             for role, v in plan["inherited"].items()

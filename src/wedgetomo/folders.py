@@ -89,14 +89,25 @@ def _marker(db: sqlite3.Connection, job: int) -> bytes:
 
 
 def ensure(
-    root: Path, db: sqlite3.Connection, job: int, *, create: bool = False
+    root: Path,
+    db: sqlite3.Connection,
+    job: int,
+    *,
+    create: bool = False,
+    restoring: bool = False,
 ) -> Path:
     target = _directory(root, job, path(db, job))
     marker = target / "job.json"
     expected = _marker(db, job)
     if create or not target.exists():
         target.parent.mkdir(mode=0o700, exist_ok=True)
-        target.mkdir(mode=0o700)
+        if restoring and target.exists():
+            require(
+                {p.name for p in target.iterdir()} == {"revisions"},
+                "unexpected restored job folder",
+            )
+        else:
+            target.mkdir(mode=0o700)
         with marker.open("xb") as f:
             f.write(expected)
             f.flush()
@@ -211,7 +222,7 @@ def rebuild(root: Path) -> None:
     """Run only on a newly restored project. No native software required."""
     with transaction(root) as db:
         for (job,) in db.execute("SELECT job FROM job_folders ORDER BY job"):
-            ensure(root, db, job, create=True)
+            ensure(root, db, job, create=True, restoring=True)
             for (number,) in db.execute(
                 "SELECT number FROM attempts WHERE job=? ORDER BY number", (job,)
             ):

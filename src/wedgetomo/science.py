@@ -295,6 +295,7 @@ class Exposure(Record):
     transform: Mapping | None = None
     transform_state: Status = "unknown"
     projection_A: tuple[float, ...] | None = None
+    reported_defocus_A: float | None = None
     focus: Focus | None = None
     confidence: Fraction | None = None
 
@@ -481,6 +482,9 @@ class Member(Record):
                 "empty view ledger or frame",
             )
         if self.views:
+            require(
+                self.frame and self.included, "views require a detector and selection"
+            )
             self._ledger(files)
         if self.stack is not None:
             require(
@@ -499,6 +503,15 @@ class Member(Record):
                 self.aligned in files and files[self.aligned].kind == "aligned",
                 "missing aligned stack",
             )
+        if self.stage in ("acquisition", "movies", "views", "unaligned"):
+            require(
+                not self.aligned
+                and not any(v.transform for v in self.views)
+                and "alignment" not in self.applied("unweighted"),
+                "alignment history requires a fitted or resampled stage",
+            )
+        if self.stage in ("acquisition", "movies", "views"):
+            require(self.stack is None, "unexpected stack in per-file stage")
         if self.stage == "unaligned":
             require(
                 self.stack
@@ -507,6 +520,11 @@ class Member(Record):
                 "expected unaligned stack",
             )
         if self.stage == "fitted":
+            require(
+                ("alignment" in self.applied("unweighted"))
+                == (self.aligned is not None),
+                "alignment resampling and output disagree",
+            )
             require(
                 self.stack and all(v.transform for v in self.views if not v.exclusion),
                 "fitted series requires source pixels and transforms",
@@ -552,6 +570,7 @@ class Member(Record):
         n = len(self.views)
         _unique(tuple(v.id for v in self.views), "view identity")
         _unique(tuple(v.exposure for v in self.views), "exposure identity")
+        _unique(tuple(v.image for v in self.views if v.image), "view asset assignment")
         _unique(tuple(v.frames.movie for v in self.views if v.frames), "movie identity")
         require(
             [v.section for v in self.views] == list(range(n)),
@@ -571,13 +590,15 @@ class Member(Record):
             )
             acquired = sorted(self.views, key=lambda v: v.acquisition or 0)
             _unique(tuple(str(v.acquisition) for v in acquired), "acquisition order")
-            for last, current in zip(acquired, acquired[1:], strict=False):
-                if last.prior_e_A2 is not None and current.prior_e_A2 is not None:
-                    floor = last.prior_e_A2 + (last.dose_e_A2 or 0)
+            minimum = 0.0
+            for current in acquired:
+                if current.prior_e_A2 is not None:
                     require(
-                        current.prior_e_A2 + max(1e-6, 1e-6 * floor) >= floor,
+                        current.prior_e_A2 + max(1e-6, 1e-6 * minimum) >= minimum,
                         "decreasing or omitted exposure",
                     )
+                    minimum = current.prior_e_A2
+                minimum += current.dose_e_A2 or 0.0
         for view in self.views:
             if view.image is not None:
                 require(
@@ -613,7 +634,7 @@ class Member(Record):
 
 class Source(Record):
     project: Identity
-    job: Size
+    job: Annotated[int, Field(gt=0, lt=2**63)]
     revision: Identity
     attempt: Identity
 
@@ -686,10 +707,16 @@ class Provenance(Record):
     pins: tuple[Pin, ...]
     outputs: tuple[Resource, ...]
     transferred_from: tuple[Source, ...] = ()
+    upstream: tuple[Execution, ...] = ()
+    upstream_pins: tuple[tuple[Pin, ...], ...] = ()
     missing: tuple[Missing, ...] = ()
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
+        require(
+            len(self.transferred_from) == len(self.upstream) == len(self.upstream_pins),
+            "incomplete transfer lineage",
+        )
         _unique(tuple(x.role for x in self.pins), "input role")
         _unique(tuple(x.role for x in self.outputs), "output role")
         _unique(tuple(x.series for x in self.missing), "missing series")

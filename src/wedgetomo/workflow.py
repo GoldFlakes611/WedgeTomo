@@ -150,7 +150,11 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
             parent = inherited["alignment"]
             recheck_alignment(root, parent, adapter.series(root, parent))
         return adapter.plan(root, inherited, launch=launch)
-    if c.kind == "import":
+    if c.kind == "metadata-import":
+        from .transfer import plan as transfer_plan
+
+        result = transfer_plan(c)
+    elif c.kind == "import":
         if "reference" in inherited:
             ref = inherited["reference"]
             retained_grid(root, ref["revision"], "reference.mrc", ref["metadata"])
@@ -178,6 +182,10 @@ def execute(ctx: Execution, c: Recipe) -> Product:
         from .adapters import resolve
 
         return resolve(c).execute(ctx)
+    if c.kind == "metadata-import":
+        from .transfer import execute as import_metadata
+
+        return import_metadata(ctx, c)
     p = ctx.plan["product"]
     files = {key: Path(value) for key, value in p.get("files", {}).items()}
     for role, path in files.items():
@@ -254,7 +262,11 @@ def validate(
     ctx: Execution, db: sqlite3.Connection, rev: str, c: Recipe, product: Product
 ) -> None:
     """Run inside the provisional success transaction, after the last managed copy."""
-    if c.kind in MEASURED:
+    if c.kind == "metadata-import":
+        from .transfer import validate as validate_transfer
+
+        validate_transfer(ctx, c, product)
+    elif c.kind in MEASURED:
         from .adapter_io import verify_proof
 
         verify_proof(ctx, product)

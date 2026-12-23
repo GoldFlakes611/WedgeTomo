@@ -110,9 +110,29 @@ def inventory(root):
             "project jobs attempts revisions artifacts external_refs series exposures logs sqlite_sequence".split()
         )
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        check(version in (2, 3), "unexpected schema version")
-        if version == 3:
+        check(version in (2, 3, 6), "unexpected schema version")
+        if version in (3, 6):
             allowed |= NEW_TABLES
+        if version == 6:
+            allowed.update(
+                "science_jobs science_members science_views science_blocks science_uses publications pending_files".split()
+            )
+            check(
+                not db.execute("SELECT 1 FROM pending_files").fetchone(),
+                "unfinished publication",
+            )
+            for rid, relative, sha, size in db.execute("SELECT * FROM publications"):
+                published = root / relative
+                check(
+                    published.resolve() == published
+                    and published.is_relative_to(root)
+                    and published.parts[-3:] == ("revisions", rid, "job.wtmd")
+                    and published.is_file()
+                    and published.stat().st_size == size
+                    and digest(published) == sha,
+                    "invalid job metadata",
+                )
+
         check(tables == allowed, "unexpected schema")
         rows = {
             key: db.execute(f'SELECT * FROM "{key}" ORDER BY rowid').fetchall()

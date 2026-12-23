@@ -343,6 +343,7 @@ def run(stage: Stage, parent: Record, source: Series, raw: Pixels) -> Product:
     stage.record("record.json", measured.model_dump(mode="json"))
     metadata = {
         **imports.series_summary(measured),
+        "prepared_xy": list(measured.prepared_xy),
         "source_profile": measured.profile,
         "native_profile": ts1.ALIGNED_PROFILE,
         "verified_by": catalog.INTAKE,

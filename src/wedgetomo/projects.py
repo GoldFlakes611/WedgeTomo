@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from itertools import zip_longest
 from pathlib import Path
 
-from . import schema
+from . import metadata, schema, snapshot
 from .authority import ManagedProject
 from .catalog import check_history
 from .geometry import require
@@ -58,6 +58,7 @@ def inspect(root: Path) -> Record:
     with _inspection(root) as db:
         integrity(db)
         check_history(db)
+        metadata.check(db)
         schema.check_queue(db)
         items = [
             {**dict(r), "status": availability(root, r)}
@@ -89,6 +90,11 @@ def inspect(root: Path) -> Record:
             ],
             "artifacts": items,
             "external": external,
+            **(
+                {"snapshots": metadata.listing(root, db)}
+                if schema.has_metadata(db)
+                else {}
+            ),
         }
 
 
@@ -230,6 +236,19 @@ def _assets(db: sqlite3.Connection, source: Path, dest: Path) -> int:
             availability(dest, item) == "available",
             f"retained copy changed before completion: {item['role']}",
         )
+    if schema.has_metadata(db):
+        metadata.check(db)
+        for row in db.execute("SELECT * FROM publications"):
+            original = metadata.location(source, db, row)
+            target = metadata.location(dest, db, row)
+            metadata.directories(dest, target)
+            _copy(original, target, row["sha256"])
+            require(
+                snapshot.read(target, expected=row["sha256"]).equivalent(
+                    metadata.load(db, row["revision"])
+                ),
+                "backup publication differs from authoritative values",
+            )
     return count
 
 
@@ -269,6 +288,7 @@ def backup(root: Path, dest: Path) -> Record:
         )
         integrity(db)
         check_history(db)
+        metadata.check(db)
         schema.check_queue(db)
         schema.require_empty_queue(db)
         _destination(root, dest)

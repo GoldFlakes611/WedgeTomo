@@ -12,8 +12,11 @@ from pathlib import Path
 
 from . import __version__, diagnostics, process_guard
 from .bundle import parse_json
+from .fields import Block
 from .geometry import require
 from .jobs import PRIMARY, Config
+from .science import Execution as ScientificExecution
+from .science import Member, Missing, Pin, Source
 from .storage import Record, digest, encode, one, regular, transaction, verified
 
 
@@ -37,10 +40,24 @@ def probe_plan(config: Config, attempt: str) -> Record:
 
 
 @dataclass(frozen=True)
+class Payload:
+    """Validated scientific values, kept out of command plans and process logs."""
+
+    members: tuple[Member, ...]
+    blocks: dict[str, Block]
+    missing: tuple[Missing, ...] = ()
+    transferred_from: tuple[Source, ...] = ()
+    upstream: tuple[ScientificExecution, ...] = ()
+    upstream_pins: tuple[tuple[Pin, ...], ...] = ()
+    execution: ScientificExecution | None = None
+
+
+@dataclass(frozen=True)
 class Product:
     kind: str
     metadata: Record
     files: dict[str, Path]
+    payload: Payload | None = None
     hashes: dict[str, str] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:

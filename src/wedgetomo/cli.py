@@ -14,6 +14,7 @@ from . import (
     diagnostics,
     job_cli,
     master_cli,
+    metadata_cli,
     operations,
     projects,
     series,
@@ -46,6 +47,11 @@ def parser() -> argparse.ArgumentParser:
         "--measured",
         action="store_true",
         help="include the measured IMOD patch tracking programs",
+    )
+    metadata_cli.add(
+        commands.add_parser(
+            "metadata", help="read and transfer scientific job snapshots"
+        )
     )
     measured = commands.add_parser(
         "inspect-measured", help="validate measured v1 JSON without importing"
@@ -121,6 +127,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "metadata":
+        return metadata_cli.dispatch(a)
     if a.command == "batch":
         return batch_cli.dispatch(a)
     if a.command == "master":

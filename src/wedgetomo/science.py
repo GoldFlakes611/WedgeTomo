@@ -3,11 +3,12 @@
 import math
 import re
 from collections.abc import Mapping as Index
+from datetime import datetime
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from . import mdoc
+from . import calibration, mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
@@ -451,6 +452,12 @@ class Exposure(Record):
             self.motion is None or self.frames is not None,
             "motion lacks frame identities",
         )
+        if self.acquired_local is not None:
+            stamp = datetime.fromisoformat(self.acquired_local)
+            require(
+                stamp.tzinfo is None and stamp.isoformat() == self.acquired_local,
+                "expected local ISO acquisition timestamp",
+            )
         if self.projection_A is not None:
             require(
                 len(self.projection_A) == 8
@@ -552,6 +559,7 @@ class Member(Record):
     frame: Detector | None = None
     acquisition: Acquisition | None = None
     fit: Fit | None = None
+    p1_reference_A: tuple[Point, ...] = ()
     unlocated: tuple[Unlocated, ...] = ()
     hand_evidence: tuple[HandEvidence, ...] = ()
     density: Density | None = None
@@ -609,6 +617,8 @@ class Member(Record):
                 field.check(blocks[field.block].spec)
             if view.motion and view.frames:
                 view.motion.check(blocks[view.motion.block].spec, view.frames)
+        if self.p1_reference_A:
+            calibration.check_tracks(self, blocks)
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -712,8 +722,12 @@ class Member(Record):
                 unlocated or any(v.transform for v in self.views),
                 "fit lacks transforms",
             )
-            if self.fit.model == "global-rigid-fixed-tilts":
-                theta = math.radians(-self.fit.axis_deg)
+            if self.fit.model in ("translation", "global-rigid-fixed-tilts"):
+                theta = (
+                    0.0
+                    if self.fit.model == "translation"
+                    else math.radians(-self.fit.axis_deg)
+                )
                 c, sn = math.cos(theta), math.sin(theta)
                 for v in self.views:
                     require(
@@ -972,6 +986,11 @@ class Member(Record):
                 and self.volume.axes_crs == (1, 2, 3),
                 "density and volume grid disagree",
             )
+        if self.p1_reference_A or any(
+            m.population in ("P1 dark landmarks", "projected P1 landmarks")
+            for m in self.metrics
+        ):
+            calibration.check(self)
         if self.stage == "context":
             require(self.gaps, "context record requires declared limitations")
         return self
@@ -1000,6 +1019,11 @@ class Member(Record):
             )
             acquired = sorted(self.views, key=lambda v: v.acquisition or 0)
             _unique(tuple(str(v.acquisition) for v in acquired), "acquisition order")
+            known = [v.acquired_local for v in acquired if v.acquired_local]
+            require(
+                all(a < b for a, b in zip(known, known[1:], strict=False)),
+                "ambiguous acquisition timestamps or chronology",
+            )
             mdoc.check_dose(
                 (v.acquisition or 0, v.prior_e_A2, v.dose_e_A2) for v in acquired
             )

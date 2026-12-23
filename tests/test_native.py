@@ -12,7 +12,16 @@ import mrcfile
 import numpy as np
 import pytest
 
-from wedgetomo import alignment, jobs, metadata, native, runner, series, storage
+from wedgetomo import (
+    alignment,
+    jobs,
+    metadata,
+    native,
+    runner,
+    science,
+    series,
+    storage,
+)
 from wedgetomo.alignment import Solution
 from wedgetomo.comparison import compare
 from wedgetomo.execution import Execution
@@ -213,6 +222,52 @@ def test_pair_and_lineage(project, aligned):
         assert metrics["max_distance_A"]["value"] == report[engine]["max_distance_A"]
         assert metrics["min_contrast"]["value"] == report[engine]["min_contrast"]
         assert member["volume"]["landmarks_A"] == report[engine]["positions_A"]
+        assert len(member["p1_reference_A"]) == 12
+        for edit in (
+            "axis",
+            "landmark",
+            "missing",
+            "turn",
+            "count",
+            "direction",
+            "origin",
+            "pitch",
+            "fit",
+            "worst",
+        ):
+            copy = json.loads(json.dumps(member))
+            by_name = {x["name"]: x for x in copy["metrics"]}
+            first = copy["views"][0]
+            if edit == "axis":
+                by_name["max_x_A"]["value"] = 60.0
+            if edit == "landmark":
+                copy["volume"]["landmarks_A"][0][1] += 1.0
+            if edit == "turn":
+                first["transform"]["rigid"]["matrix"] = [0.0, -1.0, 1.0, 0.0]
+            if edit == "missing":
+                first.update(transform=None, transform_state="absent")
+            if edit == "count":
+                by_name["max_y_A"]["count"] = 1
+            if edit == "direction":
+                copy["volume"]["axes_crs"][0] = -1
+            if edit == "origin":
+                copy["volume"]["origin_A"][0] += 10.0
+            if edit == "pitch":
+                copy["volume"]["voxel_A"][0] = 5.0
+            if edit == "fit":
+                copy["fit"]["axis_deg"] = 90.0
+            if edit == "worst":
+                by_name["max_z_A"]["worst"] = [12]
+            with pytest.raises(ValueError):
+                science.Member.model_validate_json(json.dumps(copy))
+        with storage.transaction(project, reading=True) as db:
+            loaded = metadata.load(db, rid)
+        changed = json.loads(json.dumps(member))
+        changed["views"][0]["transform"]["rigid"]["shift_px"][0] += 0.01
+        with pytest.raises(ValueError, match="translation error"):
+            science.Member.model_validate_json(json.dumps(changed)).check_blocks(
+                loaded.blocks
+            )
         if engine == "imod":
             assert (
                 value["header"]["provenance"]["execution"]["commands"][0]["stdin"]

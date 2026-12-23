@@ -59,6 +59,7 @@ src/wedgetomo/authority.py
 src/wedgetomo/batch_cli.py
 src/wedgetomo/batches.py
 src/wedgetomo/bundle.py
+src/wedgetomo/calibration.py
 src/wedgetomo/canonical.py
 src/wedgetomo/catalog.py
 src/wedgetomo/cli.py

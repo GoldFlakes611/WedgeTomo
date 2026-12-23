@@ -225,6 +225,7 @@ def _calibration(
         stage="fitted",
         assets=(*artifacts(db, rid), *outputs),
         frame=raw,
+        p1_reference_A=tuple(tuple(p) for p in original["landmarks_A"]),
         views=tuple(views),
         axis_deg=original["axis_deg"],
         stack="raw.mrc",
@@ -802,7 +803,17 @@ def _acquisition_context(
         return
     raw = m["source_profile"] == "wedge.serialem-mdoc/1"
     if raw:
-        name = m["series_id"] + ".mrc.mdoc"
+        # ImageFile must match the original spelling, including .MRC. Only
+        # recover its basename from the frozen attempt. Re-open managed bytes.
+        plan = one(
+            db,
+            """SELECT a.snapshot FROM attempts a
+                     JOIN revisions r ON r.attempt=a.id WHERE r.id=?""",
+            rid,
+        )
+        params = json.loads(plan["snapshot"])["requested"]["parameters"]
+        require(params.get("sha256") == m["mdoc_sha256"], "MDOC source pin changed")
+        name = Path(params["source"]).name
         role = "source.mdoc"
         pitch = m["angpix"]
     else:

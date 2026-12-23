@@ -905,7 +905,37 @@ def test_rounded_dose_and_original_readouts_follow_pinned_acquisition(project, i
             v.frames.group_dose(1) == 1 and v.dose_e_A2 == 2 and v.acquired_local
             for v in check.views
         )
+        a, b = member["views"][:2]
+        first, second = a["acquired_local"], b["acquired_local"]
+        assert first > second
+        for left, right in (
+            (first, first),
+            (second, first),
+            ("2026-02-30T01:21:01", second),
+        ):
+            a["acquired_local"], b["acquired_local"] = left, right
+            with pytest.raises(ValueError):
+                science.Member.model_validate_json(json.dumps(member))
+        a["acquired_local"], b["acquired_local"] = first, second
         for view in member["views"]:
             view["prior_e_A2"] = [1000, 1001.9995, 1004, 1006][view["acquisition"] - 1]
         with pytest.raises(ValueError, match="prior dose"):
             science.Member.model_validate_json(json.dumps(member))
+
+
+@pytest.mark.parametrize("extension", ["MRC", "mRc"])
+def test_acquisition_recovers_original_imagefile_case(project, inputs, extension):
+    path = inputs / "raw/metadata/toy.mrc.mdoc"
+    renamed = path.rename(path.with_name(f"toy.{extension}.mdoc"))
+    with pytest.raises(ValueError, match="ImageFile and MDOC"):
+        stage(project, renamed, "acquisition", preview=True)
+    renamed.write_text(
+        renamed.read_text().replace(
+            "ImageFile = toy.mrc", f"ImageFile = toy.{extension}"
+        )
+    )
+    assert stage(project, renamed, "acquisition", preview=True)["included"] == 4
+    saved = stage(project, renamed, "acquisition")
+    assert saved["state"] == "succeeded"
+    member = metadata.inspect(project, saved["revision"])["members"]["toy"]
+    assert all(v["acquired_local"] for v in member["views"])

@@ -10,6 +10,7 @@ import math
 import sqlite3
 import zlib
 from contextlib import closing
+from decimal import Decimal, localcontext
 from pathlib import Path
 
 import numpy as np
@@ -98,9 +99,27 @@ def map_point(db, view, xy, inverse):
             and spec["unit"] == "Å"
             and list(grid.shape) == [*local["shape_yx"], 2]
         )
-        u, v = (point - np.array(local["start_A"])) / local["step_A"]
         ny, nx, _ = grid.shape
-        need(0 <= u <= nx - 1 and 0 <= v <= ny - 1)
+        start = np.array(local["start_A"])
+        step = np.array(local["step_A"])
+        last = np.array([nx - 1, ny - 1])
+        # Independent high-precision evaluation. A binary64 coefficient may
+        # require over a thousand decimal places for its exact expansion.
+        bounds = np.empty((2, 2))
+        with localcontext() as ctx:
+            ctx.prec = 1600
+            scale = Decimal(source["angpix"])
+            for k in range(2):
+                first = Decimal(local["start_A"][k])
+                end = first + int(last[k]) * Decimal(local["step_A"][k])
+                mid = Decimal(source["xy"][k] - 1) / 2
+                bounds[:, k] = [float((a + scale * mid) / scale) for a in (first, end)]
+        need(np.isfinite(bounds).all() and np.all(bounds[0] < bounds[1]))
+        need(np.all(xy >= bounds[0]) and np.all(xy <= bounds[1]))
+        # Preserve both closed endpoints, even if normalization by a decimal
+        # knot spacing would place the last knot above its integer index.
+        ij = np.clip((point - start) / step, 0, last)
+        u, v = np.where(xy == bounds[0], 0, np.where(xy == bounds[1], last, ij))
         # The full tent basis provides an independent sum, including endpoints.
         wx = np.maximum(1 - abs(u - np.arange(nx)), 0)
         wy = np.maximum(1 - abs(v - np.arange(ny)), 0)

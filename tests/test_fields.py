@@ -157,3 +157,77 @@ def test_block_resource_limits_and_trailing_streams():
     )
     with pytest.raises(ValueError, match="nonfinite"):
         Block(spec, raw).decode()
+
+
+@pytest.mark.parametrize(
+    "start,step",
+    [
+        (-181.4, 31.7),
+        (-129.75, 5.3),
+        (-85.3, 85.3),
+        (0.7, 15.8),
+        (-8.7, 26.3),
+        (-1.17, 10.92),
+        (-0.359, 10.248),
+    ],
+)
+def test_closed_domain_in_queried_frame(start, step):
+    import runpy
+    from pathlib import Path
+
+    grid = np.arange(12, dtype="<f8").reshape((2, 3, 2)) - 2.25
+    block = Block.pack(grid, ("y", "x", "xy"), "Å")
+    field = Displacement(
+        block=block.spec.id,
+        start_A=(start, -80.0),
+        step_A=(step, 160.0),
+        shape_yx=(2, 3),
+    )
+    model = mapping((160, 162), field)
+    reader = runpy.run_path(
+        str(Path(__file__).parents[1] / "scripts/stage4/read_wtmd.py")
+    )["map_point"]
+    reader.__globals__["array"] = lambda db, key: (
+        block.spec.model_dump(mode="json"),
+        grid,
+    )
+    view = {"transform_state": "known", "transform": model.model_dump(mode="json")}
+    for col in (0, 2):
+        for row in (0, 1):
+            x = start + col * step
+            y = row * 160.0 - 80.0
+            u, v = model.source.index(x, y)
+            if start == -129.75 and col == 2:
+                # The exact binary endpoint is representable in index coordinates.
+                # An intermediate rounding to Å would move it one ULP inward.
+                u = 31.84
+            delta = grid[row, col]
+            assert field.at((x, y), block) == tuple(delta)
+            predicted = (
+                complex(x, y) * np.exp(1j * np.deg2rad(17)) + complex(*delta)
+            ) / 2.5
+            expected = (79.875 + predicted.real, 79.375 + predicted.imag)
+            assert model.forward(u, v, block) == pytest.approx(
+                expected, abs=4.0e-11, rel=0
+            )
+            assert reader(None, view, (u, v), False) == pytest.approx(
+                expected, abs=4.0e-11, rel=0
+            )
+            outside = math.nextafter(u, math.inf if col else -math.inf)
+            with pytest.raises(ValueError, match="outside"):
+                model.forward(outside, v, block)
+            with pytest.raises(ValueError):
+                reader(None, view, (outside, v), False)
+            with pytest.raises(ValueError, match="outside"):
+                field.at((math.nextafter(x, math.inf if col else -math.inf), y), block)
+
+
+@pytest.mark.parametrize("start,step", [(1e20, 0.5), (0.0, 1e308)])
+def test_invalid_domain_range_rejected(start, step):
+    with pytest.raises(ValueError, match="representable"):
+        Displacement(
+            block="0" * 64,
+            start_A=(start, -80.0),
+            step_A=(step, 160.0),
+            shape_yx=(2, 3),
+        )

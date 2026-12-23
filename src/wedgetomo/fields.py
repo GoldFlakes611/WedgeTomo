@@ -5,6 +5,8 @@ import json
 import math
 import zlib
 from dataclasses import dataclass
+from fractions import Fraction
+from functools import lru_cache
 from typing import Annotated, Literal, Self
 
 import numpy as np
@@ -128,6 +130,25 @@ class Detector(Record):
         return x_A / self.angpix + (x - 1) / 2, y_A / self.angpix + (y - 1) / 2
 
 
+@lru_cache(maxsize=2048)
+def _limits(
+    first: float, step: float, count: int, pitch: float = 1.0, size: int = 1
+) -> Pair:
+    # Compute in exact binary rationals, then round once to the caller's
+    # coordinate representation. Subtracting two rounded physical values can
+    # otherwise exclude an exact corner or admit a point just past it.
+    origin = Fraction(first)
+    end = origin + (count - 1) * Fraction(step)
+    center = Fraction(size - 1, 2)
+    try:
+        lower = float(origin / Fraction(pitch) + center)
+        upper = float(end / Fraction(pitch) + center)
+    except OverflowError as exc:
+        raise ValueError("displacement knots are not representable") from exc
+    require(lower < upper, "displacement knots are not representable")
+    return lower, upper
+
+
 class Displacement(Record):
     """Forward displacement in Å at regularly spaced, inclusive XY knots."""
 
@@ -144,7 +165,38 @@ class Displacement(Record):
     @model_validator(mode="after")
     def domain_size(self) -> Self:
         require(min(self.shape_yx) >= 2, "field needs two or more knots per axis")
+        for first, delta, n in zip(
+            self.start_A, self.step_A, reversed(self.shape_yx), strict=True
+        ):
+            _, end = _limits(first, delta, n)
+            require(
+                math.isfinite(end) and first + delta > first and end - delta < end,
+                "displacement knots are not representable",
+            )
         return self
+
+    def point(self, detector: Detector, u: float, v: float) -> Pair:
+        """Compare in the caller's index frame before converting back to Å."""
+        centered = detector.centered(u, v)
+        result = []
+        for index, value, n, first, step, count in zip(
+            (u, v),
+            centered,
+            detector.xy,
+            self.start_A,
+            self.step_A,
+            reversed(self.shape_yx),
+            strict=True,
+        ):
+            _, last = _limits(first, step, count)
+            low, high = _limits(first, step, count, detector.angpix, n)
+            require(low <= index <= high, "outside displacement domain")
+            if index == low:
+                value = first
+            elif index == high:
+                value = last
+            result.append(min(last, max(first, value)))
+        return result[0], result[1]
 
     def check(self, spec: ArraySpec) -> None:
         require(
@@ -163,9 +215,10 @@ class Displacement(Record):
         for coordinate, origin, spacing, count in zip(
             p, self.start_A, self.step_A, reversed(self.shape_yx), strict=True
         ):
-            end = origin + (count - 1) * spacing
+            _, end = _limits(origin, spacing, count)
             require(origin <= coordinate <= end, "outside displacement domain")
             t = (coordinate - origin) / spacing if coordinate != end else count - 1
+            t = min(t, count - 1)
             left = min(math.floor(t), count - 2)
             indices.append((left, t - left))
         (i, u), (j, v) = indices
@@ -202,7 +255,7 @@ class Mapping(Record):
         if self.local:
             if block is None:
                 raise ValueError("missing local model")
-            dx, dy = self.local.at(p, block)
+            dx, dy = self.local.at(self.local.point(self.source, u, v), block)
             x += dx / q
             y += dy / q
         else:

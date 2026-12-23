@@ -573,14 +573,14 @@ def verify_assets(
         for name in intake_pixels.files(doc)
         if files[name].path in available
     }
-    # Derived sums have just been checked by decoding the original frames.
-    # Inspection without assets never loads optional detector libraries.
-    density = intake_pixels.inspect(
-        root,
-        doc,
-        inputs,
-        pixels=not isinstance(doc.source, entry.Movies) or m.stage == "movies",
+    # Integration replay decodes every supplied movie only when the gain
+    # is available. Otherwise check the raw frames independently of the sums.
+    replayed = (
+        isinstance(doc.source, entry.Movies)
+        and m.stage != "movies"
+        and "gain.mrc" in inputs
     )
+    density = intake_pixels.inspect(root, doc, inputs, pixels=not replayed)
     if density:
         require(
             density == m.density, "transfer disagrees with volume header or statistics"

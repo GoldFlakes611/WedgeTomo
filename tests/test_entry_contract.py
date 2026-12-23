@@ -1173,6 +1173,62 @@ def test_partial_projection_has_known_geometry_and_history(project, tmp_path, ki
         _reject(rejected, path, partial, portable=False)
 
 
+@pytest.mark.parametrize("tiff", [False, True])
+def test_missing_gain_still_decodes_supplied_movies(
+    project, tmp_path, tiff, monkeypatch
+):
+    from entry_fixtures import frame
+    from test_image_steps import load, request, start
+
+    from wedgetomo import intake_pixels, pixelio
+
+    original = start(project, tmp_path, "movies", tiff=tiff)
+    req = request(original, "wedge.integrate", binning=2)
+    result = services.execute(
+        project, req, expected=services.preview(project, req).receipt
+    )
+    assert result.state == "succeeded"
+    real_frames = intake_pixels.frames
+    seen = set()
+
+    def observe(*args):
+        for plane in real_frames(*args):
+            seen.add(plane.astype("<f4").tobytes())
+            yield plane
+
+    def unavailable(name):
+        raise ImportError(name)
+
+    monkeypatch.setattr(intake_pixels, "frames", observe)
+    # The excluded repeat also has an original movie and must be decoded.
+    expected = {frame(i, t).astype("<f4").tobytes() for i in range(4) for t in range(3)}
+    for rid in (result.tasks[0].revision, result.publication):
+        path = _copy(project, rid, tmp_path)
+        checksum = storage.digest(path)
+        partial = _except_roles(project, path, tmp_path / rid, "gain.mrc")
+        target = tmp_path / f"receiver-{rid}"
+        storage.initialize(target, "Partial transfer")
+        if tiff:
+            with monkeypatch.context() as ctx:
+                ctx.setattr(pixelio, "import_module", unavailable)
+                with pytest.raises(ValueError, match="Install the detectors extra"):
+                    transfer.ingest(target, path, assets=partial, expected=checksum)
+            with storage.transaction(target, reading=True) as db:
+                assert db.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
+
+        seen.clear()
+        received = transfer.ingest(target, path, assets=partial, expected=checksum)
+        assert received["state"] == "succeeded"
+        assert seen == expected
+        member = load(target, received["revision"])
+        assert [a.role for a in member.assets if a.locator == "unresolved"] == [
+            "gain.mrc"
+        ]
+        preview = services.preview(target, request(received["revision"], "wedge.stack"))
+        assert not preview.eligible
+        assert "ASSET_UNAVAILABLE" in {f.code for f in preview.members[0].findings}
+
+
 @pytest.mark.parametrize("recover_assembly", [False, True])
 def test_missing_movie_sum_can_be_checked_in_either_direction(
     project, tmp_path, recover_assembly

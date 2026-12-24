@@ -4,7 +4,7 @@
 
 ## GPU integration and interoperable tomogram construction
 
-**Implementation resumed · 23 December 2026 at 14:36 UTC · Baseline 0.3.0**
+**Implementation resumed · 24 December 2026 at 20:36 UTC · Baseline 0.3.0**
 
 [Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
 
@@ -177,8 +177,8 @@ See the [progress report](STAGE_4_MORNING_REPORT.md) and [earlier checkpoint](..
 | G4 | **PASS** · 136cbf7 · 0/5 since reset · local IMOD linear GPU profile | [Independent verification](../../../evidence/stage-4/G4/verification-136cbf7/review.md) · [physical measurements](../../../evidence/stage-4/G4/verification-136cbf7/logs/numerical.log) · [GPU guide](gpu.md) |
 | G5 | **PASS** · bc04921 · [review 1/5](../../../evidence/stage-4/G5/round-1/review.md) · Warp motion, dose, CTF and assembly | [Installed controls](../../../evidence/stage-4/G5/resumed/README.md). [Protocol](../../../evidence/stage-4/G5/protocol.md), [measured gain check](../../../evidence/stage-4/G5/gain_check.log) and [first native motion control](../../../evidence/stage-4/G5/motion1.log), [worker lifecycle test](../../../evidence/stage-4/G5/r1/session.md), [motion and dose](../../../evidence/stage-4/G5/r1/motion-complete.log), [single-plane CTF controls](../../../evidence/stage-4/G5/r1/plane-check.log), [paired queues](../../../evidence/stage-4/G5/r1/queue1.log), [first application comparison](../../../evidence/stage-4/G5/r1/result-check1.log), [full detector comparison](../../../evidence/stage-4/G5/r1/meas-cmp1.log), [application comparison](../../../evidence/stage-4/G5/r1/app-compare2.log), [six measured transfers](../../../evidence/stage-4/G5/r1/app-transfer1.log), [paired dose projection](../../../evidence/stage-4/G5/r1/paired-effect1.log) |
 | G6 | **PASS** · 0dad726 · [review 1/5](../../../evidence/stage-4/G6/round-1/review.md) · [geometry trials](../../../evidence/stage-4/G6/resumed/status.md) | [Six maps and ten transfers](../../../evidence/stage-4/G6/restart/README.md), [geometry guide](geometry.md), [geometry controls](../../../evidence/stage-4/G6/protocol.md), [synthetic IMOD patches](../../../evidence/stage-4/G6/r1/global1-imod.log), [AreTomo3 readiness geometry failure](../../../evidence/stage-4/G6/r1/native1-at.log) |
-| G7 | Planned · 0/5 | Mixed batch, scientific comparisons and scale |
-| G8 | Planned · 0/5 | Clean installation, archive and review |
+| G7 | **PASS** · 89c9729 · [review 1/5](../../../evidence/stage-4/G7/round-1/review.md) | [/root/g7_review_1, started 24 December 2026 at 20:53 UTC for all G7 and common checks](../../../evidence/stage-4/G7/round-1/assignment.md) · [Mixed recipe](mixed.md), [20 transfers and native measurements](../../../evidence/stage-4/G7/resume-20261224T2036Z/README.md) and [5/30/100 series](../../../evidence/stage-4/G7/resume-20261224T2036Z/scale1.jsonl). Only the explicit reduced-bandwidth L1T1 profile passed the whole-grid comparison. Native metadata exceeded the planning target. |
+| G8 | In progress · 0/5 | [Release protocol](../../../evidence/stage-4/G8/resume-20261224T2036Z/protocol.md). The 0.4.0 rehearsal reproduced the archive byte for byte and passed the offline P1 upgrade. The release still requires the installed suites, native replay and an independent verdict. |
 
 For each gate with reviews remaining, record each independent review under evidence/stage-4/Gn/ using the actual ID. Follow [repository instructions](../../../AGENTS.md). Record exact candidate, environment, commands, criteria, expected and observed results, failures, skips and reproduction steps. Update this ledger with evidence links during implementation. A missing required test, prerequisite or independent sign-off prevents PASS.
 

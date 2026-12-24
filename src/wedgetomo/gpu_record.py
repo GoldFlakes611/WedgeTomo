@@ -64,7 +64,13 @@ class Sample(Usage):
 
 class Report(Schema):
     format: Literal["wedge.gpu/1"]
-    profile: Literal["imod.tilt-gpu", "warp.motion", "warp.ctf"]
+    profile: Literal[
+        "imod.tilt-gpu",
+        "warp.motion",
+        "warp.ctf",
+        "aretomo3.global",
+        "warp.reconstruct",
+    ]
     attempt: s.Identity
     step: int = Field(ge=1, le=2)
     board: Board
@@ -95,7 +101,7 @@ class Report(Schema):
         worker = self.native_worker
         cuda_events.artifacts(self.profile, self.step)
         leader = worker
-        if self.profile in profiles.WARP_KEYS:
+        if self.profile in profiles.WARP_GPU:
             if not self.supervisor:
                 raise ValueError("missing Warp supervisor")
             leader = self.supervisor
@@ -310,6 +316,10 @@ def verify(
         if frames is None:
             raise ValueError("missing native frame count")
         cuda_events.warp(events, profile, height, frames)
+    elif profile == "warp.reconstruct":
+        cuda_events.warp_tomogram(events, height)
+    elif profile == "aretomo3.global":
+        cuda_events.aretomo(events, height)
     else:
         cuda_events.tilt(events, height)
     require(

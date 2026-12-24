@@ -36,7 +36,7 @@ class Capture:
         self.rss = 0
         self.leader: int | None = None
         self.supervisor: cuda_events.Worker | None = None
-        self.paired = profile.key in profiles.WARP_KEYS
+        self.paired = profile.key in profiles.WARP_GPU
         self.driver = device.driver_device()
         self.free_disk = 0
         self.before: device.Usage

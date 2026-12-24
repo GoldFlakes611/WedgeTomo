@@ -141,6 +141,21 @@ def _intrinsic(m: s.Member) -> None:
             and "tilt-input.mrc" not in files,
             "invalid intake volume parent",
         )
+    elif m.volume and m.volume.producer == "WarpWorker2":
+        from . import ts_job
+
+        ts_job.metadata(m)
+    elif m.volume and m.volume.filter == s.DC:
+        from . import relion_plan
+
+        relion_plan.retained(m)
+        require(
+            m.density
+            and m.density.values == "density"
+            and m.density.mrc_version == 20141
+            and m.density.sampling_source == "header",
+            "invalid RELION density metadata",
+        )
     elif m.volume:
         require(
             m.volume.asset == "reconstruction.mrc"
@@ -308,7 +323,10 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
     if not attached and not settings:
         return
     if attached:
+        from . import fit_contract
+
         _intrinsic(m)
+        fit_contract.metadata(m)
         entry_images.sizes(m)
         if isinstance(m.acquisition, s.FalconAcquisition):
             r = m.acquisition.readout
@@ -431,6 +449,21 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
     if direct or baseline.stage in ("context", "volume"):
         require(m == baseline, "intake metadata differs from source document")
         return
+    from . import fit_plan
+
+    generated = fit_plan.stored(m) is not None
+    if generated:
+        require(
+            not (
+                baseline.fit
+                or baseline.tracks
+                or baseline.metrics
+                or baseline.associated
+            )
+            and baseline.stage in ("movies", "views", "unaligned")
+            and not any(v.transform or v.projection_A for v in baseline.views),
+            "derived fit cannot replace source geometry",
+        )
     movies = baseline.stage == "movies" and m.stage != "movies"
     motion = movies and "warp-motion.zip" in m.resources()
     optics = "warp-ctf.zip" in m.resources()
@@ -441,10 +474,16 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
         and (movies and not motion or m.frame == baseline.frame)
         and (movies and not motion or m.acquisition == baseline.acquisition)
         and m.window == baseline.window
-        and m.tracks == baseline.tracks
-        and m.metrics == baseline.metrics
+        and (
+            generated
+            or (
+                m.tracks == baseline.tracks
+                and m.metrics == baseline.metrics
+                and m.associated == baseline.associated
+                and m.fit == baseline.fit
+            )
+        )
         and m.hand_evidence == baseline.hand_evidence
-        and m.associated == baseline.associated
         and m.p1_reference_A == baseline.p1_reference_A
         and m.unlocated == baseline.unlocated
         and m.gaps
@@ -455,7 +494,6 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
         )
         and len(m.views) == len(baseline.views)
         and m.history[: len(baseline.history)] == baseline.history
-        and m.fit == baseline.fit
         and (
             not baseline.stack
             or (m.stack, m.stack_ids) == (baseline.stack, baseline.stack_ids)
@@ -486,6 +524,15 @@ def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
             )
         if optics:
             restored = restored.model_copy(update={"focus": None})
+        if generated and v.transform:
+            require(src.exclusion is None, "originally excluded view entered the fit")
+            restored = restored.model_copy(
+                update={
+                    "transform": None,
+                    "transform_state": src.transform_state,
+                    "projection_A": None,
+                }
+            )
         require(
             restored == src and (src.exclusion is None or v.exclusion == src.exclusion),
             "exposure identity or original mapping changed",
@@ -533,8 +580,17 @@ def verify_assets(
         require(
             actual == m.density, "transferred density or physical grid differs from MRC"
         )
-    if m.volume and m.volume.asset != "volume.mrc":
-        entry_derived.perpendicular(root, m, available, measurements)
+    if (
+        m.volume
+        and m.volume.asset != "volume.mrc"
+        and m.volume.producer != "WarpWorker2"
+    ):
+        if m.volume.filter == s.DC:
+            from . import relion_job
+
+            relion_job.check(root, m, available, measurements)
+        else:
+            entry_derived.perpendicular(root, m, available, measurements)
     if isinstance(m.acquisition, s.FalconAcquisition):
         info = m.acquisition.readout
         require(

@@ -286,9 +286,11 @@ def optics(doc: ET.Element, run: Run) -> tuple[s.Focus, float]:
         [[number(v) for v in point.split("|")] for point in power.split(";")]
     )
     require(
-        curve.shape == (256, 2)
+        curve.shape == (run.window // 2, 2)
         and np.ptp(curve[:, 1]) > 0
-        and np.allclose(curve[:, 0], np.arange(256) / 512, rtol=0, atol=1e-7),
+        and np.allclose(
+            curve[:, 0], np.arange(run.window // 2) / run.window, rtol=0, atol=1e-7
+        ),
         "invalid Warp radial spectrum",
     )
     # Positive underfocus in µm, signed difference and phase in units of π.

@@ -38,7 +38,9 @@ def _intake(
             entry_contract,
             entry_derived,
             entry_images,
+            fit_contract,
             gpu_record,
+            ts_job,
             warp_contract,
         )
 
@@ -52,6 +54,8 @@ def _intake(
         entry_derived.check_record(root, data, present)
         gpu_record.check(root, data, present)
         warp_contract.check(root, data, present, measurements)
+        fit_contract.check(root, data, present, measurements)
+        ts_job.check(root, data, present, measurements)
 
 
 def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:

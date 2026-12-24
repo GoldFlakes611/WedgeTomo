@@ -14,6 +14,7 @@ docs/stages/stage-3/local-master.md
 docs/stages/stage-3/operator.md
 docs/stages/stage-3/slurm-lab.md
 docs/stages/stage-4/baseline.md
+docs/stages/stage-4/geometry.md
 docs/stages/stage-4/gpu.md
 docs/stages/stage-4/intake.md
 docs/stages/stage-4/matrix.md
@@ -55,10 +56,14 @@ scripts/stage3/provision.py
 scripts/stage3/researchers.py
 scripts/stage4/build_profiler.sh
 scripts/stage4/cuda_trace.cpp
+scripts/stage4/geometry_checks.py
+scripts/stage4/geometry_demo.py
 scripts/stage4/intake_demo.py
+scripts/stage4/measured_window.py
 scripts/stage4/read_wtmd.py
 scripts/stage4/scene.py
 scripts/stage4/service_demo.py
+scripts/stage4/synthetic_tilts.py
 scripts/stage4/warp_demo.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
@@ -93,7 +98,12 @@ src/wedgetomo/entry_partial.py
 src/wedgetomo/execution.py
 src/wedgetomo/falcon.py
 src/wedgetomo/fields.py
+src/wedgetomo/fit_contract.py
+src/wedgetomo/fit_job.py
+src/wedgetomo/fit_native.py
+src/wedgetomo/fit_plan.py
 src/wedgetomo/fit_report.py
+src/wedgetomo/fit_tables.py
 src/wedgetomo/folders.py
 src/wedgetomo/geometry.py
 src/wedgetomo/gpu_lease.py
@@ -113,6 +123,7 @@ src/wedgetomo/lane.py
 src/wedgetomo/links.py
 src/wedgetomo/local_queue.py
 src/wedgetomo/maps.py
+src/wedgetomo/markerless.py
 src/wedgetomo/master.py
 src/wedgetomo/master_cli.py
 src/wedgetomo/mdoc.py
@@ -141,6 +152,9 @@ src/wedgetomo/py.typed
 src/wedgetomo/readers.py
 src/wedgetomo/recipes.py
 src/wedgetomo/reconstruction.py
+src/wedgetomo/relion_job.py
+src/wedgetomo/relion_plan.py
+src/wedgetomo/relion_rays.py
 src/wedgetomo/requests.py
 src/wedgetomo/reset.py
 src/wedgetomo/retention.py
@@ -164,6 +178,10 @@ src/wedgetomo/tilt_layout.py
 src/wedgetomo/tilt_statistics.py
 src/wedgetomo/transfer.py
 src/wedgetomo/ts1.py
+src/wedgetomo/ts_archive.py
+src/wedgetomo/ts_job.py
+src/wedgetomo/ts_plan.py
+src/wedgetomo/ts_xml.py
 src/wedgetomo/warp_contract.py
 src/wedgetomo/warp_driver.py
 src/wedgetomo/warp_job.py
@@ -207,6 +225,7 @@ tests/test_series.py
 tests/test_services.py
 tests/test_snapshot.py
 tests/test_stage3_examples.py
+tests/test_stage4_geometry.py
 tests/test_stage4_scene.py
 tests/test_supervision.py
 tests/test_tilt_job.py

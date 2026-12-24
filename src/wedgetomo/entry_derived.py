@@ -24,7 +24,7 @@ from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
-from .projections import Stack, image, rigid_plane, verify_sum
+from .projections import Stack, apodized_plane, image, rigid_plane, verify_sum
 from .storage import Record, digest, encode
 
 
@@ -331,11 +331,13 @@ def _selected_input(
     elif member.stack and files[member.stack].path in available:
         original = Stack.from_member(member, aligned=False)
 
+        sample = apodized_plane if image_steps.apodized(member) else rigid_plane
+
         def selected() -> Iterator[pixelio.Plane]:
             for view, plane in zip(original.views, original.planes(root), strict=True):
                 if not view.transform or view.transform.target != stack.frame:
                     raise ValueError("missing transform for reconstruction input")
-                yield rigid_plane(plane, view.transform)
+                yield sample(plane, view.transform)
 
         planes = selected()
     else:
@@ -553,7 +555,7 @@ def perpendicular(
 
 def _products(m: s.Member, baseline: s.Member) -> None:
     """Account for all stored images, controls and intermediate products."""
-    from . import entry_exclusions, tilt_job, warp_contract
+    from . import entry_exclusions, fit_plan, tilt_job, warp_contract
 
     expected: dict[str, tuple[str, str]] = {
         r.role: (r.kind, r.branch) for r in baseline.assets
@@ -576,19 +578,37 @@ def _products(m: s.Member, baseline: s.Member) -> None:
             "unexpected assembled stack",
         )
         expected["stack.mrc"] = ("stack", "unweighted")
+    key = fit_plan.stored(m)
+    if key:
+        expected.update(fit_plan.roles(key, volume=bool(m.associated)))
     if m.aligned and not baseline.aligned:
         require(
-            baseline.fit
+            (baseline.fit or key)
             and (
                 m.aligned == "aligned.mrc" or m.volume and m.aligned == tilt_job.INPUT
             ),
             "unexpected resampled projection role",
         )
         expected[m.aligned] = ("aligned", "unweighted")
-    if m.volume and not baseline.volume:
+    from . import ts_plan
+
+    if ts_plan.ALIGNMENT in m.resources():
+        expected[ts_plan.ALIGNMENT] = ("native", "unknown")
+    if ts_plan.corrected(m):
+        expected[ts_plan.VOLUME] = ("volume", "weighted")
+        expected.update(
+            (k, ("native", "unknown")) for k in ts_plan.roles(ts_plan.RECONSTRUCT)
+        )
+    elif m.volume and not baseline.volume:
         expected[tilt_job.VOLUME] = ("volume", "unweighted")
         expected[tilt_job.INPUT] = ("aligned", "unweighted")
-        native = [tilt_job.RAW, tilt_job.LOG, tilt_job.TILT, tilt_job.ANGLES]
+        from . import relion_plan
+
+        native = (
+            list(relion_plan.PRODUCTS)
+            if m.volume.filter == s.DC
+            else [tilt_job.RAW, tilt_job.LOG, tilt_job.TILT, tilt_job.ANGLES]
+        )
         if m.volume.producer == "tilt-gpu":
             from . import cuda_events
 
@@ -618,11 +638,31 @@ def verify(
     ):
         history += integrated(root, m, available)
     history += warp_contract.ledger(m)
-    if baseline.fit and m.aligned:
-        history += (image_steps.resampling_history(),)
+    from . import fit_plan
+
+    if key := fit_plan.stored(m):
+        history += (fit_plan.history(key),)
+    if m.fit and m.aligned:
+        apodize = image_steps.apodized(m)
+        if apodize:
+            require(
+                m.aligned == "aligned.mrc"
+                and m.frame
+                and m.frame.xy == (512, 512)
+                and Stack.from_member(m, aligned=True).frame.xy == (512, 512),
+                "unexpected apodization grid or output",
+            )
+        history += image_steps.alignment_history(apodize)
     if m.volume and not baseline.volume:
         require(m.volume.asset == "reconstruction.mrc", "unrecognized derived volume")
-        history += (s.radial_filter(),)
+        if m.volume.producer == "WarpWorker2":
+            from . import ts_plan
+
+            history += ts_plan.history()
+        else:
+            history += (
+                s.dc_filter() if m.volume.filter == s.DC else s.radial_filter(),
+            )
     require(
         [snapshot.canonical(x) for x in history]
         == [snapshot.canonical(x) for x in m.history],

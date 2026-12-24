@@ -27,12 +27,32 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
         p = Process.model_validate(c.parameters)
         profile = profiles.get(p.profile)
         member, _ = links.load(db, p, c)
-        if p.profile in profiles.TILT_KEYS:
+        if p.profile in profiles.GLOBAL_KEYS:
+            from . import fit_plan
+
+            commands, outputs = fit_plan.commands(
+                fit_plan.plan(member, p.profile, p.effective), p.profile
+            )
+            software[profile.producer] = profile.build
+        elif p.profile == "relion.cpu":
+            from . import relion_plan
+
+            commands = [relion_plan.command(member, p.effective)]
+            outputs = [[relion_plan.NATIVE]]
+            software[profile.producer] = profile.build
+        elif p.profile in profiles.TILT_KEYS:
             from . import tilt_job
 
             commands = [tilt_job.command(p.profile)]
             outputs = [[tilt_job.RAW]]
             software[profile.producer] = profile.build
+        elif p.profile in profiles.TILT_SERIES:
+            from . import ts_plan
+
+            cfg = ts_plan.plan(member, p.profile, p.effective)
+            commands = [ts_plan.command(cfg, p.profile)]
+            outputs = [ts_plan.outputs(cfg, p.profile)]
+            software[profile.producer] = software["WarpTools"] = profile.build
         elif p.profile in profiles.WARP_KEYS:
             from . import warp_plan
 
@@ -216,8 +236,11 @@ def _images(process: Process) -> bool:
 
     return (
         process.profile in image_steps.PROFILES
+        or process.profile == "relion.cpu"
         or process.profile in profiles.TILT_KEYS
+        or process.profile in profiles.TILT_SERIES
         or process.profile in profiles.WARP_KEYS
+        or process.profile in profiles.GLOBAL_KEYS
     )
 
 
@@ -235,10 +258,22 @@ def execute(ctx: Execution, c: Recipe) -> Product:
             process = None
             payload, meta, texts = expected(db, c, product)
     if process:
+        if process.profile in profiles.GLOBAL_KEYS:
+            from .fit_job import execute as execute_fit
+
+            return execute_fit(ctx, c, process, source, data, _execution(c))
+        if process.profile in profiles.TILT_SERIES:
+            from . import ts_job
+
+            return ts_job.execute(ctx, c, process, source, data, _execution(c))
         if process.profile in profiles.WARP_KEYS:
             from . import warp_job
 
             return warp_job.execute(ctx, c, process, source, data, _execution(c))
+        if process.profile == "relion.cpu":
+            from .relion_job import execute as execute_relion
+
+            return execute_relion(ctx, c, process, source, data, _execution(c))
         if process.profile in profiles.TILT_KEYS:
             from . import tilt_job
 

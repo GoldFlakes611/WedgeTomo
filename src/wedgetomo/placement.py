@@ -51,6 +51,8 @@ class Task(Strict):
         "imod.tilt-gpu",
         "warp.motion",
         "warp.ctf",
+        "warp.reconstruct",
+        "aretomo3.global",
     ]
     memory_mib: Positive
     ranks: Positive = 1

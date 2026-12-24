@@ -166,7 +166,10 @@ def read(
         if run.profile == CTF:
             focus, resolution = native.optics(doc, run)
             native.raster(
-                z.read(f"proc/powerspectrum/{name}.mrc"), (512, 256), 1.0, half=False
+                z.read(f"proc/powerspectrum/{name}.mrc"),
+                (run.window, run.window // 2),
+                1.0,
+                half=False,
             )
             yield View(v.id, focus=focus, resolution_A=resolution)
         else:

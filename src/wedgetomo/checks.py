@@ -662,10 +662,28 @@ def evaluate(
         image_steps.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
+    if profile.key in profiles.TILT_SERIES:
+        from . import ts_plan
+
+        ts_plan.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
     if profile.key in profiles.WARP_KEYS:
         from . import warp_plan
 
         warp_plan.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
+    if profile.key in profiles.GLOBAL_KEYS:
+        from . import fit_plan
+
+        fit_plan.assess(
+            test, root, parameters, all(v == "verified" for v in assets.values())
+        )
+    if profile.key == "relion.cpu":
+        from . import relion_plan
+
+        relion_plan.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
     if profile.key in profiles.TILT_KEYS:

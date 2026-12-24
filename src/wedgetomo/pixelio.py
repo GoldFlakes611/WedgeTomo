@@ -199,13 +199,14 @@ def replay_stack(
     planes: Callable[[], Iterable[Plane]],
     *,
     mode: int = 2,
+    origin_A: tuple[float, float, float] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
     """Reproduce a missing stack's digests using bounded detector memory.
 
     The file checksum starts with statistics of every plane. Make two passes
     over a repeatable source so even a missing large stack needs no disk copy.
     """
-    header = _layout(xy, count, angpix, mode, False, None)
+    header = _layout(xy, count, angpix, mode, origin_A is not None, origin_A)
     dtype = np.dtype("<f4" if mode == 2 else "<u2")
     stats = _Statistics()
     hashes = []

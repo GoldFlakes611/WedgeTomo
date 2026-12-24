@@ -8,7 +8,7 @@ from . import entry, intake, intake_pixels, intake_records, pixelio, snapshot
 from . import science as s
 from .fields import Detector
 from .geometry import require
-from .projections import Stack, Writer, image, view_order
+from .projections import Stack, Writer, apodized_plane, image, rigid_plane, view_order
 from .storage import Record
 
 if TYPE_CHECKING:
@@ -18,7 +18,9 @@ if TYPE_CHECKING:
 INTEGRATE = "wedge.integrate"
 ASSEMBLE = "wedge.stack"
 RESAMPLE = "wedge.resample"
-PROFILES = frozenset({INTEGRATE, ASSEMBLE, RESAMPLE})
+APODIZE = "wedge.apodize"
+RESAMPLERS = frozenset({RESAMPLE, APODIZE})
+PROFILES = frozenset({INTEGRATE, ASSEMBLE}) | RESAMPLERS
 
 
 def _movie_source(root: Path, m: s.Member) -> tuple[s.MovieAcquisition, s.Gain, str]:
@@ -96,7 +98,7 @@ def separate_views(m: s.Member) -> tuple[s.Exposure, ...]:
     return view_order(m)
 
 
-def fitted_source(m: s.Member) -> Stack:
+def fitted_source(m: s.Member, *, apodize: bool = False) -> Stack:
     """Check the fixed transform prerequisites without requiring local pixel access."""
     require(
         m.stage == "fitted"
@@ -118,6 +120,12 @@ def fitted_source(m: s.Member) -> Stack:
     )
     first = src.views[0].transform
     assert first
+    if apodize:
+        require(
+            "normalization" not in m.applied("unweighted")
+            and src.frame.xy == first.target.xy == (512, 512),
+            "apodization needs the original unnormalized 512-square projections and target",
+        )
     pixelio.bounds(first.target.xy, len(src.views))
     return src
 
@@ -147,8 +155,8 @@ def available(root: Path, m: s.Member, key: str, p: Record) -> tuple[s.Build, ..
         for v in separate_views(m):
             image(root, m, v)
         return ()
-    if key == RESAMPLE:
-        src = fitted_source(m)
+    if key in RESAMPLERS:
+        src = fitted_source(m, apodize=key == APODIZE)
         for plane in src.planes(root):
             require(plane.size, "missing original projection")
         return ()
@@ -158,7 +166,7 @@ def available(root: Path, m: s.Member, key: str, p: Record) -> tuple[s.Build, ..
 def assess(test: "Conversion", root: Path, p: Record, ready: bool) -> None:
     m = test.member
     key = test.profile.key
-    if key == RESAMPLE:
+    if key in RESAMPLERS:
         if m.aligned or "alignment" in m.applied("unweighted"):
             test.add(
                 "ALREADY_ALIGNED",
@@ -323,12 +331,49 @@ def resampling_history() -> s.Treatment:
     )
 
 
-def resample(
-    root: Path, m: s.Member, out: Writer, *, role: str = "aligned.mrc"
-) -> s.Member:
-    from .projections import rigid_plane
+def alignment_history(apodize: bool) -> tuple[s.Treatment, ...]:
+    rigid = resampling_history()
+    if not apodize:
+        return (rigid,)
+    taper = (
+        s.Setting(name="window", value="raised cosine"),
+        s.Setting(name="edge_px", value=32),
+    )
+    before = s.Treatment(
+        operation="normalization",
+        state="applied",
+        branch="unweighted",
+        model="subtract per-view mean and taper source",
+        settings=taper,
+    )
+    after = rigid.model_copy(
+        update=dict(
+            model="global rigid then taper target",
+            settings=(*rigid.settings, *taper),
+        )
+    )
+    return before, after
 
-    original = Stack.from_member(m, aligned=False)
+
+def apodized(m: s.Member) -> bool:
+    """A single treatment covers all selected views in this aligned stack."""
+    return alignment_history(True)[0] in m.history
+
+
+def resample(
+    root: Path,
+    m: s.Member,
+    out: Writer,
+    *,
+    role: str = "aligned.mrc",
+    apodize: bool = False,
+) -> s.Member:
+    original = (
+        fitted_source(m, apodize=True)
+        if apodize
+        else Stack.from_member(m, aligned=False)
+    )
+    sample = apodized_plane if apodize else rigid_plane
     first = original.views[0].transform
     assert first
 
@@ -337,7 +382,7 @@ def resample(
             original.views, original.planes(root, out.check), strict=True
         ):
             assert row.transform
-            yield rigid_plane(plane, row.transform)
+            yield sample(plane, row.transform)
 
     result = out.stack(role, "aligned", first.target, len(m.included), pixels())
     return _member(
@@ -345,7 +390,7 @@ def resample(
         aligned=result.role,
         aligned_ids=m.included,
         assets=(*m.assets, result),
-        history=(*m.history, resampling_history()),
+        history=(*m.history, *alignment_history(apodize)),
     )
 
 
@@ -354,6 +399,6 @@ def produce(root: Path, m: s.Member, key: str, p: Record, out: Writer) -> s.Memb
         return integrate(root, m, p["binning"], out)
     if key == ASSEMBLE:
         return assemble(root, m, out)
-    if key == RESAMPLE:
-        return resample(root, m, out)
+    if key in RESAMPLERS:
+        return resample(root, m, out, apodize=key == APODIZE)
     raise ValueError("unknown projection operation")

@@ -29,6 +29,7 @@ class Run:
     phase: bool = False
     amplitude: float = 0.07
     defocus_max: int = 5
+    window: int = 512
 
     @property
     def profile(self) -> str:
@@ -85,6 +86,7 @@ class Run:
             str(int(self.phase)),
             str(self.amplitude),
             str(self.defocus_max),
+            str(self.window),
         ]
 
     def portable(self) -> tuple[s.Command, ...]:
@@ -95,6 +97,7 @@ class Run:
             self.phase,
             str(self.amplitude),
             str(self.defocus_max),
+            str(self.window),
         )
         return (
             s.Command(program="WarpTools", arguments=tuple(settings)),
@@ -121,6 +124,20 @@ def runs(
         "Warp requires 1–256 calibrated exposures on an even 512–4096 pixel grid at 0.5–4.5 Å per pixel",
     )
     if profile == CTF:
+        window = params.get("window_px", 512)
+        # ProcessCTF extracts DimsRegionLarge = 2 * Window. An incomplete
+        # region can leave no FFT batches at all on a small detector.
+        require(
+            window == 512
+            and (stored or min(xy) >= 1024)
+            or window == 256
+            and xy == (512, 512)
+            and pitch in (2.0, 4.0)
+            and params["amplitude_contrast"] == 0.07
+            and not params["fit_phase"]
+            and params["defocus_max_um"] == 5,
+            "512-pixel CTF fits need both sides at least 1024. Use window_px 256 for a 512-square detector at 2 or 4 Å, contrast 0.07, fixed zero phase and 5 µm search limit.",
+        )
         views = (
             tuple(v for v in m.views if v.focus is not None)
             if stored
@@ -154,6 +171,7 @@ def runs(
                 phase=params["fit_phase"],
                 amplitude=params["amplitude_contrast"],
                 defocus_max=params["defocus_max_um"],
+                window=window,
             ),
         )
 
@@ -321,6 +339,11 @@ def history(m: s.Member, tasks: tuple[Run, ...]) -> tuple[s.Treatment, ...]:
                     s.Setting(name="fit_phase", value=run.phase),
                     s.Setting(name="defocus_max_um", value=run.defocus_max, unit="µm"),
                     s.Setting(name="amplitude_contrast", value=run.amplitude),
+                    *(
+                        (s.Setting(name="window_px", value=256, unit="px"),)
+                        if run.window == 256
+                        else ()
+                    ),
                 ),
             ),
         )

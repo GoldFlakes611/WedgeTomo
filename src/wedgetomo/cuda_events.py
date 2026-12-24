@@ -22,6 +22,10 @@ REPORT = "gpu.json"
 def artifacts(profile: str, step: int) -> tuple[str, str]:
     if profile == "imod.tilt-gpu" and step == 1:
         return REPORT, TRACE
+    if profile == "warp.reconstruct" and step == 1:
+        return "ts-gpu.json", "ts-kernels.cuda.gz"
+    if profile == "aretomo3.global" and step == 1:
+        return "aretomo-gpu.json", "aretomo-kernels.cuda.gz"
     modes = {
         ("warp.motion", 1): "motion",
         ("warp.motion", 2): "dose",
@@ -31,6 +35,42 @@ def artifacts(profile: str, step: int) -> tuple[str, str]:
     if mode is None:
         raise ValueError("unknown GPU operation step")
     return f"warp-{mode}-{REPORT}", f"warp-{mode}-{TRACE}"
+
+
+def warp_tomogram(details: Record, views: int) -> None:
+    """Two CTF and two projector launches per tile in ReconstructFull."""
+    symbols = details["symbols"]
+    tiles = 8 * 8 * 2
+
+    def count(prefix: str) -> int:
+        return sum(n for name, n in symbols.items() if name.startswith(prefix))
+
+    require(
+        11 <= views <= 61
+        and details["final_flush"] is True
+        and count("_Z14vector_fft_r2cILj512E") == views
+        and count("_Z14vector_fft_c2rILj512E") == views
+        and count("_ZN4gtom28ExtractManyMultisourceKernel") == tiles
+        and count("_ZN4gtom18ShiftFourierKernelILi2") == tiles
+        and count("_ZN4gtom17CTFSimulateKernelILb0ELb0") == 2 * tiles
+        and count("_ZN4gtom23Backproject3DtoNDKernelILj2") == 2 * tiles
+        and count("_ZN4gtom18ShiftFourierKernelILi3") == tiles
+        and count("_Z14vector_fft_c2rILj128E") == tiles,
+        "missing Warp normalization, extraction, CTF, backprojection or inversion",
+    )
+
+
+def aretomo(details: Record, count: int) -> None:
+    """Full and two parity branches, including the unsaved split volumes."""
+    symbols = details["symbols"]
+    require(
+        11 <= count <= 61
+        and details["final_flush"] is True
+        and symbols.get("_Z13mGBackProjWbpPfS_PbS_") == 3 * 512
+        and symbols.get("_Z10mGBackProjPfS_fiiS_", 0) >= 512 * (count - 1)
+        and symbols.get("_Z9mGForProjPfiffS_", 0) >= 512 * (count - 1),
+        "incomplete AreTomo3 projection matching or coupled CUDA reconstruction",
+    )
 
 
 def warp(details: Record, profile: str, count: int, frames: int) -> None:

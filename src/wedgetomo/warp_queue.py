@@ -27,6 +27,7 @@ _TYPES = {
     "MovieProcessCTF": ("String", "Warp.ProcessingOptionsMovieCTF"),
     "WaitAsyncTasks": (),
     "GcCollect": (),
+    "TomoReconstruct": ("String", "Warp.ProcessingOptionsTomoFullReconstruction"),
 }
 
 
@@ -95,7 +96,9 @@ def inventory(run: Run, pid: int) -> dict[str, int]:
             }
         )
         if run.profile == CTF:
-            names[f"proc/powerspectrum/{prefix}.mrc"] = 1024 + 4 * 256 * 512
+            names[f"proc/powerspectrum/{prefix}.mrc"] = (
+                1024 + 4 * (run.window // 2) * run.window
+            )
         else:
             names[f"proc/average/{prefix}_motion.json"] = MAX_TEXT
             for half in ("", "odd/", "even/"):
@@ -103,13 +106,10 @@ def inventory(run: Run, pid: int) -> dict[str, int]:
     return names
 
 
-def save(directory: Path, run: Run, pid: int, log: str, binding: Record) -> Path:
-    """Validate the live queue, preserving all settings, done records and native results."""
-    folder = directory / run.folder
+def check_live(folder: Path, pid: int, count: int, names: dict[str, int]) -> None:
+    """Verify a completed queue and its fixed output inventory before archival."""
     queue = folder / "proc/tasks"
     current = queue / "running" / f"local-{pid}-gpu0"
-    names = inventory(run, pid)
-    count = len(run.views)
     empty = {"failed", "pending", "sick", "poisoned", "blacklisted_nodes"}
     require(
         (folder / "complete").read_bytes() == f"{pid} {count}\n".encode()
@@ -140,6 +140,13 @@ def save(directory: Path, run: Run, pid: int, log: str, binding: Record) -> Path
         == {folder / n for n in names if n.startswith("proc/")} | transient,
         "unexpected, stale or missing Warp result",
     )
+
+
+def save(directory: Path, run: Run, pid: int, log: str, binding: Record) -> Path:
+    """Validate the live queue, preserving all settings, done records and native results."""
+    folder = directory / run.folder
+    names = inventory(run, pid)
+    check_live(folder, pid, len(run.views), names)
     target = directory / run.archive
     with zipfile.ZipFile(target, "x") as out:
         out.writestr("manager.log", log.encode("utf8"))
@@ -179,7 +186,7 @@ def settings(z: zipfile.ZipFile, run: Run) -> None:
         native.expect(grids, CTFX=1, CTFY=1, CTFZ=1)
         native.expect(
             native.options(tree, "CTF"),
-            Window=512,
+            Window=run.window,
             RangeMin=30,
             RangeMax=10,
             Voltage=300,
@@ -324,7 +331,7 @@ def _parameters(
         )
         if fit:
             common.update(
-                Window=512,
+                Window=run.window,
                 Voltage=300,
                 Cs=2.7,
                 Cc=2.7,

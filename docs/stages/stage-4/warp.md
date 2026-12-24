@@ -52,6 +52,8 @@ For **dose_weight** set to true, exposures must have the same positive total dos
 
 ## Estimate the CTF
 
+Warp extracts a region twice the requested window size. A 512-pixel fit needs at least 1024 pixels on both axes. For the [512-square optical demonstration](geometry.md), use `"window_px": 256` explicitly at 2 or 4 Å per sample, amplitude contrast 0.07, zero phase and a 5 µm upper defocus limit. The preview refuses unsupported combinations before a worker starts.
+
 Use separate unweighted views from intake or the preceding motion job with 300 kV, spherical aberration 2.7 mm and amplitude contrast 0.07 or 0.10. Use the recorded contrast and supply each view's exposure. Set VIEWS to the selected revision. A second estimate on the same output is refused. To compare parameters, start a new job from the unchanged parent.
 
 ~~~bash

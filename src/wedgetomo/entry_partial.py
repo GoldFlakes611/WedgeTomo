@@ -97,7 +97,7 @@ def represented(m: s.Member) -> entry.Request:
             file=original(m.stack or m.aligned),
             planes=[dict(view=v.id, sha256=v.plane_sha256) for v in m.views],
         )
-        if m.fit:
+        if m.fit and m.fit.transforms == MANIFEST:
             transforms = [v.transform for v in m.views if v.transform]
             if not transforms:
                 raise ValueError("missing fitted source geometry")
@@ -113,7 +113,7 @@ def represented(m: s.Member) -> entry.Request:
                     if v.transform
                 ],
             )
-        elif m.aligned:
+        elif m.aligned and not m.stack:
             data.update(
                 kind="resampled",
                 frame="aligned-y-axis",

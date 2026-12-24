@@ -140,7 +140,11 @@ def check(
 
 def derived_selections(m: s.Member) -> set[tuple[str, ...]]:
     """A stored source stack can span all views, even those excluded at intake."""
+    from . import fit_plan
+
     generated = set()
+    if fit_plan.stored(m):
+        generated.add(tuple(v.id for v in m.views if v.transform))
     if m.stack and any(v.image for v in m.views):
         generated.add(m.stack_ids)
     if "warp-ctf.zip" in m.resources():

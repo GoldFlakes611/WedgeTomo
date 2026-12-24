@@ -994,6 +994,9 @@ class Member(Record):
             "volume stage mismatch",
         )
         _unique(tuple(v.asset for v in self.associated), "associated volume")
+        # A command 1 AreTomo3 fit owns a WBP on its original input, even
+        # after a separately selected consumer makes an aligned stack.
+        native_wbp = set()
         for volume in self.associated:
             if self.fit and self.fit.model == "global-rigid-fixed-tilts":
                 target = next(
@@ -1005,11 +1008,33 @@ class Member(Record):
                     and volume.voxel_A == (target.angpix,) * 3,
                     "measured associated volume grid mismatch",
                 )
-            require(
-                self.aligned is not None
-                and files[self.aligned].sha256 in volume.parents,
-                "unlinked associated volume",
-            )
+            if volume.asset == "aretomo-wbp.mrc" and volume.producer == "AreTomo3":
+                require(
+                    self.fit
+                    and self.fit.model == "global-rigid-fixed-tilts"
+                    and self.fit.producer == volume.producer
+                    and self.fit.transforms == "global.aln"
+                    and self.fit.diagnostics == "global-fit.json"
+                    and self.stack
+                    and "global-native.zip" in files
+                    and volume.parents
+                    == tuple(
+                        files[name].sha256
+                        for name in (
+                            self.stack,
+                            self.fit.transforms,
+                            "global-native.zip",
+                        )
+                    ),
+                    "unlinked command 1 volume",
+                )
+                native_wbp.add(volume.asset)
+            else:
+                require(
+                    self.aligned is not None
+                    and files[self.aligned].sha256 in volume.parents,
+                    "unlinked associated volume",
+                )
         for volume in (*self.associated, *((self.volume,) if self.volume else ())):
             require(
                 volume.asset in files and files[volume.asset].kind == "volume",
@@ -1021,7 +1046,11 @@ class Member(Record):
                 "volume cannot be its own parent",
             )
             if self.views:
-                primary = self.aligned or self.stack
+                primary = (
+                    self.stack
+                    if volume.asset in native_wbp
+                    else (self.aligned or self.stack)
+                )
                 require(
                     primary or all(v.image for v in self.views if not v.exclusion),
                     "missing projection pixels for linked volume",

@@ -10,12 +10,22 @@ from . import pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
-from .projections import Stack, image, rigid_plane, verify_sum
+from .markerless import ARETOMO
+from .markerless import KEYS as GLOBAL
+from .projections import Stack, apodized_plane, image, rigid_plane, verify_sum
 from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
+FROZEN = TILT | {"relion.cpu"}
 WARP = {"warp.motion", "warp.ctf"}
-OPERATIONS = {"wedge.resample", "wedge.stack", "wedge.integrate"} | TILT | WARP
+SERIES = {"warp.import", "warp.reconstruct"}
+OPERATIONS = (
+    {"wedge.apodize", "wedge.resample", "wedge.stack", "wedge.integrate"}
+    | FROZEN
+    | WARP
+    | SERIES
+    | GLOBAL
+)
 TABLES = {"wedge.coordinates", "wedge.rigid-table"}
 
 
@@ -30,6 +40,9 @@ def sizes(m: s.Member) -> None:
             f"inconsistent MRC size for {name}",
         )
 
+    for item in m.associated:
+        if item.asset == "aretomo-wbp.mrc":
+            exact(item.asset, item.shape_xyz[:2], item.shape_xyz[2])
     if m.frame:
         for row in m.views:
             if row.image:
@@ -48,13 +61,35 @@ def sizes(m: s.Member) -> None:
                     )
     if m.volume and m.volume.asset == "reconstruction.mrc":
         w, h, d = m.volume.shape_xyz
-        for role in ("tilt-raw.mrc", "reconstruction.mrc"):
-            exact(role, (w, h), d)
+        exact("reconstruction.mrc", (w, h), d)
+        if m.volume.producer != "WarpWorker2":
+            raw = "relion-raw.mrc" if m.volume.filter == s.DC else "tilt-raw.mrc"
+            exact(raw, (w, h), d)
 
 
 def _roles(operation: str, m: s.Member) -> set[str]:
     from . import image_steps
 
+    if operation in SERIES:
+        from . import ts_plan
+
+        correct = operation == ts_plan.RECONSTRUCT
+        require(
+            ts_plan.corrected(m) == correct
+            and not m.aligned
+            and m.stage == ("volume" if correct else "fitted")
+            and ts_plan.ALIGNMENT in m.resources(),
+            "missing Warp tilt product or unexpected resampling",
+        )
+        return {ts_plan.VOLUME} if correct else set()
+    if operation in GLOBAL:
+        from . import fit_plan
+
+        require(
+            m.stage == "fitted" and not m.aligned and fit_plan.stored(m) == operation,
+            "missing unapplied global fit",
+        )
+        return {fit_plan.VOLUME} if operation == ARETOMO else set()
     if operation in WARP:
         from . import warp_contract
 
@@ -87,14 +122,15 @@ def _roles(operation: str, m: s.Member) -> set[str]:
             )
         )
         return {"stack.mrc"}
-    if operation == "wedge.resample":
+    if operation in image_steps.RESAMPLERS:
+        apodize = operation == image_steps.APODIZE
+        history = image_steps.alignment_history(apodize)
         require(
             m.stage == "fitted"
             and m.stack
             and m.aligned_ids == m.included
             and m.aligned == "aligned.mrc"
-            and m.history
-            and m.history[-1] == image_steps.resampling_history(),
+            and m.history[-len(history) :] == history,
             "applied stack does not match selected view order",
         )
         image_steps.fitted_source(
@@ -102,13 +138,14 @@ def _roles(operation: str, m: s.Member) -> set[str]:
                 m,
                 aligned=None,
                 aligned_ids=(),
-                history=m.history[:-1],
+                history=m.history[: -len(history)],
                 assets=tuple(a for a in m.assets if a.role != m.aligned),
-            )
+            ),
+            apodize=apodize,
         )
         return {"aligned.mrc"}
     require(
-        operation in TILT
+        operation in FROZEN
         and m.volume
         and m.volume.asset == "reconstruction.mrc"
         and m.density
@@ -164,10 +201,69 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         == tuple(map(snapshot.canonical, processing._values(requested))),
         "unrecognized image execution, settings or resource record",
     )
-    if operation in WARP:
+    if operation in SERIES:
+        from . import ts_plan
+
+        correct = operation == ts_plan.RECONSTRUCT
+        if correct:
+            require(
+                params.get("ctf")
+                and params.get("dose_weight")
+                and params.get("thickness_px") == ts_plan.DEPTH,
+                "missing Warp correction flags",
+            )
+        base = execution.model_copy(
+            update={"builds": execution.builds[:1], "effective": normal}
+        )
+        geometry = ts_plan.series(m, correct=correct)
+        expected = ts_plan.execution(base, geometry)
+        require(
+            execution.commands == expected.commands
+            and execution.builds == expected.builds,
+            "Warp tilt commands or tool identities changed",
+        )
+        normal = expected.effective
+    elif operation in WARP:
         from . import warp_contract
 
         normal = warp_contract.execution(execution, m, params, normal)
+    elif operation in GLOBAL:
+        from . import fit_plan
+
+        fitted = fit_plan.series(m, operation, retained=True)
+        require(
+            params["tilt_axis_deg"] == fitted.axis and fitted.ids == m.included,
+            "global fit settings disagree with source axis or selected views",
+        )
+        base = execution.model_copy(
+            update={"builds": execution.builds[:1], "effective": normal}
+        )
+        expected = fit_plan.execution(base, fitted)
+        require(
+            execution.commands == expected.commands
+            and execution.builds == expected.builds,
+            "native fit command or program disagrees with profile",
+        )
+        normal = expected.effective
+    elif operation == "relion.cpu":
+        from . import relion_plan
+
+        task = relion_plan.retained(m)
+        require(
+            not (params["ctf"] or params["dose_weight"])
+            and task.layout.depth == params["thickness_px"],
+            "RELION request disagrees with unweighted product",
+        )
+        base = execution.model_copy(
+            update={"builds": execution.builds[:1], "effective": normal}
+        )
+        expected = task.execution(base, m.aligned == "tilt-input.mrc")
+        require(
+            execution.commands == expected.commands
+            and execution.builds == expected.builds,
+            "RELION native command or build changed",
+        )
+        normal = expected.effective
     elif operation in TILT:
         from . import tilt_job
 
@@ -285,10 +381,22 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     outputs = {a.role: a for a in (*p.upstream_outputs, p.outputs)[0]}
     files = member.resources()
     roles = _roles(operation, member) | {"record.json"}
+    if operation in SERIES:
+        from . import ts_plan
+
+        roles.update(ts_plan.roles(operation))
     if operation in WARP:
         from . import warp_contract
 
         roles.update(warp_contract.roles(warp_contract.stored(member, operation)))
+    if operation in GLOBAL:
+        from . import fit_plan
+
+        roles.update(fit_plan.roles(operation))
+    if operation == "relion.cpu":
+        from . import relion_plan
+
+        roles.update(relion_plan.PRODUCTS)
     if operation in TILT:
         roles.update({"tilt.in", "angles.tlt", "tilt.log", "tilt-raw.mrc"})
         if operation == "imod.tilt-gpu":
@@ -310,7 +418,27 @@ def check(header: snapshot.Header, member: s.Member) -> None:
 
 
 def _domain(operation: str, m: s.Member, values: Record) -> None:
+    if operation in SERIES:
+        from . import ts_job
+
+        ts_job.measurements(m, values)
+        return
+    if operation == "relion.cpu":
+        from . import relion_plan
+
+        relion_plan.measurements(m, values)
+        return
     expected = {"plane_sha256"}
+    if operation in GLOBAL:
+        from . import fit_native
+
+        expected.add("fit")
+        require(
+            values.get("fit") == fit_native.summary(m),
+            "native fit measurements disagree",
+        )
+        if operation == ARETOMO:
+            expected.add("gpu")
     if operation in WARP:
         expected.add("warp")
     if operation in TILT:
@@ -405,7 +533,7 @@ def verify_record(
     if record.path not in present:
         return None
     values = _measurements(root, operation, m, record)
-    if operation == "imod.tilt-gpu" or operation in WARP:
+    if operation in ("imod.tilt-gpu", ARETOMO, "warp.reconstruct") or operation in WARP:
         from . import gpu_record
 
         exe = (*p.upstream, p.execution)[0]
@@ -420,6 +548,8 @@ def verify_record(
             warp_contract.measurements(
                 warp_contract.stored(m, operation), values, timeout
             )
+        elif operation in (ARETOMO, "warp.reconstruct"):
+            gpu_record.Summary.model_validate(values["gpu"]).limits(operation, timeout)
         else:
             gpu_record.TiltSummary.model_validate(values["gpu"]).check(m, timeout)
     planes = values["plane_sha256"]
@@ -429,7 +559,7 @@ def verify_record(
         expected = {view.image: [view.plane_sha256] for view in m.views if view.image}
     elif operation == "wedge.stack":
         expected["stack.mrc"] = [by_id[uid].plane_sha256 for uid in m.stack_ids]
-    elif operation in TILT and not m.stack:
+    elif operation in FROZEN and not m.stack:
         expected["tilt-input.mrc"] = [by_id[uid].plane_sha256 for uid in m.included]
     for role, ledger in expected.items():
         require(
@@ -440,7 +570,9 @@ def verify_record(
     if not frame:
         raise ValueError("produced image lacks a detector")
     for name, hashes in planes.items():
-        if name == "reconstruction.mrc" and m.volume:
+        if name == "aretomo-wbp.mrc" and m.associated:
+            w, h, n = m.associated[0].shape_xyz
+        elif name == "reconstruction.mrc" and m.volume:
             w, h, n = m.volume.shape_xyz
         elif name in ("aligned.mrc", "tilt-input.mrc"):
             w, h = Stack.from_member(m, aligned=True).frame.xy
@@ -530,7 +662,7 @@ def verify_projections(
         if "tilt-input.mrc" in files and files["tilt-input.mrc"].path in present:
             _selected_sections(root, m, [by_id[uid].plane_sha256 for uid in m.included])
         return
-    if not (m.fit and m.fit.transforms == "intake.json"):
+    if not (m.fit and m.fit.transforms in ("intake.json", "global.aln", "global.xf")):
         return
     supplied = files[m.aligned].path in present
     if supplied:
@@ -548,11 +680,15 @@ def verify_projections(
     original = Stack.from_member(m, aligned=False)
     src = Stack(original.asset, original.frame, original.ids, rows, True)
 
+    from . import image_steps
+
+    sample = apodized_plane if image_steps.apodized(m) else rigid_plane
+
     def predicted() -> Iterator[pixelio.Plane]:
         for v, plane in zip(rows, src.planes(root), strict=True):
             if v.transform is None or v.transform.target != target.frame:
                 raise ValueError("inconsistent fitted target frame")
-            yield rigid_plane(plane, v.transform)
+            yield sample(plane, v.transform)
 
     if supplied:
         dst = Stack(target.asset, target.frame, target.ids, rows, False)

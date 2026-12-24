@@ -27,7 +27,10 @@ GPU = "cuda"
 READY: Verdict = "fully-supported"
 TILT_KEYS = frozenset({"imod.tilt", "imod.tilt-gpu"})
 WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
-LOCAL_GPU = WARP_KEYS | {"imod.tilt-gpu"}
+GLOBAL_KEYS = frozenset({"imod.patch", "aretomo3.global"})
+TILT_SERIES = frozenset({"warp.import", "warp.reconstruct"})
+WARP_GPU = WARP_KEYS | {"warp.reconstruct"}
+LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global"}
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -80,6 +83,12 @@ class Interpolation(Record):
     boundary: Literal["zero-extension"] = "zero-extension"
 
 
+class Apodization(Interpolation):
+    background: Literal["mean-per-view"] = "mean-per-view"
+    window: Literal["raised-cosine-both-grids"] = "raised-cosine-both-grids"
+    edge_px: Literal[32] = 32
+
+
 class Motion(Record):
     binning: int = Field(
         default=1, ge=1, le=1, description="Detector pixels per output pixel"
@@ -95,6 +104,13 @@ class Fit(Record):
     )
 
 
+class Patch(Fit):
+    correlation: Literal["standard", "low-dose"] = Field(
+        default="standard",
+        description="Choose 100-pixel patches or low-dose 164-pixel patches with bounded shifts.",
+    )
+
+
 class Reconstruction(Record):
     thickness_px: int = Field(
         default=64,
@@ -107,7 +123,18 @@ class Reconstruction(Record):
     dose_weight: bool = False
 
 
+class Relion(Reconstruction):
+    thickness_px: Literal[128] = 128
+
+
+class WarpVolume(Reconstruction):
+    thickness_px: Literal[128] = 128
+
+
 class Ctf(Record):
+    window_px: Literal[256, 512] = Field(
+        default=512, description="CTF fit window side. Extraction uses twice this side."
+    )
     fit_phase: bool = False
     defocus_max_um: Literal[5, 8] = Field(
         default=5, description="Upper defocus search limit in micrometres"
@@ -185,7 +212,12 @@ class Profile:
     alternatives: tuple[str, ...] = ()
 
     def parameters(self, requested: Document) -> Document:
-        return self.options.model_validate(requested).model_dump(mode="json")
+        values = self.options.model_validate(requested).model_dump(mode="json")
+        # Keep the original effective parameter ledger for v1 jobs. Their
+        # native command already specifies the 512-pixel default.
+        if self.key == "warp.ctf" and "window_px" not in requested:
+            values.pop("window_px")
+        return values
 
     def demand(self) -> dict[str, int]:
         return {
@@ -382,7 +414,7 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
         _identity("wedge-trace.so", tracer, PROFILER),
         _identity("libcupti.so.12", cupti, CUPTI),
     ]
-    if profile.key in WARP_KEYS:
+    if profile.key in WARP_GPU:
         root = home / "miniforge3/envs/wedge-warp"
         for item in WARP[1:]:
             invoked = root / "bin" / item.name
@@ -406,6 +438,10 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
         files.extend(
             _identity(name, root / "lib" / name, sha)
             for name, sha in WARP_LIBRARIES.items()
+        )
+    if profile.key == "aretomo3.global":
+        files.append(
+            _identity("invoked-AreTomo3", home / "at/AreTomo3", ARETOMO[1].sha256)
         )
     if profile.key == "imod.tilt-gpu":
         # The verified shell launcher resolves these exact paths relative
@@ -457,6 +493,25 @@ def runtime(profile: Profile) -> Runtime:
     files = [identify(item) for item in profile.binaries]
     if profile.key == "imod.tilt":
         files.append(imod_installation())
+    if profile.key == "warp.import":
+        import pwd
+
+        home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
+        invoked = home / "miniforge3/envs/wedge-warp/bin/WarpTools"
+        files.append(_identity("invoked-WarpTools", invoked, WARP[1].sha256))
+        try:
+            configured = resolve(WARP[1])
+            require(configured == invoked, "unexpected WarpTools installation")
+        except (OSError, ValueError):
+            files.append(
+                FileIdentity(
+                    name="WarpTools-target",
+                    sha256=None,
+                    state="unusable"
+                    if os.environ.get("WEDGE_WARP_TOOLS")
+                    else "missing",
+                )
+            )
     physical = profile.hardware == GPU and profile.verdict == READY
     if physical:
         files.extend(gpu_files(profile))
@@ -656,6 +711,20 @@ def _profiles() -> tuple[Profile, ...]:
             memory_mib=1024,
         ),
         Profile(
+            "wedge.apodize",
+            "resample",
+            "wedgetomo",
+            __version__,
+            CPU,
+            "alignment",
+            Apodization,
+            ("aligned.mrc",),
+            "Subtract each projection mean, taper 32 pixels on both 512-square grids and apply one bilinear rigid alignment. Attenuates margins.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
+            memory_mib=1024,
+        ),
+        Profile(
             "warp.motion",
             "motion",
             "WarpWorker2",
@@ -681,7 +750,7 @@ def _profiles() -> tuple[Profile, ...]:
             "views",
             Ctf,
             ("CTF estimates",),
-            "Global CTF per unweighted view at 300 kV, Cs 2.7 mm and contrast 0.07 or 0.10. The fit leaves depth hand unchanged.",
+            "Global CTF at 300 kV and Cs 2.7 mm. Minimum 1024 pixels per side for the 512-pixel window. Explicit 256 for the 512-square optical control. Depth hand unchanged.",
             "docs/stages/stage-4/warp.md",
             READY,
             binaries=WARP,
@@ -710,16 +779,38 @@ def _profiles() -> tuple[Profile, ...]:
             IMOD_RELEASE,
             CPU,
             "series",
-            Fit,
+            Patch,
             ("patch trajectories", "global fit"),
-            "Requires unresampled stack and fixed tilt angles.",
-            G0,
+            "Fixed nonzero axis, 4 × 4 interior patches and an unweighted 512-square stack. Choose standard or low-dose correlation.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
+            memory_mib=1024,
             binaries=(
                 Binary(
                     name="tiltxcorr",
                     sha256="03533284c2899cf07caa984b34865149ed7f724000ca28f68d48deeba13cbe5b",
                 ),
                 *IMOD,
+                Binary(
+                    name="xftoxg",
+                    sha256="daefd9b46c98e91cf5b5a5f25dae9c7e95598a5563cb2c77417d35e603ae7fa5",
+                ),
+                Binary(
+                    name="newstack",
+                    sha256="44c5bbc2b1def3888257bf8209df5385b63e18a56c094aaf3fccd30173fdc7c3",
+                ),
+                Binary(
+                    name="imodchopconts",
+                    sha256="ec71f81d7bc9ac1ad2063a34b5ada8b50efac1413b893b8355f127ad581d1ac1",
+                ),
+                Binary(
+                    name="model2point",
+                    sha256="928d172c4bbbcba53bbe8dd08bea353d2d682deeb8e1f6528edc758af58b35f1",
+                ),
+                Binary(
+                    name="xfproduct",
+                    sha256="263792823df838d8308326aa560ca891adfa8b108579b8ec2ad2da9d57b33d20",
+                ),
             ),
         ),
         Profile(
@@ -731,8 +822,9 @@ def _profiles() -> tuple[Profile, ...]:
             "series",
             Fit,
             ("global fit", "native reconstruction"),
-            "Command 1 performs a coupled fit and reconstruction. Requires exact stack partners.",
-            G0,
+            "Command 1, fixed nonzero axis and coupled uncorrected WBP. Requires 512-square Warp sums with exact half partners.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
             binaries=ARETOMO,
             memory_mib=2048,
             vram_mib=2048,
@@ -792,11 +884,21 @@ def _profiles() -> tuple[Profile, ...]:
             RELION_RELEASE,
             CPU,
             "alignment",
-            Reconstruction,
-            ("tomogram",),
-            "Requires fixed alignment and physical frame. Verify weighting and hand.",
-            G0,
+            Relion,
+            (
+                "tilt-input.mrc",
+                "global.star",
+                "views.star",
+                "relion-sections.json",
+                "relion.log",
+                "relion-raw.mrc",
+                "reconstruction.mrc",
+            ),
+            "Fixed 512-square alignment, 128 slices. Unweighted linear rays with per-image DC subtraction and no CTF treatment.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
             binaries=RELION,
+            memory_mib=1024,
         ),
         Profile(
             "relion.native-gpu",
@@ -820,10 +922,12 @@ def _profiles() -> tuple[Profile, ...]:
             CPU,
             "alignment",
             Original,
-            ("tilt series XML",),
-            "Requires exact original movie identities and a supported transform convention.",
-            G0,
-            binaries=WARP,
+            ("ts-alignment.zip",),
+            "Import an IMOD patch or AreTomo3 global fit for the original 512-square Warp averages and verify the physical offsets in saved XML.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
+            binaries=WARP[:2],
+            memory_mib=1024,
         ),
         Profile(
             "warp.reconstruct",
@@ -832,14 +936,15 @@ def _profiles() -> tuple[Profile, ...]:
             WARP_RELEASE,
             GPU,
             "alignment",
-            Reconstruction,
-            ("tomogram",),
-            "Requires validated movie identities, sampling, field direction and hand.",
-            G0,
+            WarpVolume,
+            ("reconstruction.mrc", "ts-native.zip"),
+            "Use a verified Warp import, calibrated positive defocus hand, per-view optics and prior dose. Enable both corrections. 512-square, 128 deep.",
+            "docs/stages/stage-4/geometry.md",
+            READY,
             binaries=WARP,
             wrappers=("WarpTools ts_reconstruct",),
-            memory_mib=2048,
-            vram_mib=2048,
+            memory_mib=3072,
+            vram_mib=3072,
         ),
     )
 

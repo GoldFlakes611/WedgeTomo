@@ -42,10 +42,13 @@ def stored(m: s.Member, profile: str) -> tuple[Run, ...]:
             for h in m.history
             if h.operation == "ctf" and h.evidence == "warp-ctf.zip"
         ]
-        if len(models) != 1 or len(models[0].settings) != 3:
+        if len(models) != 1 or len(models[0].settings) not in (3, 4):
             raise ValueError("missing global CTF history")
         settings = {s.name: s.value for s in models[0].settings}
-        if settings.keys() != {"fit_phase", "defocus_max_um", "amplitude_contrast"}:
+        expected = {"fit_phase", "defocus_max_um", "amplitude_contrast"}
+        if settings.get("window_px") == 256:
+            expected.add("window_px")
+        if settings.keys() != expected:
             raise ValueError("invalid Warp CTF history settings")
         params = Ctf.model_validate(settings).model_dump()
     return warp_plan.runs(m, profile, params, stored=True)

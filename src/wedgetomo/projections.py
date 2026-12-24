@@ -48,6 +48,28 @@ def rigid_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
     return result
 
 
+def apodized_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
+    """Apply an explicit per-view background and edge treatment on both grids.
+
+    The input window smooths the rotated detector edges. The output window
+    smooths the new rectangle. Retain the same pixel centers and orientation.
+    """
+    require(
+        plane.shape == transform.source.xy == transform.target.xy == (512, 512)
+        and transform.source.angpix == transform.target.angpix,
+        "apodization requires equal 512-square grids",
+    )
+    i = np.arange(512, dtype=np.float64)
+    distance = np.minimum(np.minimum(i, 511 - i), 32)
+    taper = np.sin(distance * (math.pi / 64)) ** 2
+    window = taper[:, None] * taper[None, :]
+    work = plane.astype(np.float64)
+    work -= work.mean()
+    prepared = np.asarray(work * window, dtype="<f4")
+    aligned = rigid_plane(prepared, transform)
+    return np.asarray(aligned * window, dtype="<f4")
+
+
 def view_order(member: s.Member) -> tuple[s.Exposure, ...]:
     by_id = {v.id: v for v in member.views}
     return tuple(by_id[uid] for uid in member.included)

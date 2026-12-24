@@ -192,6 +192,7 @@ def native_log(
     *,
     attempt: str | None = None,
     measured: bool = False,
+    relion_name: str | None = None,
 ) -> None:
     """The two qualified log layouts. Header statistics are checked on the actual arrays."""
     w, h, d, n = (348, 474, 78, 41) if measured else (160, 160, 64, 31)
@@ -202,7 +203,7 @@ def native_log(
         # offset, extra output mode or Fourier inversion changes this block.
         header = [
             "+ Reconstructing 1 tomograms:",
-            "- TS_1" if measured else "- P1",
+            f"- {relion_name}" if relion_name else ("- TS_1" if measured else "- P1"),
             "+ Using a real-space back-projection algorithm",
             "- applyWeight= 0",
             "- applyPreWeight= 0",

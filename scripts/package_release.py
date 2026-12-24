@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LIST = "release-files.txt"
-EXAMPLE = "evidence/M5/example.sha256"
+EXAMPLE = "docs/stages/stage-4/example.sha256"
 ROOT_FILES = {
     LIST,
     "pyproject.toml",
@@ -20,6 +20,11 @@ ROOT_FILES = {
     "README.md",
     "STAGE_2_UBUNTU_QUICKSTART.md",
     "STAGE_3_UBUNTU_QUICKSTART.md",
+    "STAGE_4_UBUNTU_QUICKSTART.md",
+    "docs/stages/SCIENTIFIC_REVIEW_BOUNDARIES.md",
+    "docs/stages/stage-4/qualification.md",
+    "tests/scientific.txt",
+    "evidence/M5/example.sha256",
     "docs/adapters.md",
     "docs/catalog.md",
     "docs/imports.md",

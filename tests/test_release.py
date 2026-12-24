@@ -8,10 +8,13 @@ import re
 import subprocess
 import sys
 import tarfile
+import tomllib
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
+
+from wedgetomo import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,9 +40,16 @@ def test_source_list():
     names = (ROOT / package.LIST).read_text().splitlines()
     assert names == sorted(set(names))
     assert "evidence/M0/fixture.sha256" in names  # scripts/probe.py reads the P1 pins.
-    assert set(package.ROOT_FILES) <= set(names)
+    assert package.ROOT_FILES | {package.EXAMPLE} <= set(names)
+    assert package.EXAMPLE != "evidence/M5/example.sha256"
     assert all(package.permitted(n) for n in names)
-    for base in ("src/wedgetomo", "scripts", "scripts/stage3", "tests"):
+    for base in (
+        "src/wedgetomo",
+        "scripts",
+        "scripts/stage3",
+        "scripts/stage4",
+        "tests",
+    ):
         paths = (ROOT / base).glob("*.py")
         assert {str(p.relative_to(ROOT)) for p in paths} <= set(names)
     for forbidden in [
@@ -71,6 +81,29 @@ def test_source_list():
         "dist/wedgetomo.tar.gz",
     ]:
         assert not package.permitted(forbidden)
+
+
+def test_archive_identity_and_calibration_inventory():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert project["version"] == __version__
+    guide = (ROOT / "STAGE_4_UBUNTU_QUICKSTART.md").read_text()
+    assert f"sha256sum -c wedgetomo-{__version__}.tar.gz.sha256" in guide
+    assert f"sha256sum --check --quiet {package.EXAMPLE}" in guide
+    # Both releases use the same phantom and a distinct set of project IDs.
+    inventories = []
+    for pin in (package.EXAMPLE, "evidence/M5/example.sha256"):
+        lines = (ROOT / pin).read_text().splitlines()
+        items = {}
+        for line in lines:
+            digest, name = line.split("  ")
+            assert re.fullmatch("[a-f0-9]{64}", digest) and name not in items
+            items[name] = digest
+        assert len(items) == 59
+        inventories.append(items)
+    current, previous = inventories
+    for name in ("example/input/bundle.json", "example/input/raw.mrc"):
+        assert current[name] == previous[name]
+    assert current["example/summary.json"] != previous["example/summary.json"]
 
 
 @pytest.fixture

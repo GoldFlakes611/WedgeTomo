@@ -8,19 +8,19 @@ Before assigning or starting a review, read the [Scientific Review Boundaries](d
 
 ## Local checks
 
-Use the [README environment](README.md#try-it-without-backends). From the repository root, run the same portable checks as [GitHub Actions](.github/workflows/checks.yml).
+Use the [README environment](README.md#try-it-without-backends). For scientific verification use the following checks from the repository root. Review [the selection and controls](docs/stages/stage-4/qualification.md#repeat-the-checks) first. The historical default regression suite includes procedures outside scientific review.
 
 ```bash
 python -m pip check
 ruff check src scripts tests
 ruff format --check src scripts tests
 python -m mypy
-python -m pytest -q -rs
+python -m pytest -q -rs @tests/scientific.txt
 D=$(mktemp -d)
 WEDGE_HOME="$D/personal" python scripts/demo.py "$D/smoke" --smoke
 ```
 
-The portable suite skips native integrations. With the appropriate tools on PATH, use `WEDGE_INTEGRATION=imod python -m pytest -q` for IMOD or `WEDGE_INTEGRATION=1 python -m pytest -q` for both engines. See the [CPU guide](docs/ubuntu-cpu.md). CI does not replace independent milestone review.
+The portable suite skips native integrations. With the appropriate tools on PATH, use `WEDGE_INTEGRATION=imod python -m pytest -q @tests/scientific.txt` for IMOD or `WEDGE_INTEGRATION=1 python -m pytest -q @tests/scientific.txt` for both engines. See the [CPU guide](docs/ubuntu-cpu.md). CI does not replace independent milestone review.
 
 ## Research records and releases
 
@@ -28,4 +28,4 @@ Only selected calibration and qualification files are in Git. Entries labeled lo
 
 Keep project data outside this checkout. Check `git status --short` and `git diff --cached --stat` before committing. Never commit private data, credentials or VM images. Do not force-add release files without reviewing their contents.
 
-The Git checkout and the portable source archive serve different purposes. The release script reads [the explicit file list](release-files.txt) and requires the checksum-pinned synthetic example from a verified release. Use a fresh output directory and the extracted example, for example `python scripts/package_release.py --example /path/to/wedgetomo-0.2.0/example --output "$D/rebuilt"`. Preserve published checksums and verify a new candidate separately.
+The Git checkout and the portable source archive serve different purposes. The release script reads [the explicit file list](release-files.txt) and requires the checksum-pinned synthetic example from a verified release. Use a fresh output directory and the extracted example, for example `python scripts/package_release.py --example /path/to/wedgetomo-0.4.0/example --output "$D/rebuilt"`. Preserve published checksums and verify a new candidate separately.

@@ -1,6 +1,7 @@
 README.md
 STAGE_2_UBUNTU_QUICKSTART.md
 STAGE_3_UBUNTU_QUICKSTART.md
+STAGE_4_UBUNTU_QUICKSTART.md
 docs/adapters.md
 docs/catalog.md
 docs/imports.md
@@ -9,17 +10,20 @@ docs/jobs.md
 docs/measured.md
 docs/projects.md
 docs/science.md
+docs/stages/SCIENTIFIC_REVIEW_BOUNDARIES.md
 docs/stages/stage-3/execution-contracts.md
 docs/stages/stage-3/local-master.md
 docs/stages/stage-3/operator.md
 docs/stages/stage-3/slurm-lab.md
 docs/stages/stage-4/baseline.md
+docs/stages/stage-4/example.sha256
 docs/stages/stage-4/geometry.md
 docs/stages/stage-4/gpu.md
 docs/stages/stage-4/intake.md
 docs/stages/stage-4/matrix.md
 docs/stages/stage-4/metadata.md
 docs/stages/stage-4/mixed.md
+docs/stages/stage-4/qualification.md
 docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
 docs/stages/stage-4/warp.md
@@ -200,6 +204,7 @@ src/wedgetomo/workflow.py
 tests/conftest.py
 tests/entry_fixtures.py
 tests/science_fixtures.py
+tests/scientific.txt
 tests/test_adapters.py
 tests/test_catalog.py
 tests/test_detector.py
@@ -230,6 +235,7 @@ tests/test_series.py
 tests/test_services.py
 tests/test_snapshot.py
 tests/test_stage3_examples.py
+tests/test_stage4_controls.py
 tests/test_stage4_geometry.py
 tests/test_stage4_mixed.py
 tests/test_stage4_scene.py

@@ -94,7 +94,7 @@ Use new directories with the detector and test dependencies installed. The first
 python scripts/stage4/warp_demo.py controls
 python scripts/stage4/warp_demo.py control-mrc --extended --run
 python scripts/stage4/warp_demo.py control-tiff --tiff --phase --run
-WEDGE_WARP_INTEGRATION=1 python -m pytest -q tests/test_warp_integration.py
+WEDGE_WARP_INTEGRATION=1 python -m pytest -q @tests/scientific.txt tests/test_warp_integration.py
 ~~~
 
 The demo allows up to a minute for a transient busy device or memory pressure to clear before each job. The checks cover the oriented gain, reversed acquisition order, an excluded exposure, known shifts, image scale, eight frequency bands, opposite astigmatism directions, phase and assembled sections. Read **motion-checks.json** and **optics-checks.json** alongside the saved requests, previews and results. The integration tests also import the individual and collected outputs with the GPU hidden and check that a reflected set of full and half images fails readback.

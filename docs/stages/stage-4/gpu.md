@@ -9,7 +9,10 @@ Qualification is specific to the Ubuntu 26.04.1 WSL 2 workstation, a single RTX 
 On the qualified installation use an active WedgeTomo environment, the installed CPU tools and the following private build directory. The script requires a new destination. Reuse the same directory for subsequent jobs.
 
 ~~~bash
+venv_bin=$(dirname "$(command -v wedge)")
 source "$HOME/wedge-env.sh"
+export PATH="$venv_bin:$PATH"
+wedge --version
 export WEDGE_CUPTI_ROOT="$HOME/miniforge3/envs/gpu-test/lib/python3.12/site-packages/nvidia/cuda_cupti"
 export WEDGE_CUDA_ROOT="$HOME/miniforge3/envs/wedge-cuda/targets/x86_64-linux"
 export WEDGE_TILT_LAUNCHER="$HOME/wedge-bin/tilt-gpu"
@@ -140,9 +143,9 @@ wedge science retry "$P" "$batch" --only "$SERIES"
 
 ## Repeat the controls
 
-Run from the extracted source root with a clean test installation. Set WEDGE_GPU_PROOF to the existing [P1 CPU demonstration](baseline.md) directory containing summary.json, input and project. Run the opt-in cases only on an idle qualified device. The tests create disposable projects and exercise controlled errors and loss of observations.
+Read the [scientific review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) and [test selection](qualification.md#repeat-the-checks) first. Run from the extracted source root with a clean test installation. Set WEDGE_GPU_PROOF to the existing [P1 CPU demonstration](baseline.md) directory containing summary.json, input and project. Run the opt-in cases only on an idle qualified device. The tests create disposable projects and exercise controlled errors and loss of observations.
 
 ~~~bash
-python -m pytest -q tests/test_local_gpu.py
-WEDGE_GPU_INTEGRATION=1 python -m pytest -q tests/test_gpu_integration.py
+python -m pytest -q @tests/scientific.txt tests/test_local_gpu.py
+WEDGE_GPU_INTEGRATION=1 python -m pytest -q @tests/scientific.txt tests/test_gpu_integration.py tests/test_stage4_controls.py
 ~~~

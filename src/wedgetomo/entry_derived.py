@@ -24,7 +24,7 @@ from . import science as s
 from .bundle import parse_json
 from .geometry import require
 from .intake_pixels import HISTOGRAM, MANIFEST
-from .projections import Stack, apodized_plane, image, rigid_plane, verify_sum
+from .projections import Stack, image, verify_sum
 from .storage import Record, digest, encode
 
 
@@ -331,7 +331,7 @@ def _selected_input(
     elif member.stack and files[member.stack].path in available:
         original = Stack.from_member(member, aligned=False)
 
-        sample = apodized_plane if image_steps.apodized(member) else rigid_plane
+        sample = image_steps.SAMPLERS[image_steps.alignment_profile(member)]
 
         def selected() -> Iterator[pixelio.Plane]:
             for view, plane in zip(original.views, original.planes(root), strict=True):
@@ -643,8 +643,8 @@ def verify(
     if key := fit_plan.stored(m):
         history += (fit_plan.history(key),)
     if m.fit and m.aligned:
-        apodize = image_steps.apodized(m)
-        if apodize:
+        profile = image_steps.alignment_profile(m)
+        if profile != image_steps.RESAMPLE:
             require(
                 m.aligned == "aligned.mrc"
                 and m.frame
@@ -652,7 +652,7 @@ def verify(
                 and Stack.from_member(m, aligned=True).frame.xy == (512, 512),
                 "unexpected apodization grid or output",
             )
-        history += image_steps.alignment_history(apodize)
+        history += image_steps.alignment_history(profile)
     if m.volume and not baseline.volume:
         require(m.volume.asset == "reconstruction.mrc", "unrecognized derived volume")
         if m.volume.producer == "WarpWorker2":

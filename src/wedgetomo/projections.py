@@ -48,26 +48,50 @@ def rigid_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
     return result
 
 
-def apodized_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
-    """Apply an explicit per-view background and edge treatment on both grids.
+def _window(edge: int) -> pixelio.Scale:
+    i = np.arange(512, dtype=np.float64)
+    distance = np.minimum(np.minimum(i, 511 - i), edge)
+    taper = np.sin(distance * (math.pi / (2 * edge))) ** 2
+    window: pixelio.Scale = taper[:, None] * taper[None, :]
+    return window
 
-    The input window smooths the rotated detector edges. The output window
-    smooths the new rectangle. Retain the same pixel centers and orientation.
-    """
+
+def _windowed_pull(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
+    """Remove the pedestal and taper the original detector before a single pull."""
     require(
         plane.shape == transform.source.xy == transform.target.xy == (512, 512)
         and transform.source.angpix == transform.target.angpix,
         "apodization requires equal 512-square grids",
     )
-    i = np.arange(512, dtype=np.float64)
-    distance = np.minimum(np.minimum(i, 511 - i), 32)
-    taper = np.sin(distance * (math.pi / 64)) ** 2
-    window = taper[:, None] * taper[None, :]
     work = plane.astype(np.float64)
     work -= work.mean()
-    prepared = np.asarray(work * window, dtype="<f4")
-    aligned = rigid_plane(prepared, transform)
-    return np.asarray(aligned * window, dtype="<f4")
+    prepared = np.asarray(work * _window(32), dtype="<f4")
+    return rigid_plane(prepared, transform)
+
+
+def apodized_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
+    """Taper both rectangles without changing pixel centers or orientation."""
+    return np.asarray(_windowed_pull(plane, transform) * _window(32), dtype="<f4")
+
+
+def _binomial(plane: pixelio.Float) -> pixelio.Scale:
+    """Centered order-16 convolution with zero exterior and fixed summation order."""
+    data = plane.astype(np.float64)
+    for axis in (1, 0):
+        padded = np.pad(data, ((0, 0), (8, 8)) if axis else ((8, 8), (0, 0)))
+        result = np.zeros_like(data)
+        for i in range(17):
+            region = slice(i, i + data.shape[axis])
+            shifted = padded[:, region] if axis else padded[region, :]
+            result += shifted * (math.comb(16, i) / 65536)
+        data = result
+    return data
+
+
+def lowpass_plane(plane: pixelio.Plane, transform: Mapping) -> pixelio.Float:
+    """Explicit reduced-bandwidth structural control. Keep all pixels and views."""
+    smooth = _binomial(_windowed_pull(plane, transform))
+    return np.asarray(smooth * _window(64), dtype="<f4")
 
 
 def view_order(member: s.Member) -> tuple[s.Exposure, ...]:

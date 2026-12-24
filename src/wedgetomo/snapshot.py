@@ -118,7 +118,7 @@ class Snapshot:
         header: Header,
         members: Mapping[str, Member],
         blocks: Mapping[str, Block],
-        series: str | None,
+        series: str | frozenset[str] | None,
     ) -> Self:
         """Validate the entire retrieved inventory before applying the stored order."""
         data = cls(header, members, blocks)
@@ -126,16 +126,22 @@ class Snapshot:
         ordered = {
             entry.series: members[entry.series]
             for entry in header.members
-            if series is None or entry.series == series
+            if entry.series in members
         }
         return cls(header, ordered, blocks)
 
-    def validate(self, series: str | None = None) -> None:
+    def validate(self, series: str | frozenset[str] | None = None) -> None:
         header = Header.model_validate(self.header)
         docs = {m.series: m.sha256 for m in header.members}
+        selected = (
+            frozenset(docs)
+            if series is None
+            else (frozenset((series,)) if isinstance(series, str) else series)
+        )
         require(
-            set(self.members) == (set(docs) if series is None else {series})
-            and self.members.keys() <= docs.keys(),
+            bool(selected)
+            and self.members.keys() == selected
+            and selected <= docs.keys(),
             "incomplete snapshot membership",
         )
         refs: set[str] = set()

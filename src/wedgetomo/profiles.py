@@ -89,6 +89,14 @@ class Apodization(Interpolation):
     edge_px: Literal[32] = 32
 
 
+class LowPass(Interpolation):
+    background: Literal["mean-per-view"] = "mean-per-view"
+    window: Literal["raised-cosine-both-grids"] = "raised-cosine-both-grids"
+    source_edge_px: Literal[32] = 32
+    target_edge_px: Literal[64] = 64
+    filter: Literal["binomial-16-xy"] = "binomial-16-xy"
+
+
 class Motion(Record):
     binning: int = Field(
         default=1, ge=1, le=1, description="Detector pixels per output pixel"
@@ -721,6 +729,20 @@ def _profiles() -> tuple[Profile, ...]:
             ("aligned.mrc",),
             "Subtract each projection mean, taper 32 pixels on both 512-square grids and apply one bilinear rigid alignment. Attenuates margins.",
             "docs/stages/stage-4/geometry.md",
+            READY,
+            memory_mib=1024,
+        ),
+        Profile(
+            "wedge.lowpass",
+            "resample",
+            "wedgetomo",
+            __version__,
+            CPU,
+            "alignment",
+            LowPass,
+            ("aligned.mrc",),
+            "Structural control on 512-square grids. Subtract each mean, taper 32 pixels, align once, apply order-16 binomial smoothing in X and Y, then taper 64 pixels. Attenuates fine detail and margins.",
+            "docs/stages/stage-4/mixed.md",
             READY,
             memory_mib=1024,
         ),

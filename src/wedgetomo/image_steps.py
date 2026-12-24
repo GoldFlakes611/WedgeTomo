@@ -8,7 +8,15 @@ from . import entry, intake, intake_pixels, intake_records, pixelio, snapshot
 from . import science as s
 from .fields import Detector
 from .geometry import require
-from .projections import Stack, Writer, apodized_plane, image, rigid_plane, view_order
+from .projections import (
+    Stack,
+    Writer,
+    apodized_plane,
+    image,
+    lowpass_plane,
+    rigid_plane,
+    view_order,
+)
 from .storage import Record
 
 if TYPE_CHECKING:
@@ -19,7 +27,9 @@ INTEGRATE = "wedge.integrate"
 ASSEMBLE = "wedge.stack"
 RESAMPLE = "wedge.resample"
 APODIZE = "wedge.apodize"
-RESAMPLERS = frozenset({RESAMPLE, APODIZE})
+LOWPASS = "wedge.lowpass"
+SAMPLERS = {RESAMPLE: rigid_plane, APODIZE: apodized_plane, LOWPASS: lowpass_plane}
+RESAMPLERS = frozenset(SAMPLERS)
 PROFILES = frozenset({INTEGRATE, ASSEMBLE}) | RESAMPLERS
 
 
@@ -156,7 +166,7 @@ def available(root: Path, m: s.Member, key: str, p: Record) -> tuple[s.Build, ..
             image(root, m, v)
         return ()
     if key in RESAMPLERS:
-        src = fitted_source(m, apodize=key == APODIZE)
+        src = fitted_source(m, apodize=key != RESAMPLE)
         for plane in src.planes(root):
             require(plane.size, "missing original projection")
         return ()
@@ -331,9 +341,10 @@ def resampling_history() -> s.Treatment:
     )
 
 
-def alignment_history(apodize: bool) -> tuple[s.Treatment, ...]:
+def alignment_history(key: str) -> tuple[s.Treatment, ...]:
+    require(key in RESAMPLERS, "unknown alignment treatment")
     rigid = resampling_history()
-    if not apodize:
+    if key == RESAMPLE:
         return (rigid,)
     taper = (
         s.Setting(name="window", value="raised cosine"),
@@ -346,6 +357,21 @@ def alignment_history(apodize: bool) -> tuple[s.Treatment, ...]:
         model="subtract per-view mean and taper source",
         settings=taper,
     )
+    if key == LOWPASS:
+        filtered = s.Treatment(
+            operation="filter",
+            state="applied",
+            branch="unweighted",
+            model="separable binomial then taper target",
+            settings=(
+                s.Setting(name="order", value=16),
+                s.Setting(name="axes", value="X then Y"),
+                s.Setting(name="boundary", value="zero extension"),
+                s.Setting(name="window", value="raised cosine"),
+                s.Setting(name="edge_px", value=64),
+            ),
+        )
+        return before, rigid, filtered
     after = rigid.model_copy(
         update=dict(
             model="global rigid then taper target",
@@ -355,9 +381,26 @@ def alignment_history(apodize: bool) -> tuple[s.Treatment, ...]:
     return before, after
 
 
-def apodized(m: s.Member) -> bool:
-    """A single treatment covers all selected views in this aligned stack."""
-    return alignment_history(True)[0] in m.history
+def lowpass_applied(m: s.Member) -> bool:
+    """Recognize only a complete treatment after fitting, before reconstruction."""
+    steps = alignment_history(LOWPASS)
+    prior = m.history[:-1] if m.volume else m.history
+    return (
+        m.fit is not None
+        and m.aligned == "aligned.mrc"
+        and m.frame is not None
+        and m.frame.xy == (512, 512)
+        and prior[-len(steps) :] == steps
+    )
+
+
+def alignment_profile(m: s.Member) -> str:
+    """Identify the resampler even when a later volume has its own filter."""
+    if lowpass_applied(m):
+        return LOWPASS
+    if alignment_history(APODIZE)[0] in m.history:
+        return APODIZE
+    return RESAMPLE
 
 
 def resample(
@@ -366,14 +409,14 @@ def resample(
     out: Writer,
     *,
     role: str = "aligned.mrc",
-    apodize: bool = False,
+    key: str = RESAMPLE,
 ) -> s.Member:
     original = (
         fitted_source(m, apodize=True)
-        if apodize
+        if key != RESAMPLE
         else Stack.from_member(m, aligned=False)
     )
-    sample = apodized_plane if apodize else rigid_plane
+    sample = SAMPLERS[key]
     first = original.views[0].transform
     assert first
 
@@ -390,7 +433,7 @@ def resample(
         aligned=result.role,
         aligned_ids=m.included,
         assets=(*m.assets, result),
-        history=(*m.history, *alignment_history(apodize)),
+        history=(*m.history, *alignment_history(key)),
     )
 
 
@@ -400,5 +443,5 @@ def produce(root: Path, m: s.Member, key: str, p: Record, out: Writer) -> s.Memb
     if key == ASSEMBLE:
         return assemble(root, m, out)
     if key in RESAMPLERS:
-        return resample(root, m, out, apodize=key == APODIZE)
+        return resample(root, m, out, key=key)
     raise ValueError("unknown projection operation")

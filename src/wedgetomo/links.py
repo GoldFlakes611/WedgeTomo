@@ -22,6 +22,14 @@ def load(
     return data.members[request.series], data
 
 
+def _sources(group: Gather) -> dict[str, list[str]]:
+    """Visit each source once per check, never cache between transactions."""
+    sources: dict[str, list[str]] = {}
+    for choice in group.choices:
+        sources.setdefault(choice.revision, []).append(choice.series)
+    return sources
+
+
 def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
     """Resolve a compact set of actual inputs, with no recursive copies of prior plans."""
     graph = checks.Graph(db)
@@ -72,50 +80,43 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
         # A saved child may have finished in an earlier process. Confirm its
         # complete member index against the original publication once per input.
         # The database remains authoritative for all values we actually gather.
-        witnessed: dict[str, snapshot.Header] = {}
-        for choice in group.choices:
-            revision = choice.revision
+        for revision, names in _sources(group).items():
             expected = graph.verify(revision)
-            data = metadata.load(db, revision, choice.series)
-            if revision not in witnessed:
-                publication = one(
-                    db, "SELECT * FROM publications WHERE revision=?", revision
-                )
-                path = metadata.location(root, db, publication)
-                try:
-                    frozen = snapshot.read(
-                        path, series=choice.series, expected=expected
-                    )
-                except OSError as error:
-                    raise ValueError(
-                        "missing publication for selected member"
-                    ) from error
-                witnessed[revision] = frozen.header
-            require(
-                witnessed[revision] == data.header,
-                f"{choice.series} disagrees with its published scientific snapshot",
+            data = metadata.load(db, revision, frozenset(names))
+            publication = one(
+                db, "SELECT * FROM publications WHERE revision=?", revision
             )
-            member = data.members[choice.series]
+            path = metadata.location(root, db, publication)
+            try:
+                frozen = snapshot.read(path, series=names[0], expected=expected)
+            except OSError as error:
+                raise ValueError("missing publication for selected member") from error
+            require(
+                frozen.header == data.header,
+                f"{names[0]} disagrees with its published scientific snapshot",
+            )
             if group.purpose == "results":
                 require(
                     all(
                         graph.file_state(root, a) == "verified"
                         for a in data.header.provenance.outputs
                     ),
-                    f"{choice.series} has missing or damaged task outputs",
+                    f"{names[0]} has missing or damaged task outputs",
                 )
-            if group.purpose == "selection":
+            for name in names:
+                member = data.members[name]
+                if group.purpose == "selection":
+                    require(
+                        member.stage in ("fitted", "resampled"),
+                        "select a fitted or resampled alignment",
+                    )
                 require(
-                    member.stage in ("fitted", "resampled"),
-                    "select a fitted or resampled alignment",
+                    all(
+                        graph.file_state(root, asset) == "verified"
+                        for asset in member.assets
+                    ),
+                    f"{name} has missing or damaged assets",
                 )
-            require(
-                all(
-                    graph.file_state(root, asset) == "verified"
-                    for asset in member.assets
-                ),
-                f"{choice.series} has missing or damaged assets",
-            )
         if group.previous:
             graph.verify(group.previous)
             row = one(
@@ -139,10 +140,11 @@ def require_current(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
 
 
 def gather(db: sqlite3.Connection, group: Gather) -> Payload:
-    members = []
+    members: dict[str, Member] = {}
     blocks: dict[str, Block] = {}
-    for choice in group.choices:
-        data = metadata.load(db, choice.revision, choice.series)
-        members.append(data.members[choice.series])
+    for revision, names in _sources(group).items():
+        data = metadata.load(db, revision, frozenset(names))
+        members.update(data.members)
         blocks.update(data.blocks)
-    return Payload(tuple(members), blocks, missing=tuple(group.missing))
+    ordered = tuple(members[c.series] for c in group.choices)
+    return Payload(ordered, blocks, missing=tuple(group.missing))

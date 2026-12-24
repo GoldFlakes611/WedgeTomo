@@ -12,7 +12,7 @@ from .bundle import parse_json
 from .geometry import require
 from .markerless import ARETOMO
 from .markerless import KEYS as GLOBAL
-from .projections import Stack, apodized_plane, image, rigid_plane, verify_sum
+from .projections import Stack, image, verify_sum
 from .storage import Record
 
 TILT = {"imod.tilt", "imod.tilt-gpu"}
@@ -20,7 +20,13 @@ FROZEN = TILT | {"relion.cpu"}
 WARP = {"warp.motion", "warp.ctf"}
 SERIES = {"warp.import", "warp.reconstruct"}
 OPERATIONS = (
-    {"wedge.apodize", "wedge.resample", "wedge.stack", "wedge.integrate"}
+    {
+        "wedge.lowpass",
+        "wedge.apodize",
+        "wedge.resample",
+        "wedge.stack",
+        "wedge.integrate",
+    }
     | FROZEN
     | WARP
     | SERIES
@@ -123,8 +129,7 @@ def _roles(operation: str, m: s.Member) -> set[str]:
         )
         return {"stack.mrc"}
     if operation in image_steps.RESAMPLERS:
-        apodize = operation == image_steps.APODIZE
-        history = image_steps.alignment_history(apodize)
+        history = image_steps.alignment_history(operation)
         require(
             m.stage == "fitted"
             and m.stack
@@ -141,7 +146,7 @@ def _roles(operation: str, m: s.Member) -> set[str]:
                 history=m.history[: -len(history)],
                 assets=tuple(a for a in m.assets if a.role != m.aligned),
             ),
-            apodize=apodize,
+            apodize=operation != image_steps.RESAMPLE,
         )
         return {"aligned.mrc"}
     require(
@@ -682,7 +687,7 @@ def verify_projections(
 
     from . import image_steps
 
-    sample = apodized_plane if image_steps.apodized(m) else rigid_plane
+    sample = image_steps.SAMPLERS[image_steps.alignment_profile(m)]
 
     def predicted() -> Iterator[pixelio.Plane]:
         for v, plane in zip(rows, src.planes(root), strict=True):

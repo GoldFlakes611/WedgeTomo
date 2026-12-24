@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from . import cuda_events, measured_alignment, pixelio, profiles, snapshot, warp_native
+from . import (
+    cuda_events,
+    image_steps,
+    measured_alignment,
+    pixelio,
+    profiles,
+    snapshot,
+    warp_native,
+)
 from . import science as s
 from .adapter_io import Step
 from .geometry import require
@@ -78,12 +86,16 @@ def series(m: s.Member, key: str, *, retained: bool = False) -> Series:
     low_dose = bool(retained and key == PATCH and m.fit and m.fit.method == LOW_DOSE)
     candidate = Series(m.frame, m.axis_deg, rows, low_dose)
     candidate.check(key)
+    # A retained fit refers to the original stack. The explicit low-pass
+    # treatment is downstream of this fit and only affects aligned pixels.
+    applied = m.applied("unweighted")
     require(
         available[m.stack].branch == "unweighted"
         and set(candidate.ids) <= set(m.stack_ids)
         and set(m.included) <= set(candidate.ids)
         and all(v.plane_sha256 for v in rows)
-        and not {"dose", "ctf", "filter"}.intersection(m.applied("unweighted")),
+        and not {"dose", "ctf"}.intersection(applied)
+        and ("filter" not in applied or (retained and image_steps.lowpass_applied(m))),
         "missing original unweighted stack sections or unsupported corrections",
     )
     if key == ARETOMO:

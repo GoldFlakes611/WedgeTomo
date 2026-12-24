@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 import stat
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import folders, schema, snapshot
@@ -41,7 +42,9 @@ def _identity(db: sqlite3.Connection, revision: str) -> Source:
     )
 
 
-def load(db: sqlite3.Connection, revision: str, series: str | None = None) -> Snapshot:
+def load(
+    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None = None
+) -> Snapshot:
     """Materialize the authoritative values without reading an exported file."""
     require(schema.has_metadata(db), "project has no canonical metadata yet")
     row = one(db, "SELECT * FROM science_jobs WHERE revision=?", revision)
@@ -61,11 +64,18 @@ def load(db: sqlite3.Connection, revision: str, series: str | None = None) -> Sn
     members = {}
     blocks = {}
     sql = "SELECT * FROM science_members WHERE revision=?"
-    rows = (
-        db.execute(sql, (revision,))
-        if series is None
-        else db.execute(sql + " AND series=?", (revision, series))
-    )
+    rows: Iterable[sqlite3.Row]
+    if series is None:
+        rows = db.execute(sql, (revision,))
+    else:
+        # Keep the indexed lookup even for large selections. A fixed count
+        # of SQL parameters works with SQLite builds with small bind limits.
+        names = (series,) if isinstance(series, str) else sorted(series)
+        rows = (
+            row
+            for key_name in names
+            for row in db.execute(sql + " AND series=?", (revision, key_name))
+        )
     for item in rows:
         member = parse(Member, item["document"])
         name = item["series"]

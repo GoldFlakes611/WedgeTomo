@@ -92,9 +92,13 @@ def parameters(m: s.Member, p: Record) -> Parameters:
         not (params.ctf or params.dose_weight),
         "linear tilt does not apply CTF or dose corrections",
     )
+    applied = m.applied("unweighted")
+    # Only the explicit structural profile can supply prefiltered pixels.
+    # The later native volume filter has a separate branch and purpose.
     require(
-        not ({"ctf", "dose", "filter"} & set(m.applied("unweighted"))),
-        "expected unweighted projections without CTF correction or prefilter",
+        not {"ctf", "dose"}.intersection(applied)
+        and ("filter" not in applied or image_steps.lowpass_applied(m)),
+        "expected unweighted projections without CTF correction or an unsupported prefilter",
     )
     require(
         not {

@@ -19,6 +19,7 @@ docs/stages/stage-4/gpu.md
 docs/stages/stage-4/intake.md
 docs/stages/stage-4/matrix.md
 docs/stages/stage-4/metadata.md
+docs/stages/stage-4/mixed.md
 docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
 docs/stages/stage-4/warp.md
@@ -54,12 +55,16 @@ scripts/stage3/p1.py
 scripts/stage3/probe_batch.py
 scripts/stage3/provision.py
 scripts/stage3/researchers.py
+scripts/stage4/branch_scale.py
 scripts/stage4/build_profiler.sh
 scripts/stage4/cuda_trace.cpp
 scripts/stage4/geometry_checks.py
 scripts/stage4/geometry_demo.py
 scripts/stage4/intake_demo.py
 scripts/stage4/measured_window.py
+scripts/stage4/mixed_checks.py
+scripts/stage4/mixed_demo.py
+scripts/stage4/native_repeat.py
 scripts/stage4/read_wtmd.py
 scripts/stage4/scene.py
 scripts/stage4/service_demo.py
@@ -226,6 +231,7 @@ tests/test_services.py
 tests/test_snapshot.py
 tests/test_stage3_examples.py
 tests/test_stage4_geometry.py
+tests/test_stage4_mixed.py
 tests/test_stage4_scene.py
 tests/test_supervision.py
 tests/test_tilt_job.py

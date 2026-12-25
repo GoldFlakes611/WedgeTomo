@@ -10,21 +10,22 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks the i
 |---|---|---|
 | [1 · Synthetic reconstruction](#stage-1) | Both CPU engines recovered 12 known landmarks, including four held out of the alignment fit. | The synthetic P1 test checks geometry under controlled conditions. |
 | [2 · Measured data and transfer](#stage-2) | The team tested a 41-view preparation of EMPIAR-10491 TS_1 and project transfer. | [Measured processing](evidence/stage-2/A7/qualification.md) is limited to the documented preparation and eligible external result. The data lack ground truth for absolute hand, accuracy and resolution. |
-| [3 · Persistent execution](#stage-3) | Version 0.3.0 supports a local queue, batch jobs, partial results and selective retries. | Slurm tests used an offline Ubuntu guest with two test users and simulated GPU slots. Physical GPU execution and production clusters remain unverified. |
+| [3 · Persistent execution](#stage-3) | Version 0.3.0 supports a local queue, batch jobs, partial results and selective retries. | Slurm tests used an offline Ubuntu guest with two test users and simulated GPU slots. Stage 3 did not qualify a physical GPU or production cluster. |
+| [4 · Tomogram construction](#stage-4) | Version 0.4.0 compares two fits per series, saves the chosen geometries and retries failed members independently. | G0–G8 passed. GPU qualification covers [specific builds](docs/stages/stage-4/matrix.md) on one RTX 2080 under WSL 2. |
 
-[Stage 4](docs/stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md#6-review-ledger) resumed under the five-review limit. G3 intake and transfer passed on 016d55b, including raw movie readback when a gain file is missing. G4 passed for local IMOD linear GPU reconstruction on 136cbf7. G5 passed for Warp motion, paired dose weighting, single-view CTF estimation and assembly on bc04921. G6 passed for the [alignment and reconstruction recipes](docs/stages/stage-4/geometry.md) on 0dad726. [Independent checks](evidence/stage-4/G6/round-1/review.md) verified six asymmetric maps and ten transfers. G7 and G8 remain open. The [workstation checks](docs/stages/stage-4/baseline.md) distinguish GPU execution from scientific qualification. G0 readiness, G1 metadata and G2 scientific services passed independent review on the qualified workstation. The [job metadata guide](docs/stages/stage-4/metadata.md) covers the new snapshot and project upgrade. Back up a working project before using the development code. A new scientific result upgrades its project, which older clients will refuse. The [two-series example](docs/stages/stage-4/services.md) exercises selection, preview, recovery and targeted retry with synthetic mappings. The [entry-point guide](docs/stages/stage-4/intake.md) covers the detector readers and the paired synthetic CPU reconstruction. The [local GPU guide](docs/stages/stage-4/gpu.md) describes experimental IMOD reconstruction and physical device verification on the single-board workstation. The [Warp guide](docs/stages/stage-4/warp.md) covers the development motion and CTF profiles, dose settings and native worker requirements. The released CPU profiles remain unchanged.
+**Before upgrading**, back up your project with the older CLI and restore it to a new directory. Use the [migration preview](docs/stages/stage-4/metadata.md#project-upgrade-and-recovery) there. Older clients refuse schema 6. Keep the sealed backup for rollback.
 
 ## Find a guide
 
 | Task | Documentation |
 |---|---|
-| Install and run | [Source checkout](README.md) · [Ubuntu 0.3.0 archive](STAGE_3_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Install and run | [Source checkout](README.md) · [Ubuntu 0.4.0 quickstart](STAGE_4_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
 | Work with data | [Import files](docs/imports.md) · [Measured fields and corrections](docs/measured.md) · [Revisions and selections](docs/catalog.md) · [Measured CPU workflow](docs/adapters.md) |
 | Manage work | [Projects and backups](docs/projects.md) · [Jobs and recovery](docs/jobs.md) · [Resource requests](docs/stages/stage-3/execution-contracts.md) |
 | Test scheduling | [Private Slurm lab](docs/stages/stage-3/slurm-lab.md) · [Operator guide](docs/stages/stage-3/operator.md) |
 | Check a reconstruction | [Prepared inputs](docs/input.md) · [Numerical checks](docs/science.md) · [Recheck a saved result](evidence/M5/lineage.md) |
 | Review the synthetic test design | [Fixture bounds](evidence/M0/bounds.md) · [Direct path](evidence/M4/protocol.md) · [Consistency](evidence/M4/consistency.md) · [IMOD signal](evidence/M4/weighted-plan.md) · [Density](evidence/M5/signal-plan.md) |
-| Revisit earlier releases | [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
+| Revisit earlier releases | [Stage 3 installation](STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
 
 ## Development and research
 
@@ -48,6 +49,16 @@ The 0.3.0 review covered S0–S7. Two test users exercised competing Slurm jobs,
 
 Keep a verified backup before enrollment. Starting the master upgrades a project to schema 4. The first batch or applied reset upgrades it to schema 5. To return to an older CLI, restore the pre-enrollment backup into a new directory. See [recovery procedures](docs/stages/stage-3/operator.md).
 
+## Stage 4
+
+**0.4.0 passed independent release review on 25 December 2026 UTC.** Follow the [Ubuntu quickstart](STAGE_4_UBUNTU_QUICKSTART.md) with the separately supplied archive and checksum. Verification covered 1,130 tests across the CPU and physical GPU suites. The reviewer reproduced the archive byte for byte and verified 20 offline transfers, including partial results.
+
+The [mixed workflow](docs/stages/stage-4/mixed.md) starts with 54 measured L1T1 movies and a synthetic series with known geometry. After [Warp motion correction](docs/stages/stage-4/warp.md), it selects IMOD patches for the synthetic series and AreTomo3 global alignment for L1T1. IMOD on CPU and GPU and RELION on CPU reconstruct the same selected images. The [batch example](docs/stages/stage-4/services.md) shows how to preserve a successful sibling during retry.
+
+**The measured comparison requires an explicit low-pass filter.** The unfiltered result exceeded the IMOD whole-volume error limit. The filtered comparison tests structure and gives no absolute resolution, hand or alignment accuracy for L1T1. The [separate synthetic controls](docs/stages/stage-4/geometry.md) cover fiducial fitting and Warp reconstruction with CTF correction and dose weighting.
+
+Use the [input guide](docs/stages/stage-4/intake.md) to choose an entry point and the [snapshot reader](docs/stages/stage-4/metadata.md) to inspect a job without the original producers. See [physical execution](docs/stages/stage-4/gpu.md), [numerical limits](docs/stages/stage-4/qualification.md) and the [review ledger](docs/stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md#6-review-ledger) for the scope of each result.
+
 ## IMOD
 
 The IMOD 5.1.12 research tests showed why transform order matters. On a 512 × 512 image, translating pixel (45, 20) by (12, −8) and then rotating +90° about the image center moved it to (499, 57). Reversing the operations gives (503, 37). The first result matched Newstack. Preserve the ordered view identities, exclusions, final angles and binning alongside the aligned stack. Check the effective geometry before invoking Tilt and apply the composed transform only once. See the [measured workflow](docs/adapters.md).
@@ -58,4 +69,4 @@ WarpTools can read a valid XF/TLT pair yet assign rows to the wrong movies if th
 
 ## What stays local
 
-This summary draws on the development handoff, three stage reports and the IMOD and Warp research notes. The originals contain workstation paths and stay outside the public repository. Historical plans may refer to those files and to local evidence. Release archives, full review logs, private images, processed projects, virtual machines and third-party source trees are also excluded. The Ubuntu archive walkthrough requires a separately supplied release and checksum.
+This summary draws on the development handoff, stage reports and the IMOD and Warp research notes. The originals contain workstation paths and stay outside the public repository. Historical plans may refer to those files and to local evidence. Release archives, full review logs, private images, processed projects, virtual machines and third-party source trees are also excluded. The Ubuntu archive walkthrough requires a separately supplied release and checksum.

@@ -20,7 +20,7 @@ wedge = "wedgetomo.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-wedgetomo = ["py.typed"]
+wedgetomo = ["py.typed", "catalogs/*.json"]
 
 [tool.mypy]
 strict = true

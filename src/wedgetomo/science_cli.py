@@ -7,6 +7,10 @@ from . import profiles, requests, services
 from .job_cli import Once
 
 COMMANDS = {
+    "settings": "check types and resolve aliases in an offline native draft",
+    "catalog": "find native options, aliases, defaults, dependencies and limits",
+    "recipe": "print a resolved recipe for an eligible request, including native controls",
+    "replay": "recheck and execute a recorded recipe in its project",
     "discover": "inspect profiles, builds, parameters and readiness",
     "schemas": "print JSON schemas for requests, results and settings",
     "matrix": "print the profile matrix in Markdown",
@@ -29,11 +33,52 @@ def add(parent: argparse.ArgumentParser) -> None:
     actions = parent.add_subparsers(dest="action", required=True)
     for name, description in COMMANDS.items():
         p = actions.add_parser(name, help=description, description=description)
+        if name == "settings":
+            p.add_argument("request", type=Path, help="wedge.native-settings/1 JSON")
+            continue
+        if name == "catalog":
+            from .backend_catalog import PACKAGES
+
+            p.add_argument("--package", choices=sorted(PACKAGES), action=Once)
+            p.add_argument("--tool", action=Once, help="command or verb, e.g. tilt")
+            p.add_argument(
+                "--option", action=Once, help="one exact name or alias without dashes"
+            )
+            p.add_argument(
+                "--coverage",
+                choices=[
+                    "common",
+                    "advanced",
+                    "experimental",
+                    "undocumented",
+                    "excluded",
+                ],
+                action=Once,
+            )
+            p.add_argument(
+                "--human",
+                action="store_true",
+                help="show command help or one option in detail",
+            )
+            continue
         if name == "discover":
             p.add_argument("--profile", action=Once, help="one exact profile key")
         if name in {"schemas", "discover", "matrix"}:
             continue
         p.add_argument("root", type=Path, help="project directory")
+        if name in ("recipe", "replay"):
+            p.add_argument(
+                "request",
+                type=Path,
+                help="science request JSON"
+                if name == "recipe"
+                else "backend recipe JSON",
+            )
+            if name == "replay":
+                p.add_argument(
+                    "--save", action="store_true", help="freeze jobs without launching"
+                )
+            continue
         if name in {"execute", "preview", "select"}:
             p.add_argument("request", type=Path, help="versioned JSON request")
             if name == "execute":
@@ -71,6 +116,31 @@ def add(parent: argparse.ArgumentParser) -> None:
 def dispatch(a: argparse.Namespace) -> object:
     response: requests.Preview | requests.Compared | requests.Result
     match a.action:
+        case "settings":
+            from . import backend_settings
+
+            return backend_settings.validate(
+                requests.read(a.request, backend_settings.Settings)
+            ).model_dump(mode="json")
+        case "catalog":
+            from . import backend_catalog
+
+            data = backend_catalog.discover(
+                a.package, tool=a.tool, option=a.option, coverage=a.coverage
+            )
+            return backend_catalog.help_text(data) if a.human else data
+        case "recipe":
+            from . import backend_recipe
+
+            return backend_recipe.prepare(
+                a.root, requests.read(a.request, requests.Request)
+            ).model_dump(mode="json")
+        case "replay":
+            from . import backend_recipe
+
+            response = backend_recipe.replay(
+                a.root, requests.read(a.request, backend_recipe.Recipe), save=a.save
+            )
         case "discover":
             return services.discover(a.profile)
         case "schemas":

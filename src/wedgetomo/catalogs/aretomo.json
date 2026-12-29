@@ -1,0 +1,2605 @@
+[
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Align",
+    "aliases": [],
+    "roles": [
+      "alignment"
+    ],
+    "kind": "int",
+    "default": 1,
+    "summary": "Request fitting or use already aligned projections.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "Help assigns 0 to skip fitting. Require direct evidence of reuse before relying on it. H0 Cmd 1 always fits.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check for new transforms and changed projection images.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:254",
+      "evidence/stage-5/H5/atRead1-aretomo.log:107",
+      "evidence/stage-5/H0/geometry-index.json:1151",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Verified pixel alignment history for 0"
+    ],
+    "exclusions": [
+      "Double alignment"
+    ],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Global ALN",
+      "Fit diagnostics",
+      "Coupled tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "AlignZ",
+    "aliases": [],
+    "roles": [
+      "alignment"
+    ],
+    "kind": "int",
+    "default": null,
+    "summary": "Set axial depth for alignment.",
+    "units": "input px",
+    "coverage": "common",
+    "limits": "Nonnegative. Help gives 256. The manual describes automatic estimation if omitted or zero. H0 explicitly supplies 128.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check fitted thickness against the requested and estimated depths.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:165",
+      "AreTomo3/at-manual.txt:178",
+      "AreTomo3/at-manual.txt:327",
+      "AreTomo3/at-manual.txt:353",
+      "AreTomo3/at-manual.txt:356",
+      "AreTomo3/at-manual.txt:498",
+      "evidence/stage-5/H5/atRead1-aretomo.log:92",
+      "evidence/stage-5/H0/geometry-index.json:1172",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Alignment enabled"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Global ALN",
+      "Fit diagnostics",
+      "Coupled tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "AmpContrast",
+    "aliases": [],
+    "roles": [
+      "estimation"
+    ],
+    "kind": "float",
+    "default": 0.07,
+    "summary": "Set amplitude contrast for CTF estimation.",
+    "units": "fraction",
+    "coverage": "common",
+    "limits": "Physical fraction. Require a physically valid phase contrast component.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check fitted defocus and phase.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:211",
+      "AreTomo3/at-manual.txt:536",
+      "evidence/stage-5/H5/atRead1-aretomo.log:99",
+      "evidence/stage-5/H0/geometry-index.json:1138",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "CTF estimation enabled"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Per-view CTF table",
+      "IMOD defocus table"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0,
+    "maximum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "AtBin",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "float_list",
+    "default": [
+      1.0
+    ],
+    "summary": "Set Fourier binning relative to the input tilt stack.",
+    "units": "factors",
+    "coverage": "common",
+    "limits": "Positive first factor and optional extra factors, with zero disabling extra outputs. Help documents two values. The 2.2.0 manual and Cmd 2 echo show space for three.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check each output’s dimensions, pitch, algorithm and correction history.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:186",
+      "AreTomo3/at-manual.txt:177",
+      "AreTomo3/at-manual.txt:225",
+      "AreTomo3/at-manual.txt:227",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:280",
+      "AreTomo3/at-manual.txt:305",
+      "AreTomo3/at-manual.txt:317",
+      "AreTomo3/at-manual.txt:326",
+      "AreTomo3/at-manual.txt:352",
+      "AreTomo3/at-manual.txt:377",
+      "AreTomo3/at-manual.txt:502",
+      "AreTomo3/at-manual.txt:503",
+      "AreTomo3/at-manual.txt:505",
+      "evidence/stage-5/H5/atRead1-aretomo.log:95",
+      "AreTomo3/at-manual.txt:317-321",
+      "evidence/stage-5/H0/geometry-index.json:1164",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Calibrated input stack"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "Manual second volume uses uncorrected WBP",
+      "Manual third volume uses SART"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Primary volume",
+      "Optional _2ND_Vol and _3RD_Vol products"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "AtPatch",
+    "aliases": [],
+    "roles": [
+      "alignment"
+    ],
+    "kind": "int_list",
+    "default": null,
+    "summary": "Choose an X/Y grid for local tilt-series alignment.",
+    "units": "patches",
+    "coverage": "common",
+    "limits": "Two positive counts enable local fits per the 2.2.0 manual. Explicit 0 0 gave global-only H0. No 2.2.2 help entry or confirmed omission default.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check every local row, signed off-axis coordinates, rejected patches and the reloaded displacement field.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:177",
+      "AreTomo3/at-manual.txt:230",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:326",
+      "AreTomo3/at-manual.txt:352",
+      "AreTomo3/at-manual.txt:428",
+      "AreTomo3/at-manual.txt:472",
+      "AreTomo3/at-manual.txt:504",
+      "evidence/stage-5/H5/atRead1-aretomo.log:105",
+      "AreTomo3/at-manual.txt:455-463",
+      "evidence/stage-5/H0/geometry-index.json:1159",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Global tilt-series alignment"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "ALN global transforms",
+      "Local residual vectors, patch centres and reliability flags when enabled",
+      "Coupled volume"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "arity": 2,
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Cmd",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "assembly",
+      "estimation",
+      "alignment",
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Select the entry point in the coupled pipeline.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "0 starts from movies. 1 fits a stack and reconstructs. 2 uses prior alignment for correction and reconstruction. Only the 2.2.0 manual lists 3 for CTF re-estimation and 4 for a 180° axis change and reconstruction. Both require separate 2.2.2 controls.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check order, dark exclusions and native model reload. H5 Cmd 2 had 0.0149974 relative peak change from rounded alignment. Keep this distinct from an in-memory result.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:56",
+      "AreTomo3/at-manual.txt:163",
+      "AreTomo3/at-manual.txt:165",
+      "AreTomo3/at-manual.txt:166",
+      "AreTomo3/at-manual.txt:167",
+      "AreTomo3/at-manual.txt:168",
+      "AreTomo3/at-manual.txt:169",
+      "AreTomo3/at-manual.txt:179",
+      "AreTomo3/at-manual.txt:181",
+      "AreTomo3/at-manual.txt:249",
+      "AreTomo3/at-manual.txt:255",
+      "AreTomo3/at-manual.txt:257",
+      "AreTomo3/at-manual.txt:267",
+      "AreTomo3/at-manual.txt:274",
+      "AreTomo3/at-manual.txt:279",
+      "AreTomo3/at-manual.txt:286",
+      "AreTomo3/at-manual.txt:290",
+      "AreTomo3/at-manual.txt:295",
+      "AreTomo3/at-manual.txt:303",
+      "evidence/stage-5/H5/atRead1-aretomo.log:61",
+      "evidence/stage-5/H5/atRead1-aretomo.log:180-185",
+      "AreTomo3/at-manual.txt:273-305",
+      "docs/stages/stage-4/baseline.md:15-16",
+      "evidence/stage-5/H0/geometry-index.json:1116",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "0 needs series MDOC and movies",
+      "1 needs full, ODD, EVN and TLT partners",
+      "2 also needs matching ALN and any applied CTF inputs",
+      "3 and 4 require previous processing"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "Cmd 1 refits even with earlier alignment available",
+      "Resume applies to Cmd 0 only in help"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Cmd 0 corrected stacks and angles",
+      "Cmd 0/1 alignment and fit diagnostics",
+      "CTF products when estimated",
+      "Reconstructed MRC volumes in 0/1/2 and manual mode 4"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "CorrCTF",
+    "aliases": [],
+    "roles": [
+      "correction",
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 1,
+    "summary": "Enable local CTF correction of tilt images.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "The help documents a single switch. Cmd 2 echoed an additional undocumented 15. Do not infer its meaning or expose it.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check corrected pixels, CTF metadata and correction order separately for each output.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:264",
+      "AreTomo3/at-manual.txt:311",
+      "AreTomo3/at-manual.txt:315",
+      "AreTomo3/at-manual.txt:378",
+      "AreTomo3/at-manual.txt:539",
+      "evidence/stage-5/H5/atRead1-aretomo.log:112",
+      "docs/stages/stage-4/baseline.md:15-16",
+      "AreTomo3/at-manual.txt:317-321",
+      "evidence/stage-5/H0/geometry-index.json:1168",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Valid per-view optics and defocus hand for 1"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "0 disables correction but can leave estimation active",
+      "Manual second AtBin output omits correction"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected projections and reconstructed volume"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "CropVol",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int_list",
+    "default": null,
+    "summary": "Observed volume crop field.",
+    "units": "unknown",
+    "coverage": "undocumented",
+    "limits": "Cmd 2 prints two zeros. No documented syntax, units, crop centre or omission behavior.",
+    "checks": "Investigate in isolation. Require Justin’s approval before support. Check the lattice origin and size before interpreting any cropped output.",
+    "evidence": [
+      "evidence/stage-5/H5/atRead1-aretomo.log:108"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Unapproved. Behavioral effect and stability are uncertain."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Cs",
+    "aliases": [],
+    "roles": [
+      "estimation"
+    ],
+    "kind": "float",
+    "default": 2.7,
+    "summary": "Set the microscope spherical aberration coefficient.",
+    "units": "mm",
+    "coverage": "common",
+    "limits": "The 2.2.0 manual gives the default. Use the calibrated value for this acquisition.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare per-view CTF fits.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:38",
+      "AreTomo3/at-manual.txt:291",
+      "AreTomo3/at-manual.txt:310",
+      "AreTomo3/at-manual.txt:535",
+      "evidence/stage-5/H5/atRead1-aretomo.log:58",
+      "evidence/stage-5/H0/geometry-index.json:1136",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "PixSize",
+      "kV"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Per-view CTF table",
+      "IMOD defocus table"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Dark",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Subtract an MRC dark reference from movies.",
+    "units": "path",
+    "coverage": "advanced",
+    "limits": "Omission skips subtraction. The dark follows gain rotation and reflection.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:88",
+      "evidence/stage-5/H5/atRead1-aretomo.log:70",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Detector-matched dark reference"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "RotGain and FlipGain also transform the dark reference"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "DarkTol",
+    "aliases": [],
+    "roles": [
+      "alignment",
+      "selection"
+    ],
+    "kind": "float",
+    "default": 0.7,
+    "summary": "Reject dark images before fitting.",
+    "units": "fraction",
+    "coverage": "common",
+    "limits": "Help gives the open interval (0,1). The historical explicit 0 disabled rejection. Treat that endpoint as undocumented. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Verify excluded sections and remaining half stacks against acquisition order.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:235",
+      "AreTomo3/at-manual.txt:513",
+      "evidence/stage-5/H5/atRead1-aretomo.log:110",
+      "AreTomo3/at-manual.txt:431-436",
+      "evidence/stage-5/H0/geometry-index.json:1162",
+      "docs/stages/stage-4/geometry.md:59",
+      "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "DarkFrame records",
+      "Surviving view identities"
+    ],
+    "support": "No extension to another mode, build or wrapper.",
+    "minimum": 0,
+    "maximum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "DefectFile",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Replace bad detector rectangles from neighbouring pixels.",
+    "units": "path",
+    "coverage": "advanced",
+    "limits": "Optional text file. Each row gives x, y, width and height in detector pixels. Verify origin and orientation.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:75",
+      "AreTomo3/at-manual.txt:486",
+      "evidence/stage-5/H5/atRead1-aretomo.log:71",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "EerSampling",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int",
+    "default": 1,
+    "summary": "Choose EER render sampling.",
+    "units": "samples per physical pixel axis",
+    "coverage": "common",
+    "limits": "The 2.2.0 manual pairs physical and 2× sampling with matching McBin. Absent from 2.2.2 help.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check quadrant addresses, integrated counts and partial frame groups.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:176",
+      "AreTomo3/at-manual.txt:211",
+      "AreTomo3/at-manual.txt:215",
+      "AreTomo3/at-manual.txt:489",
+      "AreTomo3/at-manual.txt:490",
+      "evidence/stage-5/H5/atRead1-aretomo.log:72",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "EER movies",
+      "McBin consistent with the output pitch"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Absent from the 2.2.2 help table. Requires a native control. No native TIFF qualification due to the libtiff version warning.",
+    "choices": [
+      1,
+      2
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "ExtPhase",
+    "aliases": [],
+    "roles": [
+      "estimation"
+    ],
+    "kind": "float_list",
+    "default": null,
+    "summary": "Provide a phase-plate shift estimate and search range.",
+    "units": "degrees",
+    "coverage": "advanced",
+    "limits": "Two angles, with nonnegative range. H0 supplied 0 0. No omission default established.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check the phase convention against the fitted CTF output.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:214",
+      "AreTomo3/at-manual.txt:537",
+      "evidence/stage-5/H5/atRead1-aretomo.log:100",
+      "evidence/stage-5/H0/geometry-index.json:1140",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Phase plate",
+      "CTF estimation enabled"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Per-view CTF table",
+      "IMOD defocus table"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "arity": 2
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "ExtZ",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 300,
+    "summary": "Pad the estimated sample depth.",
+    "units": "input px",
+    "coverage": "advanced",
+    "limits": "Nonnegative additional depth. Inactive when VolZ fixes the depth.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:174",
+      "AreTomo3/at-manual.txt:360",
+      "evidence/stage-5/H5/atRead1-aretomo.log:94"
+    ],
+    "dependencies": [
+      "VolZ −1"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FlipGain",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Reflect calibration images after rotation.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "0 leaves axes unchanged, 1 reverses rows and 2 reverses columns.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare the oriented field on a nonsquare detector and verify correction is applied once.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:132",
+      "evidence/stage-5/H5/atRead1-aretomo.log:81",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Gain or applicable dark reference"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "choices": [
+      0,
+      1,
+      2
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FlipInt",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Invert contrast in the reconstructed map.",
+    "units": "mode",
+    "coverage": "common",
+    "limits": "Zero leaves intensity unchanged. Nonzero flips contrast.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check sign, offset and intensity statistics.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:223",
+      "evidence/stage-5/H5/atRead1-aretomo.log:102"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FlipVol",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Choose the order of slices in the native volume.",
+    "units": "mode",
+    "coverage": "common",
+    "limits": "0 gives XZ sections. Nonzero rotates around X for XY sections. H0 supplied 1.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Verify axis order, signs and handedness at held-out landmarks.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:219",
+      "AreTomo3/at-manual.txt:178",
+      "AreTomo3/at-manual.txt:231",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:277",
+      "AreTomo3/at-manual.txt:280",
+      "AreTomo3/at-manual.txt:305",
+      "AreTomo3/at-manual.txt:327",
+      "AreTomo3/at-manual.txt:353",
+      "AreTomo3/at-manual.txt:509",
+      "evidence/stage-5/H5/atRead1-aretomo.log:101",
+      "evidence/stage-5/H0/geometry-index.json:1176",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FmDose",
+    "aliases": [],
+    "roles": [
+      "dose",
+      "motion"
+    ],
+    "kind": "float",
+    "default": null,
+    "summary": "Assign dose per raw frame before integration.",
+    "units": "e⁻/Å² per raw frame",
+    "coverage": "common",
+    "limits": "Nonnegative. If absent the manual describes a post-specimen MDOC estimate. H0 supplies zero on prepared stacks, preserving per-view dose separately.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check frame count, integrated dose and acquisition order including excluded views.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:41",
+      "AreTomo3/at-manual.txt:382",
+      "AreTomo3/at-manual.txt:385",
+      "AreTomo3/at-manual.txt:390",
+      "AreTomo3/at-manual.txt:610",
+      "evidence/stage-5/H5/atRead1-aretomo.log:59",
+      "AreTomo3/at-manual.txt:381-391",
+      "evidence/stage-5/H0/geometry-index.json:1143",
+      "docs/stages/stage-4/geometry.md:59",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [],
+    "exclusions": [
+      "Accumulated or rendered-frame dose in this field"
+    ],
+    "overrides": [
+      "Supersedes the MDOC-derived dose in the movie path"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Exposure record and dose-dependent images"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FmInt",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "dose"
+    ],
+    "kind": "int",
+    "default": 10,
+    "summary": "Integrate raw frames before motion estimation.",
+    "units": "raw frames",
+    "coverage": "common",
+    "limits": "Positive group size. The 2.2.0 manual gives 15. The Cmd 2 parameter echo shows 10 with no movie processing. Confirm in Cmd 0 and set explicitly.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check every event including a partial last group. Refuse loss.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:147",
+      "AreTomo3/at-manual.txt:149",
+      "AreTomo3/at-manual.txt:174",
+      "AreTomo3/at-manual.txt:197",
+      "AreTomo3/at-manual.txt:203",
+      "evidence/stage-5/H5/atRead1-aretomo.log:77",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Absent from the 2.2.2 help table. Requires a native control. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FmIntFile",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "path",
+    "coverage": "excluded",
+    "limits": "The manual replaces the old integration file with FmInt.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:149",
+      "AreTomo3/at-manual.txt:203"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. The manual replaces the old integration file with FmInt."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "FmRef",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int",
+    "default": -1,
+    "summary": "Choose the reference frame for movie alignment.",
+    "units": "raw frame index",
+    "coverage": "advanced",
+    "limits": "One-based input index. Help defaults to the central frame. The Cmd 2 echo uses -1. Confirm that sentinel before exposing it.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:118",
+      "evidence/stage-5/H5/atRead1-aretomo.log:79",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Gain",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Apply a gain reference to movie frames.",
+    "units": "path",
+    "coverage": "common",
+    "limits": "Omitted in the control. Help lists MRC, TIFF and .gain. The lower-case -gain example does not prove alias support.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare asymmetric gain pixels and signal normalization.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:83",
+      "AreTomo3/at-manual.txt:195",
+      "AreTomo3/at-manual.txt:488",
+      "evidence/stage-5/H5/atRead1-aretomo.log:69",
+      "AreTomo3/at-manual.txt:174",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Matching gain grid and orientation"
+    ],
+    "exclusions": [
+      "Previously gain-corrected pixels"
+    ],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Gpu",
+    "aliases": [],
+    "roles": [
+      "resource"
+    ],
+    "kind": "int_list",
+    "default": [
+      0
+    ],
+    "summary": "Choose CUDA device IDs in visible-device order.",
+    "units": "GPU index",
+    "coverage": "common",
+    "limits": "One or more distinct, available zero-based ordinals. Historical evidence covers one RTX 2080 only.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Verify allocation, owned PID and reconstruction kernels. Reject a missing device.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:70",
+      "AreTomo3/at-manual.txt:179",
+      "AreTomo3/at-manual.txt:238",
+      "AreTomo3/at-manual.txt:267",
+      "AreTomo3/at-manual.txt:281",
+      "AreTomo3/at-manual.txt:292",
+      "AreTomo3/at-manual.txt:303",
+      "AreTomo3/at-manual.txt:328",
+      "AreTomo3/at-manual.txt:354",
+      "evidence/stage-5/H5/atRead1-aretomo.log:64",
+      "AreTomo3/at-manual.txt:71-81",
+      "evidence/stage-4/G6/resumed/at5.log:6-10",
+      "evidence/stage-5/H0/geometry-index.json:1122",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "CUDA runtime and device lease"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Session settings and native worker diagnostics"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Group",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int_list",
+    "default": [
+      1,
+      3
+    ],
+    "summary": "Group rendered frames for global and local motion fits.",
+    "units": "rendered frames per group",
+    "coverage": "common",
+    "limits": "Two positive sizes. Require at least three groups for each fit. The 2.2.0 manual gives 1 4. Cmd 2 echoes 1 3. Confirm in Cmd 0.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare global and local motion interpolated to the rendered frames.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:110",
+      "AreTomo3/at-manual.txt:175",
+      "AreTomo3/at-manual.txt:204",
+      "AreTomo3/at-manual.txt:478",
+      "evidence/stage-5/H5/atRead1-aretomo.log:78",
+      "AreTomo3/at-manual.txt:481-485",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "FmInt and movie length"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 1,
+    "arity": 2
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InFmMotion",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Request correction for motion within a frame.",
+    "units": "dimensionless",
+    "coverage": "advanced",
+    "limits": "The Cmd 2 echo shows 0. Confirm the active movie default and effect.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:153",
+      "evidence/stage-5/H5/atRead1-aretomo.log:84",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InMdoc",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "path",
+    "coverage": "excluded",
+    "limits": "Replaced by InPrefix according to section 2, despite a stale Cmd 3 instruction.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:126",
+      "AreTomo3/at-manual.txt:287"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. Replaced by InPrefix according to section 2, despite a stale Cmd 3 instruction."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InPrefix",
+    "aliases": [],
+    "roles": [
+      "input",
+      "assembly"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Select one file, or the prefix for a batch.",
+    "units": "path",
+    "coverage": "common",
+    "limits": "Required. In single mode give the entire pathname including extension. MDOC and movie files share one directory.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check exact ordered identities of every stack, angle and exposure.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:5",
+      "AreTomo3/at-manual.txt:126",
+      "AreTomo3/at-manual.txt:173",
+      "AreTomo3/at-manual.txt:184",
+      "AreTomo3/at-manual.txt:262",
+      "AreTomo3/at-manual.txt:278",
+      "AreTomo3/at-manual.txt:289",
+      "AreTomo3/at-manual.txt:302",
+      "AreTomo3/at-manual.txt:325",
+      "AreTomo3/at-manual.txt:349",
+      "AreTomo3/at-manual.txt:351",
+      "evidence/stage-5/H5/atRead1-aretomo.log:50",
+      "AreTomo3/at-manual.txt:137-143",
+      "AreTomo3/at-manual.txt:332-336",
+      "evidence/stage-5/H0/geometry-index.json:1124",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Serial determines file or prefix semantics"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "MDOC movie directory is discarded",
+      "Serial 0 ignores InSuffix"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Selected series and ordered angle records"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InSkips",
+    "aliases": [],
+    "roles": [
+      "input"
+    ],
+    "kind": "str",
+    "default": null,
+    "summary": "Exclude filenames containing any comma-separated marker.",
+    "units": "substring list",
+    "coverage": "advanced",
+    "limits": "Empty in the Cmd 2 control. Never count generated halves, CTF products or outputs as original full stacks.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:173",
+      "AreTomo3/at-manual.txt:186",
+      "AreTomo3/at-manual.txt:188",
+      "AreTomo3/at-manual.txt:263",
+      "AreTomo3/at-manual.txt:268",
+      "AreTomo3/at-manual.txt:304",
+      "AreTomo3/at-manual.txt:325",
+      "evidence/stage-5/H5/atRead1-aretomo.log:52",
+      "AreTomo3/AreTomo3.txt:23-24"
+    ],
+    "dependencies": [
+      "Batch or live mode"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Selected series and ordered angle records"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InSuffix",
+    "aliases": [],
+    "roles": [
+      "input"
+    ],
+    "kind": "str",
+    "default": null,
+    "summary": "Limit file discovery by extension.",
+    "units": "extension",
+    "coverage": "common",
+    "limits": "Empty in the Cmd 2 control. The manual lists .mdoc for movies and .mrc, .mrcs or .st for stacks. The installed help omits the switch label.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:125",
+      "AreTomo3/at-manual.txt:173",
+      "AreTomo3/at-manual.txt:184",
+      "AreTomo3/at-manual.txt:262",
+      "AreTomo3/at-manual.txt:278",
+      "AreTomo3/at-manual.txt:289",
+      "AreTomo3/at-manual.txt:302",
+      "AreTomo3/at-manual.txt:325",
+      "AreTomo3/at-manual.txt:349",
+      "evidence/stage-5/H5/atRead1-aretomo.log:51",
+      "AreTomo3/AreTomo3.txt:18-21",
+      "AreTomo3/at-manual.txt:323-324"
+    ],
+    "dependencies": [
+      "Batch or live mode"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "Ignored with Serial 0"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Selected series and ordered angle records"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "IntpCor",
+    "aliases": [],
+    "roles": [
+      "correction"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Request compensation for interpolation loss.",
+    "units": "dimensionless",
+    "coverage": "advanced",
+    "limits": "Help claims default 1. Cmd 2 echoed 0. Check actual filtering before claiming an effect.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Compare frequency response with the switch on and off.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:259",
+      "evidence/stage-5/H5/atRead1-aretomo.log:111"
+    ],
+    "dependencies": [
+      "Interpolated projections"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Resampled projections"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "InvGain",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Reciprocate the gain field.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "The control echoes 0. Inversion preserves zero-valued entries. Verify the resulting convention.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare the oriented field on a nonsquare detector and verify correction is applied once.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:138",
+      "evidence/stage-5/H5/atRead1-aretomo.log:82",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Gain"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Kv",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "int",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "kV",
+    "coverage": "excluded",
+    "limits": "Case variant in the older manual only. The pinned help and commands spell this kV.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:291",
+      "AreTomo3/at-manual.txt:534"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. Case variant in the older manual only. The pinned help and commands spell this kV."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "LogDir",
+    "aliases": [],
+    "roles": [
+      "quality"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Observed diagnostic directory argument.",
+    "units": "directory",
+    "coverage": "undocumented",
+    "limits": "Neither manual nor help names this argument. Cmd 2 echoed log/ but auxiliary CSV files appeared under OutDir. No reliable redirect or default established. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Check actual paths on a disposable run with and without the switch.",
+    "evidence": [
+      "evidence/stage-5/H5/atRead1-aretomo.log:55",
+      "evidence/stage-5/H5/atRead1-aretomo.log:183",
+      "evidence/stage-5/H0/geometry-index.json:1130",
+      "docs/stages/stage-4/geometry.md:59",
+      "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Native auxiliary CSV logs"
+    ],
+    "support": "No extension to another mode, build or wrapper."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Mag",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "geometry"
+    ],
+    "kind": "float_list",
+    "default": [
+      1.0,
+      1.0,
+      0.0
+    ],
+    "summary": "Correct anisotropic magnification.",
+    "units": "ratio, ratio, degrees",
+    "coverage": "advanced",
+    "limits": "Two positive major and minor magnifications followed by the major-axis angle from image X. Default is identity.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:144",
+      "evidence/stage-5/H5/atRead1-aretomo.log:83",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "arity": 3
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "McBin",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "float",
+    "default": 1.0,
+    "summary": "Bin motion-corrected frames in Fourier space.",
+    "units": "factor",
+    "coverage": "common",
+    "limits": "Positive factor. With EerSampling 2 the manual recommends a factor of 2 to restore physical sampling.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check output size and measured pitch.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:107",
+      "AreTomo3/at-manual.txt:176",
+      "AreTomo3/at-manual.txt:211",
+      "AreTomo3/at-manual.txt:212",
+      "AreTomo3/at-manual.txt:215",
+      "AreTomo3/at-manual.txt:221",
+      "AreTomo3/at-manual.txt:227",
+      "AreTomo3/at-manual.txt:490",
+      "AreTomo3/at-manual.txt:530",
+      "evidence/stage-5/H5/atRead1-aretomo.log:76",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "EerSampling and PixSize"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "McIter",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int",
+    "default": 15,
+    "summary": "Bound iterative movie alignment.",
+    "units": "iterations",
+    "coverage": "advanced",
+    "limits": "Positive. Help gives 7. Cmd 2 echoes 15 without a motion fit. Confirm in Cmd 0.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:99",
+      "evidence/stage-5/H5/atRead1-aretomo.log:74",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "McPatch",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "int_list",
+    "default": [
+      1,
+      1
+    ],
+    "summary": "Set the movie motion grid in X and Y.",
+    "units": "patches",
+    "coverage": "common",
+    "limits": "Two positive counts. Help gives 1 1 for global motion. The old stack-only recipe supplies three zeros. The third field is undocumented. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Check local residuals, interpolated shifts and corrected averages.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:94",
+      "AreTomo3/at-manual.txt:175",
+      "AreTomo3/at-manual.txt:209",
+      "AreTomo3/at-manual.txt:495",
+      "evidence/stage-5/H5/atRead1-aretomo.log:73",
+      "evidence/stage-5/H0/geometry-index.json:1145",
+      "docs/stages/stage-4/geometry.md:59",
+      "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0 for movie fitting"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "No extension to another mode, build or wrapper. No native TIFF qualification due to the libtiff version warning.",
+    "arity": 2,
+    "minimum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "McTol",
+    "aliases": [],
+    "roles": [
+      "motion"
+    ],
+    "kind": "float",
+    "default": 0.1,
+    "summary": "Set movie alignment convergence tolerance.",
+    "units": "px",
+    "coverage": "advanced",
+    "limits": "Positive. Help gives 0.5. Cmd 2 echoes 0.10 without a motion fit. Confirm in Cmd 0.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:103",
+      "evidence/stage-5/H5/atRead1-aretomo.log:75",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "OutDir",
+    "aliases": [],
+    "roles": [
+      "output"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Place scientific outputs in a separate directory.",
+    "units": "directory",
+    "coverage": "common",
+    "limits": "Require a new destination. Sharing the input directory risks overwriting the original volumes.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:27",
+      "AreTomo3/at-manual.txt:173",
+      "AreTomo3/at-manual.txt:192",
+      "AreTomo3/at-manual.txt:264",
+      "AreTomo3/at-manual.txt:279",
+      "AreTomo3/at-manual.txt:287",
+      "AreTomo3/at-manual.txt:290",
+      "AreTomo3/at-manual.txt:303",
+      "AreTomo3/at-manual.txt:325",
+      "AreTomo3/at-manual.txt:351",
+      "evidence/stage-5/H5/atRead1-aretomo.log:53",
+      "AreTomo3/at-manual.txt:282-284",
+      "evidence/stage-5/H0/geometry-index.json:1126",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [],
+    "exclusions": [
+      "Existing input or published output"
+    ],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Session settings",
+      "Volumes",
+      "Model and QC sidecars as applicable"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "OutImod",
+    "aliases": [],
+    "roles": [
+      "geometry"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Export alignment products for downstream readers.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "0 disables export. Modes 1 and 2 target RELION and Warp respectively. 3 is for aligned pixels. Only 1 is in the H0 fit.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check matching stack, dark exclusions, XF and signed projections. Never apply geometry twice.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:244",
+      "AreTomo3/at-manual.txt:234",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:512",
+      "AreTomo3/at-manual.txt:520",
+      "evidence/stage-5/H5/atRead1-aretomo.log:109",
+      "evidence/stage-5/H0/geometry-index.json:1166",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Exact input stack, section order and resampling history"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Native IMOD directory and transforms"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "OutXF",
+    "aliases": [],
+    "roles": [
+      "geometry"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Request an IMOD-format transform file.",
+    "units": "mode",
+    "coverage": "advanced",
+    "limits": "Nonzero requests XF per help. Verify actual output independently of OutImod.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check stack partner and signed coordinate mapping.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:240",
+      "evidence/stage-5/H5/atRead1-aretomo.log:106"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "XF transforms"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Patch",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "int_list",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "patches",
+    "coverage": "excluded",
+    "limits": "The manual names a MotionCor2/3 argument as a comparison. Use McPatch for AreTomo3.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:495"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. The manual names a MotionCor2/3 argument as a comparison. Use McPatch for AreTomo3."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "PixSize",
+    "aliases": [],
+    "roles": [
+      "assembly",
+      "estimation",
+      "reconstruction"
+    ],
+    "kind": "float",
+    "default": null,
+    "summary": "Specify detector or stack pitch for physical sampling.",
+    "units": "Å/px",
+    "coverage": "common",
+    "limits": "Positive. Supply the movie pitch before McBin for Cmd 0. For stacks require agreement with the MRC sampling.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare headers, signed points and CTF sampling.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:31",
+      "AreTomo3/at-manual.txt:175",
+      "AreTomo3/at-manual.txt:219",
+      "AreTomo3/at-manual.txt:227",
+      "AreTomo3/at-manual.txt:291",
+      "AreTomo3/at-manual.txt:308",
+      "AreTomo3/at-manual.txt:326",
+      "AreTomo3/at-manual.txt:352",
+      "AreTomo3/at-manual.txt:529",
+      "evidence/stage-5/H5/atRead1-aretomo.log:56",
+      "evidence/stage-5/H0/geometry-index.json:1132",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Calibrated input"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "McBin and AtBin alter output pitch"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Calibrated tilt stack"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "ReconRange",
+    "aliases": [],
+    "roles": [
+      "reconstruction",
+      "selection"
+    ],
+    "kind": "float_list",
+    "default": [
+      -90.0,
+      90.0
+    ],
+    "summary": "Restrict the tilts contributing to the reconstruction.",
+    "units": "degrees",
+    "coverage": "common",
+    "limits": "Minimum then maximum. Cmd 2 echoes −90 and 90. Verify boundary inclusion and distinguish rejection during fitting.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare used and excluded view identities at both endpoints.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:205",
+      "evidence/stage-5/H5/atRead1-aretomo.log:98"
+    ],
+    "dependencies": [
+      "Known tilt and section order"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use.",
+    "arity": 2
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Resume",
+    "aliases": [],
+    "roles": [
+      "input"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Skip MDOC names recorded in MdocDone.txt.",
+    "units": "dimensionless",
+    "coverage": "advanced",
+    "limits": "0 starts fresh. 1 depends on native state. A name cannot establish completed scientific work.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check for falsely skipped products after interruption.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:65",
+      "AreTomo3/at-manual.txt:249",
+      "evidence/stage-5/H5/atRead1-aretomo.log:62",
+      "evidence/stage-5/H0/geometry-index.json:1120",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Existing MdocDone.txt when 1"
+    ],
+    "exclusions": [
+      "Cmd 1 and 2 per help"
+    ],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Selected series and ordered angle records"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "RotGain",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "calibration"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Rotate calibration images by quarter turns.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "Counter-clockwise. 0, 1, 2 and 3 mean 0°, 90°, 180° and 270° before reflection.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare the oriented field on a nonsquare detector and verify correction is applied once.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:125",
+      "evidence/stage-5/H5/atRead1-aretomo.log:80",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [
+      "Cmd 0",
+      "Gain or applicable dark reference"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "choices": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Sart",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int_list",
+    "default": [
+      20,
+      5
+    ],
+    "summary": "Choose SART iterations and views per update.",
+    "units": "iterations, views",
+    "coverage": "common",
+    "limits": "Two positive counts. Help gives 15 5. Cmd 2 echoes 20 5 with WBP selected. Confirm the active SART default.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check algorithm diagnostics, iteration count and physical landmarks.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:226",
+      "AreTomo3/at-manual.txt:277",
+      "AreTomo3/at-manual.txt:522",
+      "evidence/stage-5/H5/atRead1-aretomo.log:103"
+    ],
+    "dependencies": [
+      "SART reconstruction"
+    ],
+    "exclusions": [
+      "Wbp 1 on the same product"
+    ],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use.",
+    "arity": 2,
+    "minimum": 1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Serial",
+    "aliases": [],
+    "roles": [
+      "input",
+      "resource"
+    ],
+    "kind": "int",
+    "default": 0,
+    "summary": "Choose a single file, batch discovery or live polling.",
+    "units": "mode or s",
+    "coverage": "common",
+    "limits": "0 selects a literal file, 1 scans a batch, greater values set the manual’s wait interval. Absent from 2.2.2 help.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Count files and verify termination. Keep live acquisition outside the fixed-input workflow.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:179",
+      "AreTomo3/at-manual.txt:182",
+      "AreTomo3/at-manual.txt:239",
+      "AreTomo3/at-manual.txt:267",
+      "AreTomo3/at-manual.txt:268",
+      "AreTomo3/at-manual.txt:271",
+      "AreTomo3/at-manual.txt:279",
+      "AreTomo3/at-manual.txt:290",
+      "AreTomo3/at-manual.txt:303",
+      "AreTomo3/at-manual.txt:328",
+      "AreTomo3/at-manual.txt:330",
+      "AreTomo3/at-manual.txt:344",
+      "evidence/stage-5/H5/atRead1-aretomo.log:60",
+      "evidence/stage-5/H0/geometry-index.json:1118",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "InPrefix"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "0 ignores InSuffix"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Selected series and ordered angle records"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "SplitSum",
+    "aliases": [],
+    "roles": [
+      "assembly",
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": 1,
+    "summary": "Save parity products alongside the full result.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "1 requests odd and even outputs. 0 suppresses their publication. Stack inputs still require genuine matching half stacks.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check partner identities even with output splitting disabled.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:44",
+      "AreTomo3/at-manual.txt:304",
+      "AreTomo3/at-manual.txt:380",
+      "evidence/stage-5/H5/atRead1-aretomo.log:63",
+      "AreTomo3/at-manual.txt:397-407",
+      "evidence/stage-5/H0/geometry-index.json:1149",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Full stack or volume",
+      "Optional _ODD and _EVN partners"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "TiffOrder",
+    "aliases": [],
+    "roles": [
+      "motion",
+      "input"
+    ],
+    "kind": "int",
+    "default": null,
+    "summary": "Observed TIFF order field in the parameter echo.",
+    "units": "dimensionless",
+    "coverage": "undocumented",
+    "limits": "The worker prints 1 on stack reload. Argument acceptance, orientation and movie default are unknown. The TIFF dependency warns about versioning.",
+    "checks": "Investigate in isolation. Require Justin’s approval before support. Check the actual decoded raster orientation independently.",
+    "evidence": [
+      "evidence/stage-5/H5/atRead1-aretomo.log:85",
+      "docs/stages/stage-4/baseline.md:15-16"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Corrected full and optional parity sums",
+      "Tilt stack"
+    ],
+    "support": "Unapproved. Behavioral effect and stability are uncertain. No native TIFF qualification due to the libtiff version warning."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "TiltAxis",
+    "aliases": [],
+    "roles": [
+      "alignment"
+    ],
+    "kind": "float_list",
+    "default": null,
+    "summary": "Set the axis angle from image Y and optional refinement mode.",
+    "units": "degrees, mode",
+    "coverage": "common",
+    "limits": "Omission requests full search. The manual gives 0 for ±10°, positive for ±3° and negative for fixed. Compare fitted axes even when supplied.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare asymmetric projections and verify fixed versus refined axes.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:157",
+      "AreTomo3/at-manual.txt:523",
+      "evidence/stage-5/H5/atRead1-aretomo.log:96",
+      "docs/stages/stage-4/baseline.md:15-16",
+      "AreTomo3/at-manual.txt:361-371",
+      "evidence/stage-5/H0/geometry-index.json:1153",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Tilt series"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "Check for a 180° change after defocus-hand estimation"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Global ALN",
+      "Fit diagnostics",
+      "Coupled tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "TiltCor",
+    "aliases": [],
+    "roles": [
+      "alignment"
+    ],
+    "kind": "float_list",
+    "default": [
+      0.0
+    ],
+    "summary": "Control tilt-offset measurement and application.",
+    "units": "mode, degrees",
+    "coverage": "common",
+    "limits": "First value −1 disables, 0 measures for alignment, 1 applies to reconstruction per help. An optional second value is a supplied offset. Verify the zero-offset case.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare AlphaOffset, nominal angles, output angles and signed depths.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:194",
+      "AreTomo3/at-manual.txt:178",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:327",
+      "AreTomo3/at-manual.txt:353",
+      "AreTomo3/at-manual.txt:438",
+      "AreTomo3/at-manual.txt:439",
+      "AreTomo3/at-manual.txt:516",
+      "evidence/stage-5/H5/atRead1-aretomo.log:97",
+      "evidence/stage-5/H0/geometry-index.json:1156",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Tilt angles"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "Supplied offset suppresses measurement per help"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Global ALN",
+      "Fit diagnostics",
+      "Coupled tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "TmpDir",
+    "aliases": [],
+    "roles": [
+      "resource"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Choose scratch storage for this attempt.",
+    "units": "directory",
+    "coverage": "advanced",
+    "limits": "No documented default. The 2.2.0 examples supply it explicitly. Absent from 2.2.2 help.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check space reservation and cleanup after termination.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:179",
+      "AreTomo3/at-manual.txt:328",
+      "AreTomo3/at-manual.txt:354",
+      "evidence/stage-5/H5/atRead1-aretomo.log:54",
+      "evidence/stage-5/H0/geometry-index.json:1128",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [
+      "Writable private working space"
+    ],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Session settings and native worker diagnostics"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "TotalDose",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "float",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "e⁻/Å²",
+    "coverage": "excluded",
+    "limits": "Disabled by the manual. The zero field in Cmd 2 does not establish a working option. Use FmDose for raw-frame dose.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:386",
+      "evidence/stage-5/H5/atRead1-aretomo.log:91"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. Disabled by the manual. The zero field in Cmd 2 does not establish a working option. Use FmDose for raw-frame dose."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "VolZ",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": null,
+    "summary": "Set the unbinned depth for reconstruction.",
+    "units": "input px",
+    "coverage": "common",
+    "limits": "Positive depth is divided by AtBin. Help gives 0 as the default for alignment only. The manual describes automatic thickness if omitted or −1. H0 used 128.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Verify actual volume dimensions and any coupled outputs.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:168",
+      "AreTomo3/at-manual.txt:178",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:277",
+      "AreTomo3/at-manual.txt:280",
+      "AreTomo3/at-manual.txt:304",
+      "AreTomo3/at-manual.txt:327",
+      "AreTomo3/at-manual.txt:353",
+      "AreTomo3/at-manual.txt:358",
+      "AreTomo3/at-manual.txt:500",
+      "evidence/stage-5/H5/atRead1-aretomo.log:93",
+      "evidence/stage-5/H0/geometry-index.json:1174",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [
+      "−1 uses estimated thickness plus ExtZ"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": -1
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "Wbp",
+    "aliases": [],
+    "roles": [
+      "reconstruction"
+    ],
+    "kind": "int",
+    "default": null,
+    "summary": "Select weighted backprojection in place of SART.",
+    "units": "dimensionless",
+    "coverage": "common",
+    "limits": "1 enables WBP. H0 explicitly supplies 1. The omission default needs a pinned native control.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Confirm the algorithm, spectral response and device activity for each volume.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:231",
+      "AreTomo3/at-manual.txt:177",
+      "AreTomo3/at-manual.txt:236",
+      "AreTomo3/at-manual.txt:265",
+      "AreTomo3/at-manual.txt:277",
+      "AreTomo3/at-manual.txt:280",
+      "AreTomo3/at-manual.txt:305",
+      "AreTomo3/at-manual.txt:326",
+      "AreTomo3/at-manual.txt:352",
+      "AreTomo3/at-manual.txt:521",
+      "evidence/stage-5/H5/atRead1-aretomo.log:104",
+      "evidence/stage-5/H0/geometry-index.json:1170",
+      "docs/stages/stage-4/geometry.md:59"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [
+      "1 bypasses the primary SART reconstruction"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "MRC tomogram"
+    ],
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "choices": [
+      0,
+      1
+    ]
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "gain",
+    "aliases": [],
+    "roles": [
+      "legacy"
+    ],
+    "kind": "path",
+    "default": null,
+    "summary": "Historical or unconfirmed spelling.",
+    "units": "path",
+    "coverage": "excluded",
+    "limits": "The older example uses lowercase. Only Gain has a help entry.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:174"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "No execution"
+    ],
+    "products": [
+      "No applicable output"
+    ],
+    "support": "Excluded from executable scientific parameters. The older example uses lowercase. Only Gain has a help entry."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "help",
+    "aliases": [],
+    "roles": [
+      "diagnostic"
+    ],
+    "kind": "flag",
+    "default": false,
+    "summary": "Native command information.",
+    "units": "dimensionless",
+    "coverage": "excluded",
+    "limits": "Double-dash informational switch for native usage.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:158"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "CPU"
+    ],
+    "products": [
+      "Console text"
+    ],
+    "support": "Excluded from executable scientific parameters. Double-dash informational switch for native usage."
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "kV",
+    "aliases": [],
+    "roles": [
+      "estimation",
+      "dose"
+    ],
+    "kind": "int",
+    "default": 300,
+    "summary": "Set accelerating voltage for native optics and dose operations.",
+    "units": "kV",
+    "coverage": "common",
+    "limits": "Positive physical voltage per help. H0’s 0 is an undocumented stack-only CTF bypass. Retain the acquisition voltage separately. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Verify spectra, emitted optics and distinct acquisition voltage.",
+    "evidence": [
+      "AreTomo3/AreTomo3.txt:34",
+      "AreTomo3/at-manual.txt:310",
+      "evidence/stage-5/H5/atRead1-aretomo.log:57",
+      "docs/stages/stage-4/baseline.md:15-16",
+      "evidence/stage-5/H0/geometry-index.json:1134",
+      "docs/stages/stage-4/geometry.md:59",
+      "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
+    ],
+    "dependencies": [
+      "PixSize"
+    ],
+    "exclusions": [],
+    "overrides": [
+      "CorrCTF 0 can still allow CTF estimation at 300 kV"
+    ],
+    "resources": [
+      "NVIDIA CUDA device",
+      "Private staging and output space"
+    ],
+    "products": [
+      "Per-view CTF table",
+      "IMOD defocus table"
+    ],
+    "support": "No extension to another mode, build or wrapper.",
+    "minimum": 0
+  },
+  {
+    "package": "AreTomo3",
+    "build": "2.2.2",
+    "tool": "AreTomo3",
+    "engine": "AreTomo3 CUDA",
+    "option": "version",
+    "aliases": [],
+    "roles": [
+      "diagnostic"
+    ],
+    "kind": "flag",
+    "default": false,
+    "summary": "Native command information.",
+    "units": "dimensionless",
+    "coverage": "excluded",
+    "limits": "Double-dash informational switch for build identification.",
+    "checks": "Keep out of scientific recipes.",
+    "evidence": [
+      "AreTomo3/at-manual.txt:152"
+    ],
+    "dependencies": [],
+    "exclusions": [],
+    "overrides": [],
+    "resources": [
+      "CPU"
+    ],
+    "products": [
+      "Console text"
+    ],
+    "support": "Excluded from executable scientific parameters. Double-dash informational switch for build identification."
+  }
+]

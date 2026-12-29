@@ -37,6 +37,7 @@ docs/stages/stage-5/mixed-entry.md
 docs/stages/stage-5/models.md
 docs/stages/stage-5/qualification.md
 docs/stages/stage-5/transfer.md
+docs/stages/stage-6/backends.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -100,6 +101,9 @@ src/wedgetomo/alignment.py
 src/wedgetomo/applied_geometry.py
 src/wedgetomo/asset_links.py
 src/wedgetomo/authority.py
+src/wedgetomo/backend_catalog.py
+src/wedgetomo/backend_recipe.py
+src/wedgetomo/backend_settings.py
 src/wedgetomo/batch_cli.py
 src/wedgetomo/batches.py
 src/wedgetomo/bundle.py
@@ -107,6 +111,10 @@ src/wedgetomo/calibration.py
 src/wedgetomo/canonical.py
 src/wedgetomo/capacity.py
 src/wedgetomo/catalog.py
+src/wedgetomo/catalogs/aretomo.json
+src/wedgetomo/catalogs/imod.json
+src/wedgetomo/catalogs/relion.json
+src/wedgetomo/catalogs/warp.json
 src/wedgetomo/checks.py
 src/wedgetomo/cli.py
 src/wedgetomo/comparison.py
@@ -252,7 +260,13 @@ tests/science_fixtures.py
 tests/scientific.txt
 tests/sensor_fixtures.py
 tests/test_adapters.py
+tests/test_backend_catalog.py
+tests/test_backend_recipe.py
 tests/test_catalog.py
+tests/test_catalog_aretomo.py
+tests/test_catalog_imod.py
+tests/test_catalog_relion.py
+tests/test_catalog_warp.py
 tests/test_detector.py
 tests/test_detector_io.py
 tests/test_entry_contract.py

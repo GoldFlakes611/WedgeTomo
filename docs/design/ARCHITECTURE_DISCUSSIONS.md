@@ -751,3 +751,13 @@ The [frozen detector test](../stages/stage-5/contracts.md#fixture-register) exer
 ### Stage 5 · Retire only the native logs of a stopped job
 
 The [geometry and mixed replays](../../evidence/stage-5/H5/cleanup.md) showed three spellings of the same two AreTomo3 auxiliary CSVs, including a raw byte that cannot enter the UTF-8 attempt record. Detect the marker during the existing cleanup visit, only for the verified AreTomo3 work plan. Require a matching marker on each file and its immediate log directory. Retire only the two named CSVs, even if an interrupted worker left just one. Retain other files. Escape undecodable bytes in the diagnostic if deletion fails so that recovery can report the path, size and cause. Warp import can also create an empty log directory without a log file. Include that directory in the same bottom-up removal of empty folders. Run logs, published scientific products and GPU evidence remain available.
+
+## 29 December 2026 · Stage 6 backend integration
+
+### 6A · Keep native discovery separate from execution eligibility
+
+A native manual can list a switch missing from the installed binary. A command can also start a second engine or change parameters implicitly. Key discovery by package, build, command and option. Keep source references, conflicting defaults, test depth, deferred settings and recorded limitations alongside the typed fields. Show the restricted execution profiles separately. An option in the catalog by itself grants no execution support. Generate executable recipes only from the project preview and the same plan functions used for processing. Recheck the pinned request and its settings through the existing job service at replay. Avoid a second dispatch path or a user-supplied command string.
+
+### 6A · Retain the AreTomo3 stack control as a separate comparison
+
+Justin approved retaining the existing 2.2.2 stack-only comparison on 29 December, subject to direct verification. The [initial probe](../stages/stage-4/baseline.md) ran CTF estimation at 300 kV even with correction off. The [controlled fit](../stages/stage-4/geometry.md) supplied zero as an engine switch while preserving the true acquisition voltage. The scoped exception covers that profile's `-kV 0`, `-DarkTol 0`, isolated `-LogDir` and zero third `-McPatch` field. Verify the actual included views, absence of optical fitting, logs and coupled output again at 6C. Treat the bypass as build-specific, never as measured voltage. Keep optical estimation and correction distinct. No approval extends to a wrapper or another mode or version.

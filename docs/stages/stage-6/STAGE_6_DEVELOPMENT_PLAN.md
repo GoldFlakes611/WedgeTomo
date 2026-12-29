@@ -2,7 +2,7 @@
 
 ## Comprehensive backend integration
 
-**Planned · requires H5 PASS** · [Checklist](STAGE_6_DELIVERABLES.md) · [Implementation prompt](STAGE_6_OVERNIGHT_PROMPT.md)
+**In progress · H5 PASS verified** · [Checklist](STAGE_6_DELIVERABLES.md) · [Implementation prompt](STAGE_6_OVERNIGHT_PROMPT.md)
 
 [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
 
@@ -64,7 +64,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
-| 6A | Planned | 0/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
+| 6A | In progress | 0/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
 | 6B | Planned | 0/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
 | 6C | Planned | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
 | 6D | Planned | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |

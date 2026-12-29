@@ -224,7 +224,7 @@ def main() -> int:
             return 1
         if (
             args.command in ("science", "intake")
-            and args.action in ("execute", "resume", "retry", "reconcile")
+            and args.action in ("execute", "resume", "retry", "reconcile", "replay")
             and isinstance(result, dict)
             and result.get("state") in {"failed", "partial", "cancelled"}
         ):

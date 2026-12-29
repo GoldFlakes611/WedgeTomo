@@ -157,7 +157,7 @@ def render(a: argparse.Namespace, result: object) -> str:
     if a.command == "metadata" and action == "fields" and getattr(a, "markdown", False):
         return str(result).rstrip("\n")
     if a.command == "science":
-        if action == "matrix":
+        if action == "matrix" or (action == "catalog" and a.human):
             return str(result).rstrip("\n")
         if getattr(a, "human", False):
             assert isinstance(result, dict)

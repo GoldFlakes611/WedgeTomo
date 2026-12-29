@@ -325,12 +325,20 @@ class Refused(ValueError):
 
 
 def schemas() -> Document:
+    from .backend_catalog import Option
+    from .backend_recipe import Recipe as BackendRecipe
+    from .backend_settings import Draft, Settings
+
     return {
         "format": "wedge.science-schemas/1",
         "models": {
             cls.__name__: cls.model_json_schema()
             for cls in (
                 Request,
+                Option,
+                Settings,
+                Draft,
+                BackendRecipe,
                 Preview,
                 Selection,
                 SelectionResult,

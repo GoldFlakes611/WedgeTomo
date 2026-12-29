@@ -21,6 +21,12 @@ These instructions apply throughout this repository.
 - The lead integrates changes, resolves conflicts and runs the applicable checks on the combined result. If agents are unavailable, continue development locally.
 - Keep milestone review independent. Anyone who helped implement the candidate, including its tests, is ineligible to sign it off. Follow the existing review limits and stop rules across the whole team.
 
+## Handoff ownership
+
+- Only the current lead writes `HANDOFF.md`, the shared assignment list, review ledger and stage report. This applies even when a stage prompt directs the team to update them. Developers send the lead concise updates with task status, changed files, checks and results, evidence paths, blockers and next steps. Reviewers write their assigned independent reports and send the lead the verdict and link. Do not create separate handoff files.
+- The lead reconciles updates with the working tree and evidence. Maintain one concise current status section at the top of `HANDOFF.md`. Update it in place when assignments change, milestones close, blockers arise or work pauses. Preserve prior history and link detailed evidence instead of appending agent transcripts.
+- Include the active scope, target, milestone, assignment list with owners and progress, review ledger link and next unmet criterion. On resume, reconcile outstanding assignments and active reviews before dispatching work. If leadership changes, the previous lead stops writing before the successor takes over.
+
 ## Engineering rules
 
 - Keep a thin configuration-driven CLI over reusable Python application services. Use strong typing, runtime validation and numerical tests. Keep scientific calculations usable without a database or server.

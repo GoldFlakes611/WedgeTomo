@@ -21,7 +21,7 @@ Leave this template blank. Complete a copy in STAGE_6_MORNING_REPORT.md with per
 ## Repeat separately at 6B, 6C, 6D and 6E
 
 - [ ] Reconcile all scientifically relevant options against discovery, CLI help, effective settings and saved recipes.
-- [ ] Compare each claimed operation with direct native controls. Exercise advanced and non-default settings.
+- [ ] Compare each claimed operation with direct native controls. Exercise advanced and non-default settings according to the [parameter coverage rules](STAGE_6_DEVELOPMENT_PLAN.md#parameter-coverage). Verify CLI and configuration access, evidence for reduced coverage and any required approval from Justin for undocumented behavior.
 - [ ] Distinguish coupled, delegated and standalone implementations. Verify physical GPU execution per claim.
 
 ## 6B · IMOD

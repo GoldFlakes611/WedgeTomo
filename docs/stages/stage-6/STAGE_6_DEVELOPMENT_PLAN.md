@@ -10,6 +10,15 @@
 
 Discover documented settings, save a reproducible recipe and run each backend directly. Demonstrate Warp preprocessing followed separately by direct AreTomo3 and IMOD alignment on controlled inputs. Stage 7 qualifies general transfer rules.
 
+## Parameter coverage
+
+At 6A record the classification, evidence, intended checks and support limits for each option in the pinned build. Apply these rules at 6B–6F and in independent reviews.
+
+- **Common settings and required workflows** receive full native comparisons, interaction, boundary and replay tests. Keep these checks for any advanced setting needed to establish a scientific claim.
+- **Rarely used advanced settings** remain accessible through both the CLI and typed configuration, with discoverable help. For stable documented options verify type, mapping and delivery of the intended value to the engine. Use representative profiles for interactions, boundaries and replay. A separate full scientific suite for every rare option is unnecessary. State what was actually tested.
+- **Experimental, unfinished or apparently abandoned features** may receive limited support or be deferred. Cite build-specific evidence for that assessment, record limitations and use focused checks for any exposed behavior. Rarity alone does not establish abandonment.
+- **Undocumented behavior** requires investigation and documentation of sources, observations, risks and remaining uncertainties. Consult Justin and obtain approval before making it part of a supported workflow, including implicit dependencies in wrappers. Keep it outside support claims pending that decision.
+
 ## Milestones
 
 The shared acceptance rules apply at every gate. Follow the listed dependencies. The final gate requires all preceding gates, the demonstration above and the shared release checks.
@@ -25,7 +34,7 @@ At 6A demonstrate the shared interface with existing qualified operations. Apply
 - For each actual engine compare a direct native run with the adapted run on identical pinned inputs. Check estimates and corrected pixels or volumes within predetermined numerical bounds. Validate quality metadata and model reuse after clean reload. Detect wrapper-triggered refitting, forced exclusions, hidden filtering and altered defaults.
 - Record a verdict for each H0 inventory item. A mode available only as a coupled operation must identify its inputs and products precisely. Unavailable scientific parameters and unaccounted output fields remain explicit gaps.
 
-Apply these controls separately at 6B–6E. For every stable documented parameter prove that WedgeTomo exposes it and that the native engine receives the intended value. Test default and non-default profiles, interacting settings, boundary failures and replay after clean reload. Record skipped hardware coverage as a gap. Extract typed QC values, definitions and source references at each gate.
+Apply these controls separately at 6B–6E using the parameter coverage rules above. For every stable documented parameter prove that WedgeTomo exposes it and that the native engine receives the intended value. Test default and non-default profiles, interacting settings, boundary failures and replay after clean reload. Record skipped hardware coverage as a gap. Extract typed QC values, definitions and source references at each gate.
 
 ### 6B · IMOD · requires 6A
 
@@ -39,7 +48,7 @@ Exercise global and local fits, exclusions, reconstruction modes and coupled out
 
 Cover motion grids, dose weighting, CTF estimation and refinement, tilt refinement, reconstruction and wrappers. Trace Warp’s IMOD and AreTomo3 integrations as specified below. Demonstrate both direct routes with wrapper invocation disabled.
 
-Use read-only references under reverse_engineer/, available source, manuals and controlled native traces. Compare wrapper and direct runs on identical pinned data. Record executable paths, environment, arguments, defaults, temporary naming and files, stack preparation, angles, axes, binning, signs, transforms, exclusions, correction order, output parsing and postprocessing. Compare effective inputs, physical results and recovered metadata. Implement WedgeTomo’s own preparation, invocation and import for every feature Warp relies on. Flag any dependence on undocumented behavior for an explicit scope decision before claiming parity. Keep documented wrapper modes available as separately identified routes.
+Use read-only references under reverse_engineer/, available source, manuals and controlled native traces. Compare wrapper and direct runs on identical pinned data. Record executable paths, environment, arguments, defaults, temporary naming and files, stack preparation, angles, axes, binning, signs, transforms, exclusions, correction order, output parsing and postprocessing. Compare effective inputs, physical results and recovered metadata. Implement WedgeTomo’s own preparation, invocation and import for the documented features Warp relies on. For undocumented dependencies follow the approval rule above and record any resulting parity gaps. Keep documented wrapper modes available as separately identified routes.
 
 ### 6E · RELION · requires 6D
 

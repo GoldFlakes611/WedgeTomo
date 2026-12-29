@@ -319,7 +319,8 @@ def intake_cli(*args, ok=True):
     return json.loads(result.stdout if ok else result.stderr)
 
 
-def test_changed_native_transform_needs_new_lineage(project, tmp_path):
+@pytest.mark.parametrize("move_ledger", [False, True], ids=["same", "parent"])
+def test_changed_native_transform_needs_new_lineage(project, tmp_path, move_ledger):
     from entry_fixtures import asset, write
 
     from wedgetomo import intake, projects
@@ -335,7 +336,12 @@ def test_changed_native_transform_needs_new_lineage(project, tmp_path):
     xf.write_bytes(saved.replace(b"0.375", b"1.375", 1))
     assert "digest" in intake_cli("preview", project, file, ok=False)["error"]
     doc["native"]["files"][0] = asset(xf)
-    write(root, doc)
+    if move_ledger:
+        # A common relative prefix changes the ledger directory and the assets
+        # root. Both companions and the original stack are still in place.
+        for item in [doc["source"]["file"], *doc["native"]["files"]]:
+            item["path"] = f"{root.name}/{item['path']}"
+    file = write(tmp_path if move_ledger else root, doc)
     with pytest.raises(ValueError, match="stale intake"):
         intake.ingest(project, file, expected=receipt)
     with pytest.raises(ValueError, match=prior):
@@ -371,15 +377,15 @@ def test_changed_native_transform_needs_new_lineage(project, tmp_path):
         ]
         == prior
     )
-    for record, x, content in [
-        (snapshot.read(shot), 0.375, saved),
-        (new, 1.375, xf.read_bytes()),
+    for record, x, content, relative in [
+        (snapshot.read(shot), 0.375, saved, xf.name),
+        (new, 1.375, xf.read_bytes(), doc["native"]["files"][0]["path"]),
     ]:
         value = record.members["setB"].views[0].transform.rigid.forward(2.0, -1.0)
         assert value == (-1 + x, -2.5)
         out = tmp_path / record.header.provenance.source.revision
         intake.export_native(record, project, out)
-        assert (out / xf.name).read_bytes() == content
+        assert (out / relative).read_bytes() == content
     copy = tmp_path / "other"
     storage.initialize(copy, "receiver")
     imported = transfer.ingest(copy, revised, assets=project)

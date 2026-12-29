@@ -260,6 +260,8 @@ def _lineage(project: Path, c: Recipe, data: Inputs) -> Record:
         elif doc.native:
             # Only compare local intake receipts, never scan a source directory.
             # Same series names in unrelated packages do not establish lineage.
+            # The ledger and assets root can both move while a common prefix
+            # keeps every absolute companion path unchanged.
             prefix = f"native-{doc.native.profile}-"
             now = {v for k, v in options.source_files.items() if k.startswith(prefix)}
             for revision, config in db.execute(
@@ -268,10 +270,8 @@ def _lineage(project: Path, c: Recipe, data: Inputs) -> Record:
                    WHERE j.kind='intake' AND r.kind='intake'
                    AND json_extract(r.metadata,'$.format')='wedge.intake/2'
                    AND json_extract(r.metadata,'$.series_id')=?
-                   AND (json_extract(j.config,'$.parameters.source')=?
-                        OR json_extract(j.config,'$.parameters.assets')=?)
                    ORDER BY r.rowid DESC""",
-                (doc.series, options.source, options.assets),
+                (doc.series,),
             ):
                 prior = Intake.model_validate(parse_json(config)["parameters"])
                 before = {

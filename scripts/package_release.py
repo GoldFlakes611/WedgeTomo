@@ -48,6 +48,7 @@ ROOT_FILES = {
     "scripts/stage5/entry_demo.py",
     "scripts/stage5/inventory.py",
     "scripts/stage5/read_model.py",
+    "scripts/stage5/transfer_demo.py",
     "tests/fixtures/stage5-refined.wtmd",
     "tests/fixtures/stage4-local.wtmd",
     "scripts/stage4/branch_scale.py",

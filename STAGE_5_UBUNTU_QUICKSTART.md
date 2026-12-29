@@ -63,3 +63,20 @@ Run the [three-frame example](docs/stages/stage-5/detectors.md#try-a-three-frame
 ## Inspect an existing alignment
 
 For a nine-section synthetic IMOD pair, a new local project, and a byte-identical re-export, follow the [entry example](docs/stages/stage-5/entries.md#try-the-small-example). The same guide covers raw and corrected images, fitted and resampled stacks, CTF estimates, volumes, the required sidecars for each pinned native package and recovery after an interrupted export.
+
+## Transfer a native result to a second project
+
+This exercise needs no backend. It makes two example projects, stores a nine-view IMOD alignment and copies its snapshot and five named partners into a parcel. The receiver can check the omitted retake, its contribution to dose and every coordinate mapping before it has any pixels. A second local job reconnects renamed files by role and SHA-256. The original job stays available.
+
+~~~bash
+python scripts/stage5/transfer_demo.py ../transfer
+wedge metadata project ../transfer/receiver
+~~~
+
+Expect eight selected views. Section zero maps (41, 25) to (28, 20) pixels. The excluded v01 contributes 1.5 e⁻/Å² before v02. The example checks all nine mappings twice at the receiver. The final lines give the relinked snapshot and its own digest.
+
+To exercise an upgrade, first follow [migration and rollback](docs/stages/stage-5/migration.md) on a disposable restore of your mixed Stage 4 project. Use a new output directory. The following command adds one synthetic example job to that **restored project**. It never launches an alignment program. Use [your own ledgers](docs/stages/stage-5/entries.md) for research data and [the transfer commands](docs/stages/stage-5/transfer.md) for real file movement.
+
+~~~bash
+python scripts/stage5/transfer_demo.py ../upgraded-transfer --project ../restored
+~~~

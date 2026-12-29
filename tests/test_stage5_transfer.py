@@ -412,3 +412,110 @@ def test_previous_requires_the_named_series_and_an_intake(project, parcel, tmp_p
     write(file.parent, doc)
     with pytest.raises(ValueError, match="previous.*series"):
         intake.preview(project, file, previous=first["revision"])
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "movies",
+        "tiff",
+        "eer",
+        "views",
+        "unaligned",
+        "fitted",
+        "resampled",
+        "applied",
+        "applied-local",
+        "imod",
+        "volume",
+        "linked-volume",
+    ],
+)
+def test_renamed_entry_files_recover_without_sender(project, tmp_path, profile):
+    from entry_fixtures import document, write
+
+    from wedgetomo import intake, projects
+
+    source = tmp_path / "source"
+    if profile == "imod":
+        manifest, _, _ = native(source)
+    elif profile.startswith("applied"):
+        from test_stage5_native import applied
+
+        doc, _ = applied(source, local=profile == "applied-local")
+        manifest = write(source, doc)
+    elif profile == "eer":
+        from test_detector_io import codecs, eer_file
+
+        codecs()
+        source.mkdir()
+        manifest = write(source, eer_file(source / "source.eer"))
+    else:
+        if profile == "tiff":
+            pytest.importorskip("imagecodecs")
+            pytest.importorskip("tifffile")
+        kind = {"tiff": "movies", "linked-volume": "volume"}.get(profile, profile)
+        doc = document(
+            source, kind, tiff=profile == "tiff", linked=profile == "linked-volume"
+        )
+        manifest = write(source, doc)
+
+    report = intake.inspect(manifest)
+    assert report.status == ("unavailable" if profile == "eer" else "verified"), (
+        report.issues
+    )
+    preview = intake.preview(project, manifest)
+    imported = intake.ingest(project, manifest, expected=preview["receipt"])
+    assert imported["state"] == "succeeded", imported
+    original = project / imported["metadata_snapshot"]["path"]
+    data = snapshot.read(original)
+    table = transfer.links(original).model_dump(mode="json")
+    package = tmp_path / "relay"
+    package.mkdir()
+    copy = package / "original.wtmd"
+    shutil.copyfile(original, copy)
+    for i, row in enumerate(table["files"]):
+        renamed = package / f"item-{i}"
+        shutil.copyfile(project / row["path"], renamed)
+        row["path"] = renamed.name
+    links = package / "files.json"
+    links.write_text(json.dumps(table))
+    project.rename(tmp_path / "disconnected")
+    source.rename(tmp_path / "unavailable")
+    receiver = tmp_path / "recipient"
+    projects.create(tmp_path / "other home", receiver, "Receiving study")
+    first = transfer.ingest(receiver, copy, expected=storage.digest(copy))
+    partial = receiver / first["metadata_snapshot"]["path"]
+    before = storage.digest(partial)
+    assert all(
+        a.locator == "unresolved"
+        for m in snapshot.read(partial).members.values()
+        for a in m.assets
+    )
+    result = transfer.ingest(
+        receiver,
+        partial,
+        expected=before,
+        assets=package,
+        relink=links,
+        relink_sha256=storage.digest(links),
+    )
+    assert result["state"] == "succeeded", result
+    linked = snapshot.read(receiver / result["metadata_snapshot"]["path"])
+    assert linked.header.provenance.transferred_from[0] == data.header.provenance.source
+    assert not linked.header.provenance.execution.commands
+    assert storage.digest(partial) == before
+    for series, member in linked.members.items():
+        old = data.members[series]
+        assert member.model_dump(exclude={"assets"}) == old.model_dump(
+            exclude={"assets"}
+        )
+        for asset in member.assets:
+            assert asset.sha256 == old.resources()[asset.role].sha256
+            assert storage.digest(receiver / asset.path) == asset.sha256
+    assert {k: b.data for k, b in data.blocks.items()} == {
+        k: b.data for k, b in linked.blocks.items()
+    }
+    restored = tmp_path / "intake"
+    intake.export_native(linked, receiver, restored)
+    assert intake.inspect(restored / "intake.json") == report

@@ -86,6 +86,7 @@ scripts/stage5/check_scale.py
 scripts/stage5/entry_demo.py
 scripts/stage5/inventory.py
 scripts/stage5/read_model.py
+scripts/stage5/transfer_demo.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
 src/wedgetomo/__init__.py

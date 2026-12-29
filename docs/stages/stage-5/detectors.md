@@ -21,6 +21,14 @@ Use `wedgetomo.detector.load(path)`, then `preview(request, assets)` or `inspect
 * For explicit calibration use the referenced float gain, transpose first, then flip X and Y as declared. Verify its oriented float32 digest. Divide the reference by its mean only for mean-one normalization, then apply the specified multiply or divide operation. This produces separate binary64 measurements. Do not apply gain twice. Nonpositive references and reported untreated defects block calibration. Unknown defect history limits interpretation.
 * Use Falcon 4 compression 65001 with an explicit grouping rule. Frame intervals include the start and exclude the stop. Fixed grouping retains a partial tail or requires exact divisibility. Balanced grouping takes a count of groups or maximum frames per group. Exposure grouping closes after crossing the target with whole frames. Supply a dose for every original frame, explicitly choose uniform header or nominal allocation, or leave the allocation unknown. Distinguish total detector electrons, header e⁻/pixel and nominal e⁻/Å².
 
+## L1T1 gain in stored TIFF coordinates
+
+For the **original** EMPIAR-11198 L1T1 TIFF movies, transpose the float32 MRC gain, reverse both axes and multiply without normalization. Set `transpose`, `flip_x` and `flip_y` to `true`. The raw detector pitch is 4.265 Å/px. Preserve the separate 4.2517 Å/px in the gain header.
+
+Use zero-based coordinates with X increasing by column and Y increasing by stored row. If `G` is the gain array as stored, pixel `(x, y)` in the 3710 × 3838 movie uses `G[3709 - x, 3837 - y]`. The acquisition notes report a 270° clockwise rotation. Applying that rotation directly to the array gives `G[x, 3837 - y]`. That operation passed the reader arithmetic check but pairs the wrong detector columns in these TIFFs. The [measured flat-field control](../stage-4/warp.md#interpreting-the-measurements) identified both reversals.
+
+The [mixed example](../stage-4/mixed.md#follow-a-projection) already orients the reference before cropping and rotating it with the images. Leave all three switches off for its prepared 512-square gain. Check the oriented digest in the same frame as the supplied images. Other detectors need their own calibration evidence.
+
 ## Optional EER output
 
 ~~~bash

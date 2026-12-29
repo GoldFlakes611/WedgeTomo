@@ -15,10 +15,12 @@ from . import (
     entry_contract,
     entry_report,
     falcon,
+    fields,
     intake_pixels,
     intake_records,
     jobs,
     maps,
+    native_input,
     pixelio,
     profiles,
     runner,
@@ -45,6 +47,20 @@ class Inputs:
     document: entry.Request
     files: dict[str, s.Resource]
     builds: tuple[s.Build, ...]
+
+    @property
+    def stage(self) -> str:
+        return native_input.stage(self.document)
+
+    def member(
+        self,
+        density: maps.Density | None,
+        blocks: dict[str, fields.Block] | None = None,
+    ) -> s.Member:
+        base = intake_records.regular(self.document, self.assets(), density)
+        return native_input.bind(
+            base, self.document, Path(self.options.assets), self.files, blocks
+        )
 
     def assets(self) -> tuple[s.Resource, ...]:
         manifest = s.Resource(
@@ -197,7 +213,7 @@ def _summary(c: Recipe, data: Inputs) -> Record:
         "kind": "intake",
         "metadata": {
             "series_id": data.document.series,
-            "profile": item.kind,
+            "profile": data.stage,
             "format": data.document.format,
             "ordered_ids": list(selected),
             "input_sha256": data.options.sha256,
@@ -228,9 +244,7 @@ def plan(c: Recipe) -> Record:
         Path(data.options.assets), data.document, data.files, pixels=True
     )
     if not isinstance(data.document.source, entry.Eer):
-        entry_contract.chronology(
-            intake_records.regular(data.document, data.assets(), density)
-        )
+        entry_contract.chronology(data.member(density))
     return {
         "commands": [],
         "outputs": [],
@@ -277,7 +291,7 @@ def ingest(
 def _execution(c: Recipe, data: Inputs) -> s.Execution:
     item = data.document.source
     settings: tuple[s.Setting, ...] = (
-        s.Setting(name="profile", value=item.kind),
+        s.Setting(name="profile", value=data.stage),
         s.Setting(name="intake_sha256", value=data.options.sha256),
         s.Setting(name="pitch", value=item.pitch_A, unit="Å/px"),
     )
@@ -313,6 +327,7 @@ def _body(
     doc = data.document
     item = doc.source
     assets = data.assets()
+    blocks: dict[str, fields.Block] = {}
     if isinstance(item, entry.Eer):
         if readout is None or counts is None:
             raise ValueError("EER rendering is missing")
@@ -326,7 +341,7 @@ def _body(
         )
         member = intake_records.detector(doc.series, item, (*assets, result), readout)
     else:
-        member = intake_records.regular(doc, assets, density)
+        member = data.member(density, blocks)
     data_record = _summary(c, data)
     from . import entry_derived
 
@@ -343,7 +358,7 @@ def _body(
         + "\n"
     )
     return (
-        Payload((member,), {}, execution=execution),
+        Payload((member,), blocks, execution=execution),
         data_record["metadata"],
         text,
     )
@@ -490,6 +505,7 @@ def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
 
     root = assets or file.parent
     series = None
+    doc = None
     try:
         raw, doc = _load(file)
         series = doc.series
@@ -505,6 +521,7 @@ def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
             return entry_report.Report(
                 status="incomplete",
                 series=series,
+                submitted=doc,
                 missing=tuple(missing),
                 issues=(
                     "Locate the original files under the asset root and inspect again.",
@@ -514,6 +531,7 @@ def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
             return entry_report.Report(
                 status="unavailable",
                 series=series,
+                submitted=doc,
                 issues=(
                     "Use detector inspect for events. Counts cannot establish tilt geometry.",
                 ),
@@ -528,8 +546,17 @@ def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
             sha256=hashlib.sha256(raw).hexdigest(),
         )
         member = intake_records.regular(doc, (manifest, *sources.values()), density)
+        member = native_input.bind(member, doc, root, sources)
         entry_contract.chronology(member)
         return entry_report.assess(member)
+    except native_input.MissingPartner as exc:
+        return entry_report.Report(
+            status="incomplete",
+            series=series,
+            submitted=doc,
+            missing=(str(exc),),
+            issues=("Add the named sidecar and its digest to native.files.",),
+        )
     except ValidationError as exc:
         errors = exc.errors(include_url=False, include_input=False)
         problems = tuple(".".join(map(str, e["loc"])) + " " + e["msg"] for e in errors)
@@ -538,20 +565,104 @@ def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
             if all(e["type"] == "missing" for e in errors)
             else "contradictory",
             series=series,
+            submitted=doc,
             issues=problems,
         )
     except FileNotFoundError:
         return entry_report.Report(
             status="incomplete",
             series=series,
+            submitted=doc,
             missing=(file.name,),
             issues=("Supply the manifest and its asset directory.",),
         )
     except (OSError, ImportError) as exc:
         return entry_report.Report(
-            status="unavailable", series=series, issues=(str(exc),)
+            status="unavailable", series=series, submitted=doc, issues=(str(exc),)
         )
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         return entry_report.Report(
-            status="contradictory", series=series, issues=(str(exc),)
+            status="contradictory", series=series, submitted=doc, issues=(str(exc),)
         )
+
+
+def export_native(
+    data: snapshot.Snapshot,
+    root: Path,
+    destination: Path,
+    *,
+    series: str | None = None,
+    preview: bool = False,
+) -> Record:
+    """Export the byte-exact original entry and its ledger as one directory."""
+    from . import entry_export
+
+    data.validate()
+    if series is None:
+        require(len(data.members) == 1, "select one series for native export")
+        series = next(iter(data.members))
+    require(series in data.members, "unknown native series")
+    member = data.members[series]
+    require(MANIFEST in member.resources(), "missing intake manifest")
+    doc = entry_contract._original(root, member)
+    files = member.resources()
+    selected = {MANIFEST: files[MANIFEST]}
+    for role, item in intake_pixels.files(doc).items():
+        require(item.path not in selected, "native export name collision")
+        selected[item.path] = files[role]
+    sizes = {}
+    for name, item in selected.items():
+        with snapshot.open_asset(root, item) as stream:
+            sizes[name] = os.fstat(stream.fileno()).st_size
+    budget = capacity.ImportBudget.estimate(sizes[MANIFEST], sizes, list(sizes))
+    if preview:
+        require(not os.path.lexists(destination), "output already exists")
+        cost = budget.report(destination.parent)
+        cost["alternative"] = (
+            "Export metadata only with wedge metadata export, or choose a larger filesystem."
+        )
+        return dict(
+            format="wedge.entry-export-preview/1",
+            series=series,
+            storage=cost,
+            files={k: v.sha256 for k, v in selected.items()},
+        )
+    remaining = budget.asset_bytes
+    with entry_export.workspace(
+        destination, selected[MANIFEST].sha256, set(selected)
+    ) as stage:
+        budget.check(stage, remaining)
+        for name, item in selected.items():
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            h = hashlib.sha256()
+            with snapshot.open_asset(root, item) as source, target.open("xb") as out:
+                while chunk := source.read(capacity.CHUNK):
+                    budget.check(stage, remaining)
+                    h.update(chunk)
+                    out.write(chunk)
+                    remaining -= len(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            require(h.hexdigest() == item.sha256, f"changed native input {name}")
+        require(remaining == 0, "export size changed")
+        if isinstance(doc.source, entry.Eer):
+            info = member.acquisition
+            require(
+                isinstance(info, s.FalconAcquisition),
+                "missing original detector metadata",
+            )
+            assert isinstance(info, s.FalconAcquisition)
+            with (stage / doc.source.file.path).open("rb") as f:
+                entry_contract.check_frames(f, info.readout)
+        else:
+            require(
+                inspect(stage / MANIFEST).status == "verified",
+                "entry export failed readback",
+            )
+    return {
+        "format": "wedge.native-export/1",
+        "series": series,
+        "files": {k: v.sha256 for k, v in selected.items()},
+        "retained_bytes": budget.asset_bytes,
+    }

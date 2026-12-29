@@ -206,6 +206,11 @@ def _direct(
         "intake reader environment differs from recorded builds",
     )
     profile = "eer" if isinstance(acq, s.FalconAcquisition) else m.stage
+    native = any(n.startswith("native-") for n in files)
+    require(
+        native == (execution.adapter == "wedge.intake/2"),
+        "native evidence differs from intake version",
+    )
     pitch = m.density.grid.angpix if m.density else m.frame.angpix if m.frame else None
     expected: tuple[s.Setting, ...] = (
         s.Setting(name="profile", value=profile),
@@ -221,7 +226,7 @@ def _direct(
         )
     require(
         pitch
-        and execution.adapter == "wedge.intake/1"
+        and execution.adapter in ("wedge.intake/1", "wedge.intake/2")
         and execution.producer == "wedgetomo"
         and execution.verdict == "fully-supported"
         and not execution.commands
@@ -248,7 +253,10 @@ def _producer(execution: s.Execution) -> None:
     from . import profiles
 
     if execution.operation == "intake":
-        require(execution.adapter == "wedge.intake/1", "unsupported intake adapter")
+        require(
+            execution.adapter in ("wedge.intake/1", "wedge.intake/2"),
+            "unsupported intake adapter",
+        )
         return
     profile = profiles.REGISTRY.get(execution.operation)
     require(
@@ -403,7 +411,9 @@ def _original(root: Path, member: s.Member) -> entry.Request:
     return doc
 
 
-def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
+def _baseline(
+    m: s.Member, doc: entry.Request, root: Path, available: set[str]
+) -> s.Member:
     item = doc.source
     if isinstance(item, entry.Eer):
         if not isinstance(m.acquisition, s.FalconAcquisition):
@@ -432,7 +442,11 @@ def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
         )
         return intake_records.detector(doc.series, item, m.assets, r)
     original = intake_pixels.files(doc)
-    assets = tuple(a for a in m.assets if a.role in original or a.role == MANIFEST)
+    assets = tuple(
+        a
+        for a in m.assets
+        if a.role in original or a.role == MANIFEST or a.role.startswith("native-")
+    )
     density = m.density if isinstance(item, entry.Volume) else None
     if isinstance(item, entry.Volume):
         require(
@@ -441,7 +455,16 @@ def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
             == (item.shape_xyz, item.pitch_A, item.origin_A),
             "intake volume geometry differs from original",
         )
-    return intake_records.regular(doc, assets, density)
+    base = intake_records.regular(doc, assets, density)
+    if any(a.role.startswith("native-") for a in assets):
+        from . import native_input
+
+        if doc.native and all(
+            a.path in available for a in assets if a.role.startswith("native-")
+        ):
+            return native_input.bind(base, doc, root, base.resources())
+        return native_input.retained(base, m)
+    return base
 
 
 def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
@@ -625,7 +648,7 @@ def verify_assets(
                 == (source.sha256, source.kind, source.branch),
                 "original pixel roles disagree with retained intake fields",
             )
-    base = _baseline(m, doc)
+    base = _baseline(m, doc, root, available)
     match(m, base, direct=direct)
     if not direct:
         entry_exclusions.replay(

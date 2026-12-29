@@ -55,3 +55,7 @@ A stopped import has its own attempt. Check job status, reconcile an interrupted
 ## Check detector pixels offline
 
 Run the [three-frame example](docs/stages/stage-5/detectors.md#try-a-three-frame-movie) in a new directory. It checks frame order and pixel values without a native tool or project. The same guide describes real MRC, TIFF and Falcon inputs, explicit gain calibration, incomplete groups and optional count export.
+
+## Inspect an existing alignment
+
+For a nine-section synthetic IMOD pair, a new local project, and a byte-identical re-export, follow the [entry example](docs/stages/stage-5/entries.md#try-the-small-example). The same guide covers raw and corrected images, fitted and resampled stacks, CTF estimates, volumes, the required sidecars for each pinned native package and recovery after an interrupted export.

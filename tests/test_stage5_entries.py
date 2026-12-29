@@ -166,3 +166,163 @@ def test_entry_single_copy_and_cleanup(project, tmp_path, monkeypatch, stop):
         assert result["state"] == "succeeded", result
     assert sum(p.stat().st_size for p in (project / "objects").rglob("*.mrc")) == total
     assert original == {p: storage.digest(p) for p in folder.iterdir()}
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_historical_volume_physical_landmark_and_unverified_history(
+    project, tmp_path, linked
+):
+    import mrcfile
+    from entry_fixtures import asset
+
+    from wedgetomo import snapshot, transfer
+
+    folder = tmp_path / "historical"
+    doc = document(folder, "volume", linked=linked)
+    source = doc["source"]
+    volume = folder / "volume.mrc"
+    origin = (-7.5, 3.25, -2.0)
+    with mrcfile.open(volume, mode="r+") as handle:
+        handle.header.origin = origin
+        handle.data[1, 3, 9] = 19873.5
+        handle.update_header_stats()
+    source.update(
+        origin_A=list(origin),
+        file=asset(volume),
+        producer="external",
+        algorithm="backprojection",
+        filter="reported Hann",
+        weighting="unweighted",
+    )
+    request = write(folder, doc)
+    report = intake.inspect(request)
+    assert report.status == "verified" and report.eligible == ("inspect-volume",)
+    assert report.volume.filter == "reported Hann"
+    assert bool(report.volume.parents) == linked
+    assert cli(request) == (0, report.model_dump(mode="json"))
+    result = intake.ingest(
+        project, request, expected=intake.preview(project, request)["receipt"]
+    )
+    assert result["state"] == "succeeded", result
+    file = project / result["metadata_snapshot"]["path"]
+    for assets in (None, project):
+        imported = transfer.ingest(project, file, assets=assets)
+        assert imported["state"] == "succeeded", imported
+        data = snapshot.read(project / imported["metadata_snapshot"]["path"])
+        m = data.members["setB"]
+        assert m.volume == report.volume and m.density.grid.origin_A == origin
+        assert m.volume.included == (INCLUDED if linked else ())
+        assert "Historical corrections and reconstruction settings unverified" in m.gaps
+        if assets:
+            out = tmp_path / "restored"
+            intake.export_native(data, project, out)
+            assert (out / "volume.mrc").read_bytes() == volume.read_bytes()
+            with mrcfile.open(out / "volume.mrc") as handle:
+                import numpy as np
+
+                z, y, x = np.unravel_index(handle.data.argmax(), handle.data.shape)
+                assert tuple(
+                    np.array(m.volume.origin_A)
+                    + np.array([x, y, z]) * np.array(m.volume.voxel_A)
+                ) == (8.25, 8.5, -0.25)
+                assert float(handle.data[z, y, x]) == 19873.5
+    source["origin_A"][2] *= -1
+    wrong = intake.inspect(write(folder, doc))
+    assert wrong.status == "contradictory" and "origin" in str(wrong.issues)
+    assert cli(request) == (1, wrong.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("event", ["crash", "space", "cancel", "cleanup"])
+def test_recover_owned_export_only(project, tmp_path, monkeypatch, event):
+    import os
+    from pathlib import Path
+
+    from wedgetomo import capacity, snapshot, storage
+
+    folder = tmp_path / "raw"
+    request = write(folder, document(folder, "views"))
+    job = intake.ingest(
+        project, request, expected=intake.preview(project, request)["receipt"]
+    )
+    data = snapshot.read(project / job["metadata_snapshot"]["path"])
+    output = tmp_path / "transfer"
+    preview = intake.export_native(data, project, output, preview=True)
+    assert not output.exists()
+    assert preview["storage"]["asset_bytes"] == sum(
+        p.stat().st_size for p in folder.iterdir()
+    )
+    before = {path: storage.digest(path) for path in folder.iterdir()}
+    with monkeypatch.context() as patch:
+
+        def fail(*args, **kw):
+            if event == "crash":
+                os._exit(73)
+            raise KeyboardInterrupt
+
+        patch.setattr(intake, "inspect", fail)
+        if event == "crash":
+            pid = os.fork()
+            if not pid:
+                try:
+                    intake.export_native(data, project, output)
+                finally:
+                    os._exit(74)
+            assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 73
+            (stage,) = tmp_path.glob(".wedge-export-*.partial")
+            # Newly added unrelated material survives a retry without removal.
+            notes = stage / "notes"
+            notes.write_text("keep")
+            with pytest.raises(ValueError, match="preserve"):
+                intake.export_native(data, project, output)
+            assert notes.read_text() == "keep"
+            notes.unlink()
+        elif event == "space":
+            patch.setattr(
+                capacity,
+                "free",
+                lambda stage: 0 if (stage / "intake.json").exists() else 2**35,
+            )
+            with pytest.raises(ValueError, match="insufficient disk"):
+                intake.export_native(data, project, output)
+        elif event == "cleanup":
+            unlink = Path.unlink
+
+            def denied(path, *args, **kw):
+                if path.name == "intake.json":
+                    raise OSError("busy")
+                return unlink(path, *args, **kw)
+
+            patch.setattr(Path, "unlink", denied)
+            with pytest.raises(
+                ValueError, match=r"retry export cleanup.*intake.json.*bytes.*busy"
+            ):
+                intake.export_native(data, project, output)
+        else:
+            with pytest.raises(KeyboardInterrupt):
+                intake.export_native(data, project, output)
+        if event in ("space", "cancel"):
+            assert not list(tmp_path.glob(".wedge-export-*.partial"))
+        assert not output.exists()
+    actual = intake.export_native(data, project, output)
+    assert actual["files"] == preview["files"]
+    assert not list(tmp_path.glob(".wedge-export-*.partial"))
+    assert before == {p: storage.digest(p) for p in folder.iterdir()}
+    with pytest.raises(ValueError, match="already exists"):
+        intake.export_native(data, project, output)
+    for name, expected in actual["files"].items():
+        assert storage.digest(output / name) == expected
+
+
+def test_missing_exposure_blocks_ctf_without_losing_view_ids(tmp_path):
+    doc = document(tmp_path, "views")
+    for row in doc["source"]["views"]:
+        row["prior_e_A2"] = None
+        row["exposure_e_A2"] = None
+    path = write(tmp_path, doc)
+    report = intake.inspect(path)
+    assert report.status == "verified"
+    assert report.selected == INCLUDED and report.eligible == ("assemble",)
+    assert any(
+        b.operation == "estimate-ctf" and "exposure" in b.reason for b in report.blocked
+    )
+    assert cli(path) == (0, report.model_dump(mode="json"))

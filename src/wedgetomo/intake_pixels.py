@@ -60,6 +60,18 @@ def files(data: entry.Request) -> dict[str, s.Resource]:
         add(item.file, "volume.mrc", "volume", "unknown")
         if item.projections:
             add(item.projections.file, "aligned.mrc", "aligned")
+    if data.native:
+        for index, companion in enumerate(data.native.files):
+            calibrated = (
+                data.native.profile == "warp-motion-2.0.0dev41"
+                and companion.path.split("/")[-2:-1] == ["movies"]
+            )
+            add(
+                companion,
+                data.native.role(index),
+                "movie" if calibrated else "native",
+                "unweighted" if calibrated else "unknown",
+            )
     require(
         len({a.path for a in result.values()}) == len(result),
         "duplicate asset identity",
@@ -109,6 +121,8 @@ def inspect(
                 hasher.hexdigest() == asset.sha256,
                 f"intake digest mismatch for {role}",
             )
+            if role.startswith("native-"):
+                continue
             if isinstance(item, entry.Eer):
                 falcon.layout(stream, item.expected_frames)
             elif asset.kind == "volume" and isinstance(item, entry.Volume):

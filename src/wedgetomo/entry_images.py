@@ -667,7 +667,14 @@ def verify_projections(
         if "tilt-input.mrc" in files and files["tilt-input.mrc"].path in present:
             _selected_sections(root, m, [by_id[uid].plane_sha256 for uid in m.included])
         return
-    if not (m.fit and m.fit.transforms in ("intake.json", "global.aln", "global.xf")):
+    if not (
+        m.fit
+        and m.fit.transforms
+        and (
+            m.fit.transforms in ("intake.json", "global.aln", "global.xf")
+            or m.fit.transforms.startswith("native-")
+        )
+    ):
         return
     supplied = files[m.aligned].path in present
     if supplied:

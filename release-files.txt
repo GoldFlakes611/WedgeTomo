@@ -29,6 +29,7 @@ docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
 docs/stages/stage-4/warp.md
 docs/stages/stage-5/detectors.md
+docs/stages/stage-5/entries.md
 docs/stages/stage-5/fields.md
 docs/stages/stage-5/matrix.md
 docs/stages/stage-5/migration.md
@@ -81,6 +82,7 @@ scripts/stage4/service_demo.py
 scripts/stage4/synthetic_tilts.py
 scripts/stage4/warp_demo.py
 scripts/stage5/check_scale.py
+scripts/stage5/entry_demo.py
 scripts/stage5/inventory.py
 scripts/stage5/read_model.py
 scripts/transfer_demo.py
@@ -90,6 +92,7 @@ src/wedgetomo/acquisition.py
 src/wedgetomo/adapter_io.py
 src/wedgetomo/adapters.py
 src/wedgetomo/alignment.py
+src/wedgetomo/applied_geometry.py
 src/wedgetomo/authority.py
 src/wedgetomo/batch_cli.py
 src/wedgetomo/batches.py
@@ -117,6 +120,7 @@ src/wedgetomo/entry.py
 src/wedgetomo/entry_contract.py
 src/wedgetomo/entry_derived.py
 src/wedgetomo/entry_exclusions.py
+src/wedgetomo/entry_export.py
 src/wedgetomo/entry_images.py
 src/wedgetomo/entry_partial.py
 src/wedgetomo/entry_report.py
@@ -168,6 +172,8 @@ src/wedgetomo/model_record.py
 src/wedgetomo/models.py
 src/wedgetomo/mrc2014.py
 src/wedgetomo/native.py
+src/wedgetomo/native_input.py
+src/wedgetomo/native_warp.py
 src/wedgetomo/operations.py
 src/wedgetomo/patch_metrics.py
 src/wedgetomo/patch_report.py
@@ -282,6 +288,7 @@ tests/test_stage5_interpolation.py
 tests/test_stage5_inventory.py
 tests/test_stage5_models.py
 tests/test_stage5_mrc.py
+tests/test_stage5_native.py
 tests/test_stage5_records.py
 tests/test_stage5_tiff.py
 tests/test_supervision.py

@@ -69,3 +69,13 @@ python scripts/stage5/check_scale.py "$TMPDIR/branches.jsonl"
 ```
 
 The first H0 run used the extracted G8 installation alongside CPU-only receiver checks. At 5, 30 and 100 series respectively, warm list times were 21.95, 101.15 and 322.32 ms. Single-member medians were 5.51, 5.61 and 7.31 ms. Each read three blocks. Peak process RSS was 71,968, 80,400 and 106,132 KiB. These are baseline costs for 0.4.0. Measure the Stage 5 candidate separately.
+
+Version 0.4.0 included a complete model audit on every list. For 0.5.0 the same four-revision workload measures the publication list and verifies a separate full audit after the timed reads. An ordinary list must load zero model blocks. The full audit must still read 28, 128 and 408 blocks across the respective revisions, covering 12, 62 and 202 distinct arrays. The single-member, full-selection, time and memory limits remain unchanged.
+
+The [H4 installed measurement](../../../evidence/stage-5/H4/scaleInstall1.budgets) gave the following results on the same workstation. Each selection creates a new publication. A warm value is the median of four repeats. These are metadata-only workloads. Image throughput and native computation are measured separately.
+
+| Series | List first / warm (ms) | One series first / warm (ms) | First / second selection (s) | Peak RSS (MiB) | Audit reads / distinct |
+|---|---|---|---|---|---|
+| 5 | 3.70 / 2.95 | 4.65 / 4.28 | 0.33 / 0.31 | 78.4 | 28 / 12 |
+| 30 | 4.16 / 3.04 | 4.96 / 5.04 | 0.75 / 0.71 | 86.6 | 128 / 62 |
+| 100 | 5.98 / 3.44 | 6.42 / 6.55 | 1.94 / 1.96 | 111.6 | 408 / 202 |

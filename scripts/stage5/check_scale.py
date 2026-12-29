@@ -64,7 +64,16 @@ def check_row(row: dict[str, Any]) -> dict[str, Any]:
     if blocks["one"] != {"total": 3, "distinct": 3} or blocks["full"] != count + 2:
         violations.append("selection blocks")
     measure("list_blocks", blocks["list"]["total"], 4 * count + 8)
-    if (
+    if "audit" in blocks:
+        if blocks["list"] != {"total": 0, "distinct": 0}:
+            violations.append("listing coverage")
+        audit = blocks["audit"]
+        samples["audit_blocks"] = audit["total"]
+        samples["distinct_audit_blocks"] = audit["distinct"]
+        if audit != {"total": 4 * count + 8, "distinct": 2 * count + 2}:
+            violations.append("audit coverage")
+    elif (
+        # Historical 0.4.0 samples included the audit in the list.
         blocks["list"]["distinct"] != 2 * count + 2
         or blocks["list"]["total"] < blocks["list"]["distinct"]
     ):

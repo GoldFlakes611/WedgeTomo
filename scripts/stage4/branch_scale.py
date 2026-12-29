@@ -79,7 +79,7 @@ def storage_report(project):
     )
 
 
-def count_reads(project, *args):
+def count_reads(project, *args, audit=False):
     """Repeat one untimed read, counting decoded blocks including shared repeats."""
     keys = []
     read = snapshot.read_block
@@ -89,7 +89,11 @@ def count_reads(project, *args):
         return read(key, spec, data)
 
     with patch.object(snapshot, "read_block", counted):
-        metadata.inspect(project, *args)
+        if audit:
+            with storage.transaction(project, reading=True) as db:
+                metadata.check(db)
+        else:
+            metadata.inspect(project, *args)
     return dict(total=len(keys), distinct=len(set(keys)))
 
 
@@ -156,6 +160,9 @@ def measure(base, n):
     listing = count_reads(project)
     lookup = count_reads(project, revisions[-1], names[n // 2])
     require(lookup == dict(total=3, distinct=3), "nonselective lookup")
+    # The original 0.4.0 list included this audit. Measure it separately on
+    # the same four revisions, after all timed reads and value comparisons.
+    audit = count_reads(project, audit=True)
     report = storage_report(project)
     require(report["unique_blocks"] == 2 * n + 2, "failed to share numerical blocks")
     return dict(
@@ -163,7 +170,9 @@ def measure(base, n):
         native_jobs=0,
         seconds=timings,
         storage=report,
-        loaded_blocks=dict(list=listing, one=lookup, full=len(data.blocks)),
+        loaded_blocks=dict(
+            list=listing, one=lookup, full=len(data.blocks), audit=audit
+        ),
         peak_process_KiB=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
         peak_child_KiB=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
     )

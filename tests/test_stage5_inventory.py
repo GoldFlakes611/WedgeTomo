@@ -1,6 +1,7 @@
 """Freeze option references separately from actual native executions."""
 
 import runpy
+from copy import deepcopy
 from pathlib import Path
 
 from wedgetomo.science import Command
@@ -74,6 +75,20 @@ def test_scale_read_counts_and_timing():
         for n in (5, 30, 100)
     ]
     assert not any(r["violations"] for r in check(rows))
+    separate = deepcopy(rows)
+    for row in separate:
+        blocks = row["loaded_blocks"]
+        blocks["audit"] = blocks["list"]
+        blocks["list"] = dict(total=0, distinct=0)
+    assert not any(r["violations"] for r in check(separate))
+    separate[0]["loaded_blocks"]["audit"]["distinct"] -= 1
+    separate[1]["loaded_blocks"]["audit"]["total"] -= 1
+    separate[2]["loaded_blocks"]["list"] = dict(total=1, distinct=1)
+    assert [r["violations"] for r in check(separate)] == [
+        ["audit coverage"],
+        ["audit coverage"],
+        ["listing coverage"],
+    ]
     with pytest.raises(ValueError, match="one measurement"):
         check(rows[:-1])
     rows[0]["seconds"]["one_series"] = [0.02, 0.01, 0.005, 0.012, 0.017]

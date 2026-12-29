@@ -31,6 +31,10 @@ def add(parent: argparse.ArgumentParser) -> None:
         cmd.add_argument("project", type=Path)
         cmd.add_argument("file", type=Path)
         cmd.add_argument(
+            "--previous",
+            help="local revision of the earlier intake when a package changes",
+        )
+        cmd.add_argument(
             "--assets",
             type=Path,
             help="asset directory, default is the document directory",
@@ -53,7 +57,12 @@ def dispatch(a: argparse.Namespace) -> object:
     if a.action == "inspect":
         return intake.inspect(a.file, assets=a.assets).model_dump(mode="json")
     if a.action == "preview":
-        return intake.preview(a.project, a.file, assets=a.assets)
+        return intake.preview(a.project, a.file, assets=a.assets, previous=a.previous)
     return intake.ingest(
-        a.project, a.file, expected=a.expect, assets=a.assets, save=a.save
+        a.project,
+        a.file,
+        expected=a.expect,
+        assets=a.assets,
+        previous=a.previous,
+        save=a.save,
     )

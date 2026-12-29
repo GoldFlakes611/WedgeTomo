@@ -110,3 +110,7 @@ If a job reports a folder warning after publication, the managed result remains 
 Export writes an independent copy of the original ledger as `intake.json` and all original files in their relative layout. If the revision has later operations, export still restores the **entry**. Export the complete job snapshot separately to retain later products, exclusions and internal histories. The original native files can contain paths or instrument metadata. Review them before sharing.
 
 The destination parent must exist and the final directory must be new. Preview reports retained and peak growth, the configurable reserve and any shortfall. Staging and publication use the same filesystem. A failed or cancelled copy is removed. After an interruption, repeat the same export to the same destination. Recovery checks the ledger identity, destination and file inventory. An unexpected file stops cleanup and identifies the path to preserve. A completed destination is never overwritten. No native computation is run during intake or export.
+
+## Changed packages
+
+Use [explicit lineage](transfer.md#revise-a-native-package) to record a corrected file or setting in a new intake. Pass the same `--previous REVISION` to preview and execute. If the bytes are unchanged and only their location has changed, [relink the snapshot](transfer.md#link-moved-assets).

@@ -261,6 +261,8 @@ class Recipe(Record):
             sources = Gather.model_validate(p).pins()
             require(self.pins == sources, "choices and frozen inputs disagree")
             return {key: {"published scientific revision"} for key in sources}
+        if self.kind == "intake" and "previous" in self.pins:
+            return {"previous": {"intake", "metadata-import"}}
         if self.kind in ("intake", "metadata-import"):
             return {}
         if self.kind == "import":

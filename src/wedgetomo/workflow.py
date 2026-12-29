@@ -138,6 +138,10 @@ def _extract(root: Path, c: Recipe, parent: Record) -> Record:
 
 
 def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
+    if c.kind == "intake":
+        from .intake import plan as intake_plan
+
+        return intake_plan(root, c)
     with transaction(root, reading=True) as db:
         inherited = catalog.inherit(root, db, c)
         if c.kind in SCIENTIFIC:
@@ -154,10 +158,6 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
             parent = inherited["alignment"]
             recheck_alignment(root, parent, adapter.series(root, parent))
         return adapter.plan(root, inherited, launch=launch)
-    if c.kind == "intake":
-        from .intake import plan as intake_plan
-
-        return intake_plan(c)
     if c.kind == "metadata-import":
         from .transfer import plan as transfer_plan
 

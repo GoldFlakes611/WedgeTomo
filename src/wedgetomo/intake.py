@@ -182,7 +182,9 @@ def _contents(c: Recipe) -> Inputs:
     return Inputs(options, raw, doc, intake_pixels.files(doc), builds)
 
 
-def _definition(project: Path, source: Path, assets: Path | None) -> Recipe:
+def _definition(
+    project: Path, source: Path, assets: Path | None, previous: str | None
+) -> Recipe:
     source = source.absolute()
     raw, doc = _load(source)
     with transaction(project, reading=True) as db:
@@ -198,6 +200,7 @@ def _definition(project: Path, source: Path, assets: Path | None) -> Recipe:
     )
     return Recipe(
         kind="intake",
+        pins={"previous": previous} if previous is not None else {},
         parameters=options.model_dump(mode="json"),
         resources=Resources(timeout_s=3600),
     )
@@ -244,7 +247,48 @@ def _budget(data: Inputs) -> capacity.ImportBudget:
     )
 
 
-def plan(c: Recipe) -> Record:
+def _lineage(project: Path, c: Recipe, data: Inputs) -> Record:
+    """Require an explicit parent for a changed, previously imported package."""
+    doc, options = data.document, data.options
+    with transaction(project, reading=True) as db:
+        inherited = catalog.inherit(project, db, c)
+        if c.input:
+            require(
+                inherited["previous"]["series"] == doc.series,
+                "previous intake belongs to a different series",
+            )
+        elif doc.native:
+            # Only compare local intake receipts, never scan a source directory.
+            # Same series names in unrelated packages do not establish lineage.
+            prefix = f"native-{doc.native.profile}-"
+            now = {v for k, v in options.source_files.items() if k.startswith(prefix)}
+            for revision, config in db.execute(
+                """SELECT r.id, j.config FROM jobs j JOIN attempts a ON a.job=j.id
+                   JOIN revisions r ON r.attempt=a.id
+                   WHERE j.kind='intake' AND r.kind='intake'
+                   AND json_extract(r.metadata,'$.format')='wedge.intake/2'
+                   AND json_extract(r.metadata,'$.series_id')=?
+                   AND (json_extract(j.config,'$.parameters.source')=?
+                        OR json_extract(j.config,'$.parameters.assets')=?)
+                   ORDER BY r.rowid DESC""",
+                (doc.series, options.source, options.assets),
+            ):
+                prior = Intake.model_validate(parse_json(config)["parameters"])
+                before = {
+                    v for k, v in prior.source_files.items() if k.startswith(prefix)
+                }
+                if not before or (options.source != prior.source and before != now):
+                    continue
+                require(
+                    options.sha256 == prior.sha256,
+                    f"native package changed since {revision}, preview a new intake "
+                    f"with --previous {revision}",
+                )
+                break
+    return inherited
+
+
+def plan(project: Path, c: Recipe) -> Record:
     data = _contents(c)
     budget = _budget(data)
     budget.check_memory()
@@ -253,20 +297,27 @@ def plan(c: Recipe) -> Record:
     )
     if not isinstance(data.document.source, entry.Eer):
         entry_contract.chronology(data.member(density))
+    inherited = _lineage(project, c, data)
     return {
         "commands": [],
         "outputs": [],
         "software": {"wedgetomo": __version__},
-        "inherited": {},
+        "inherited": inherited,
         "product": _summary(c, data),
         "import_budget": asdict(budget),
     }
 
 
-def preview(project: Path, file: Path, *, assets: Path | None = None) -> Record:
+def preview(
+    project: Path,
+    file: Path,
+    *,
+    assets: Path | None = None,
+    previous: str | None = None,
+) -> Record:
     """Read and verify the supplied ledger and its pixel relationships."""
-    c = _definition(project, file, assets)
-    prepared = plan(c)
+    c = _definition(project, file, assets, previous)
+    prepared = plan(project, c)
     result = prepared["product"]
     cost = capacity.ImportBudget(**prepared["import_budget"]).report(project)
     cost["alternative"] = (
@@ -276,6 +327,7 @@ def preview(project: Path, file: Path, *, assets: Path | None = None) -> Record:
         "state": "preview",
         "storage": cost,
         "project": c.parameters["project"],
+        **prepared["inherited"],
         **result["metadata"],
     }
 
@@ -286,9 +338,10 @@ def ingest(
     *,
     expected: str,
     assets: Path | None = None,
+    previous: str | None = None,
     save: bool = False,
 ) -> Record:
-    c = _definition(project, file, assets)
+    c = _definition(project, file, assets, previous)
     require(receipt(c.model_dump(mode="json")) == expected, "stale intake preview")
     saved = jobs.create(project, c)
     if save:
@@ -309,6 +362,8 @@ def _execution(c: Recipe, data: Inputs) -> s.Execution:
             s.Setting(name="allocation", value=item.allocation),
             s.Setting(name="nominal", value=item.nominal_e_A2, unit="e/Å²"),
         )
+    if c.input:
+        settings += (s.Setting(name="previous_revision", value=c.input),)
     return s.Execution(
         operation="intake",
         adapter=data.document.format,

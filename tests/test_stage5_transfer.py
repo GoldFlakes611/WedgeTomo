@@ -286,3 +286,129 @@ def test_relink_rechecks_after_copy_before_publication(
     assert not list((project / "runs").glob("*/incoming"))
     target.write_bytes(before)
     assert runner.run(project, 1, retry=True)["state"] == "succeeded"
+
+
+def native(root):
+    from entry_fixtures import ANGLES, IDS, SHIFTS, asset, document, write
+
+    doc = document(root, "unaligned")
+    doc["source"]["axis_deg"] = 90.0
+    xf, tlt = root / "series.xf", root / "series.tlt"
+    xf.write_text("".join(f"0 1 -1 0 {dx} {dy}\n" for dx, dy in SHIFTS))
+    tlt.write_text("".join(f"{angle}\n" for angle in ANGLES))
+    doc.update(
+        format="wedge.intake/2",
+        native=dict(
+            profile="imod-xf-5.1.12",
+            files=[asset(xf), asset(tlt)],
+            views=list(IDS),
+            source_sha256=doc["source"]["file"]["sha256"],
+        ),
+    )
+    return write(root, doc), doc, xf
+
+
+def intake_cli(*args, ok=True):
+    result = subprocess.run(
+        [sys.executable, "-m", "wedgetomo.cli", "intake", *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
+    return json.loads(result.stdout if ok else result.stderr)
+
+
+def test_changed_native_transform_needs_new_lineage(project, tmp_path):
+    from entry_fixtures import asset, write
+
+    from wedgetomo import intake, projects
+
+    root = tmp_path / "first"
+    file, doc, xf = native(root)
+    receipt = intake.preview(project, file)["receipt"]
+    first = intake.ingest(project, file, expected=receipt)
+    prior = first["revision"]
+    shot = project / first["metadata_snapshot"]["path"]
+    original = shot.read_bytes()
+    saved = xf.read_bytes()
+    xf.write_bytes(saved.replace(b"0.375", b"1.375", 1))
+    assert "digest" in intake_cli("preview", project, file, ok=False)["error"]
+    doc["native"]["files"][0] = asset(xf)
+    write(root, doc)
+    with pytest.raises(ValueError, match="stale intake"):
+        intake.ingest(project, file, expected=receipt)
+    with pytest.raises(ValueError, match=prior):
+        intake.preview(project, file)
+    assert "--previous" in intake_cli("preview", project, file, ok=False)["error"]
+    cmd = [project, file, "--previous", prior]
+    preview = intake_cli("preview", *cmd)
+    assert preview == intake.preview(project, file, previous=prior)
+    assert preview["previous"] == dict(
+        series="setB", revision=prior, sha256=first["metadata_snapshot"]["sha256"]
+    )
+    with pytest.raises(ValueError, match="stale intake"):
+        intake.ingest(project, file, expected=preview["receipt"])
+    newer = intake_cli("execute", *cmd, "--expect", preview["receipt"])
+    assert newer["state"] == "succeeded", newer
+    assert newer["revision"] != prior
+    assert shot.read_bytes() == original
+    assert intake.preview(project, file)["input_sha256"] == storage.digest(file)
+    # A separately supplied package with the same series name remains independent.
+    independent, _, _ = native(tmp_path / "independent")
+    assert "previous" not in intake.preview(project, independent)
+    revised = project / newer["metadata_snapshot"]["path"]
+    new = snapshot.read(revised)
+    (pin,) = new.header.provenance.pins
+    assert (
+        pin.role == "previous"
+        and pin.revision == prior
+        and pin.sha256 == storage.digest(shot)
+    )
+    assert (
+        dict((x.name, x.value) for x in new.header.provenance.execution.requested)[
+            "previous_revision"
+        ]
+        == prior
+    )
+    for record, x, content in [
+        (snapshot.read(shot), 0.375, saved),
+        (new, 1.375, xf.read_bytes()),
+    ]:
+        value = record.members["setB"].views[0].transform.rigid.forward(2.0, -1.0)
+        assert value == (-1 + x, -2.5)
+        out = tmp_path / record.header.provenance.source.revision
+        intake.export_native(record, project, out)
+        assert (out / xf.name).read_bytes() == content
+    copy = tmp_path / "other"
+    storage.initialize(copy, "receiver")
+    imported = transfer.ingest(copy, revised, assets=project)
+    external = snapshot.read(copy / imported["metadata_snapshot"]["path"])
+    assert external.header.provenance.upstream_pins == ((pin,),)
+    assert not external.header.provenance.pins
+    # Revisions imported under new local IDs remain usable as explicit parents.
+    update = intake.preview(copy, file, previous=imported["revision"])
+    next_job = intake.ingest(
+        copy, file, previous=imported["revision"], expected=update["receipt"]
+    )
+    assert next_job["state"] == "succeeded", next_job
+    assert next_job["revision"] != imported["revision"]
+    assert len(projects.inspect(project)["jobs"]) == 2
+
+
+def test_previous_requires_the_named_series_and_an_intake(project, parcel, tmp_path):
+    from entry_fixtures import write
+
+    from wedgetomo import intake
+
+    file, doc, _ = native(tmp_path / "native")
+    first = intake.ingest(
+        project, file, expected=intake.preview(project, file)["receipt"]
+    )
+    other = transfer.ingest(project, parcel[0])
+    with pytest.raises(ValueError, match="previous.*intake"):
+        intake.preview(project, file, previous=other["revision"])
+    doc["series"] = "different"
+    write(file.parent, doc)
+    with pytest.raises(ValueError, match="previous.*series"):
+        intake.preview(project, file, previous=first["revision"])

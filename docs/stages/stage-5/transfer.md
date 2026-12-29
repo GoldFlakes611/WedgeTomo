@@ -56,3 +56,18 @@ result = transfer.ingest(
 ~~~
 
 An intake export reconstructs the original package names, even after a change of storage paths. Use [the entry export procedure](entries.md). A changed transform, calibration, image or setting is a new scientific input. A relink can never substitute a changed file.
+
+## Revise a native package
+
+Keep both sets of native files. Update the intake ledger with the new file digests, units, settings and any changed view evidence. Inspect it and resolve scientific contradictions first. Supply the earlier **local intake revision** as `PREVIOUS`. If you received the package by metadata transfer, use the local revision of that transfer. Its original producer must be an intake for the same series. Preview reports the exact local revision and its publication digest.
+
+~~~bash
+wedge intake inspect "$LEDGER" --assets "$FILES"
+wedge intake preview "$PROJECT" "$LEDGER" --assets "$FILES" --previous "$PREVIOUS" > "$WORK/revision.json"
+receipt=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["receipt"])' "$WORK/revision.json")
+wedge intake execute "$PROJECT" "$LEDGER" --assets "$FILES" --previous "$PREVIOUS" --expect "$receipt"
+~~~
+
+Use `intake.preview(..., previous=revision)` and `intake.ingest(..., previous=revision, expected=receipt)` in Python. A corrected intake pins its parent by revision and SHA-256. Its new job, reader settings, ledger, assets, attempt and snapshot are independently available. Existing consumers retain their exact inputs. Reusing a receipt after changing the ledger or the selected parent fails.
+
+The CLI requires an explicit previous revision when the same native profile and series have changed at an already imported ledger path or the same set of sidecar paths. It cannot infer that a renamed and edited package belongs to an earlier intake. Supply the previous revision whenever you revise a package, even if you also moved the files. Use separate ledgers and directories for unrelated acquisitions that share a series label.

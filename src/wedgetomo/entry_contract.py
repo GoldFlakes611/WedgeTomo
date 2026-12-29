@@ -192,7 +192,10 @@ def readers(builds: tuple[s.Build, ...], acq: object) -> None:
 
 
 def _direct(
-    execution: s.Execution, m: s.Member, outputs: tuple[s.Resource, ...]
+    execution: s.Execution,
+    m: s.Member,
+    outputs: tuple[s.Resource, ...],
+    pins: tuple[s.Pin, ...],
 ) -> None:
     from .requests import receipt
 
@@ -224,6 +227,11 @@ def _direct(
             s.Setting(name="allocation", value=r.allocation),
             s.Setting(name="nominal", value=r.nominal_e_A2, unit="e/Å²"),
         )
+    if pins:
+        require(
+            len(pins) == 1 and pins[0].role == "previous", "unexpected intake parent"
+        )
+        expected += (s.Setting(name="previous_revision", value=pins[0].revision),)
     require(
         pitch
         and execution.adapter in ("wedge.intake/1", "wedge.intake/2")
@@ -318,13 +326,15 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
         _producer(execution)
     if execution.operation == "intake":
         require(
-            attached
-            and len(header.members) == 1
-            and not p.missing
-            and not (*p.upstream_pins, p.pins)[0],
+            attached and len(header.members) == 1 and not p.missing,
             "missing direct intake series",
         )
-        _direct(execution, m, (*p.upstream_outputs, p.outputs)[0])
+        _direct(
+            execution,
+            m,
+            (*p.upstream_outputs, p.outputs)[0],
+            (*p.upstream_pins, p.pins)[0],
+        )
     from . import entry_images
 
     entry_images.check(header, m)

@@ -51,3 +51,7 @@ Use the [field dictionary](docs/stages/stage-5/fields.md) to locate dose, acquis
 The default disk and memory reserves are each 1024 MiB. Set `WEDGE_RESERVE_MIB` and `WEDGE_MEMORY_RESERVE_MIB` to positive integers in the worker environment to adjust them. Only one local metadata import per account and destination filesystem holds the writer reservation at a time. Capacity is checked again at launch and while copying. Insufficient headroom defers or stops the import. Recheck the source and rerun the preview when it changes.
 
 A stopped import has its own attempt. Check job status, reconcile an interrupted job and retry explicitly using the [recovery commands](docs/jobs.md). Keep the original snapshot and external files until the new publication verifies. Recovery uses the attempt's recorded staging directory identity. If cleanup fails, retain the reported path and correct the storage problem before reconciling again. Never delete shared project objects by hand.
+
+## Check detector pixels offline
+
+Run the [three-frame example](docs/stages/stage-5/detectors.md#try-a-three-frame-movie) in a new directory. It checks frame order and pixel values without a native tool or project. The same guide describes real MRC, TIFF and Falcon inputs, explicit gain calibration, incomplete groups and optional count export.

@@ -31,3 +31,42 @@ wedge detector render movie.json --assets originals --output counts.mrc --progre
 Choose a new destination on a local Linux filesystem supporting anonymous files. The MRC mode 6 output is uncalibrated even when the report includes separate gain measurements. Factors 1, 2 and 4 divide the specimen sampling by the factor. The first subpixel center is offset by −(factor−1)/(2 factor) native pixels relative to the first detector center on each axis. Keep the JSON report for grouping, timestamps, doses and skipped intervals.
 
 Preview reports shared source bytes, temporary addresses, staged and retained output, reserve and shortfall. Staged bytes become retained bytes once. Use inspection without output to avoid large count stacks. Anonymous scratch covers at most one event group. Set WEDGE_RESERVE_MIB and WEDGE_MEMORY_RESERVE_MIB for local disk and RAM headroom. Cancel with Ctrl+C or the Python cancelled callback. A retry rereads the original inputs.
+
+## Try a three-frame movie
+
+Run this block once in a fresh directory with the installed package. It creates a synthetic 5 × 7 detector with 1.25 Å square pixels. Each new frame adds 100 to every sample. The request gives the frame doses in acquisition order.
+
+~~~bash
+python - <<'PY'
+import hashlib, json
+from pathlib import Path
+import mrcfile
+import numpy as np
+
+path = Path("movie.mrc")
+z, y, x = np.indices((3, 5, 7))
+with mrcfile.new(path) as movie:
+    movie.set_data((100*z + 10*y + x).astype("int16"))
+    movie.set_image_stack()
+    movie.voxel_size = (1.25, 1.25, 1.0)
+request = {
+    "format": "wedge.detector/1", "encoding": "mrc2014",
+    "file": {"path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()},
+    "role": "movie", "frames": 3, "frame_doses_e_A2": [0.25, 0.5, 0.125],
+}
+with open("movie.json", "x") as out:
+    json.dump(request, out)
+PY
+wedge detector preview movie.json
+wedge detector inspect movie.json --progress > report.json
+python - <<'PY'
+import json
+with open("report.json") as src:
+    report = json.load(src)
+print(report["limits"])
+assert [p["mean"] for p in report["planes"]] == [23, 123, 223]
+assert report["planes"][2]["maximum"] == 246
+PY
+~~~
+
+Expect three progress records, 35 samples per frame and no rendered file. Inspect the reported limits before using real data. The frame doses sum to 0.875 e⁻/Å². No tilt identity, gain treatment or motion history is established. To inspect an existing movie, create a separate request with the actual file digest and frame count. Omit the dose array when it is unknown.

@@ -331,8 +331,13 @@ def _finish(root: Path, batch: str) -> Result:
     result = status(root, batch)
     if not result.publication_pending:
         return result
-    _publish(root, dispatch.gather(result))
-    return status(root, batch)
+    outcome = _publish(root, dispatch.gather(result))
+    result = status(root, batch)
+    if "folder_warning" in outcome:
+        result.folder_warnings.append(
+            f"Job {outcome['job']} {outcome['folder_warning']}"
+        )
+    return result
 
 
 def _series(result: Result, only: list[str] | None) -> list[Task]:
@@ -362,11 +367,14 @@ def _mark(
 
 
 def _run(root: Path, batch: str, targets: list[Task], retry: bool) -> Result:
+    warnings = []
     for task in targets:
         if retry:
             _mark(root, batch, task, "retry", "Explicit retry requested")
         try:
-            runner.run(root, task.job, retry=bool(task.number))
+            outcome = runner.run(root, task.job, retry=bool(task.number))
+            if "folder_warning" in outcome:
+                warnings.append(f"Job {task.job} {outcome['folder_warning']}")
         except (ValueError, OSError, sqlite3.Error) as exc:
             # A preflight failure has no attempt. Preserve it as a distinct
             # event without fabricating a worker start or adopted files.
@@ -375,7 +383,9 @@ def _run(root: Path, batch: str, targets: list[Task], retry: bool) -> Result:
                 raise
             if live.state != "cancelled":
                 _mark(root, batch, live, "blocked", str(exc))
-    return _finish(root, batch)
+    result = _finish(root, batch)
+    result.folder_warnings.extend(warnings)
+    return result
 
 
 def execute(

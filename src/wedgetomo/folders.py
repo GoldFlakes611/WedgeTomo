@@ -184,7 +184,11 @@ def restore_inventory(db: sqlite3.Connection) -> tuple[set[str], tuple[str, ...]
 
 @contextmanager
 def _attempt_stage(
-    target: Path, attempt: str, budget: capacity.ImportBudget | None, restoring: bool
+    target: Path,
+    attempt: str,
+    budget: capacity.ImportBudget | None,
+    restoring: bool,
+    copies: set[str],
 ) -> Iterator[Path]:
     if restoring:
         # The enclosing restore has its own private, recoverable staging directory.
@@ -194,14 +198,12 @@ def _attempt_stage(
     if budget is not None:
         from .entry_export import workspace
 
-        names = {
-            *_ATTEMPT_FILES,
-            "metadata/record.json",
-            "outputs/intake.json",
-            "outputs/volume.mrc",
-            "outputs/counts.mrc",
-        }
-        with workspace(target, attempt, names) as stage:
+        with workspace(
+            target,
+            attempt,
+            _ATTEMPT_FILES | copies,
+            empty=("metadata", "outputs", "reports"),
+        ) as stage:
             # A committed import remains available if its browsing view
             # cannot be created. Report a warning and allow reconciliation.
             budget.check(stage, 0)
@@ -240,11 +242,27 @@ def _copy_attempt(
     plan = json.loads(row["snapshot"])
     budget = None
     reserve = restore_reserve
-    if "import_budget" in plan and restore_reserve is None:
-        budget = capacity.ImportBudget(**plan["import_budget"])
+    items = list(
+        db.execute("SELECT * FROM artifacts WHERE revision=? ORDER BY role", (rev,))
+    )
+    copies = {
+        _copy_name(item["role"]): item["size"]
+        for item in items
+        if item["retention"] == "retained" and browsable(row["operation"], item["role"])
+    }
+    if restore_reserve is None and ("import_budget" in plan or "work_owner" in plan):
+        if "import_budget" in plan:
+            budget = capacity.ImportBudget(**plan["import_budget"])
+        else:
+            budget = capacity.ImportBudget.estimate(
+                len(row["snapshot"].encode()) + len(row["content"].encode()),
+                {},
+                [],
+                browsing_asset_bytes=sum(copies.values()),
+            )
         reserve = budget.reserve_bytes
     with _attempt_stage(
-        target, row["id"], budget, restore_reserve is not None
+        target, row["id"], budget, restore_reserve is not None, set(copies)
     ) as stage:
         if reserve is not None:
             capacity.check_space(stage, reserve)
@@ -263,12 +281,10 @@ def _copy_attempt(
                 row["metadata"], encoding="utf8"
             )
         artifacts = []
-        for item in db.execute(
-            "SELECT * FROM artifacts WHERE revision=? ORDER BY role", (rev,)
-        ):
+        for item in items:
             role = item["role"]
             copy = None
-            if item["retention"] == "retained" and browsable(row["operation"], role):
+            if _copy_name(role) in copies:
                 copy = _copy_name(role)
                 original = location(root, item)
                 require(regular(original), "missing or unsafe result")
@@ -299,7 +315,7 @@ def _copy_attempt(
         )
 
 
-def recover_import(
+def recover_attempt(
     root: Path, db: sqlite3.Connection, job: int, number: int, attempt: str
 ) -> None:
     """A crash can occur after publication while copying a visible volume."""

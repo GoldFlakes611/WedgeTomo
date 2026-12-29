@@ -154,6 +154,7 @@ src/wedgetomo/intake_pixels.py
 src/wedgetomo/intake_records.py
 src/wedgetomo/interpolation.py
 src/wedgetomo/job_cli.py
+src/wedgetomo/job_workspace.py
 src/wedgetomo/jobs.py
 src/wedgetomo/lane.py
 src/wedgetomo/links.py
@@ -298,6 +299,7 @@ tests/test_stage5_recovery.py
 tests/test_stage5_staging.py
 tests/test_stage5_tiff.py
 tests/test_stage5_transfer.py
+tests/test_stage5_workspace.py
 tests/test_supervision.py
 tests/test_tilt_job.py
 tests/test_warp.py

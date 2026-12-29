@@ -316,7 +316,7 @@ def _owned(folder: Path, owner: Record) -> None:
 
 def publish(ctx: Execution, db: sqlite3.Connection, product: Product) -> None:
     """Install the private staging directory once on the project filesystem."""
-    owner = ctx.plan["import_owner"]
+    owner = ctx.plan.get("work_owner") or ctx.plan["import_owner"]
     revision = owner["revision"]
     stage = ctx.directory / "incoming"
     _owned(stage, owner)
@@ -347,7 +347,7 @@ def publish(ctx: Execution, db: sqlite3.Connection, product: Product) -> None:
 
 def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -> None:
     """Called only after the live writer has stopped and no commit was found."""
-    owner = plan["import_owner"]
+    owner = plan.get("work_owner") or plan["import_owner"]
     revision = owner["revision"]
     require(
         not db.execute("SELECT 1 FROM revisions WHERE id=?", (revision,)).fetchone(),
@@ -355,7 +355,9 @@ def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -
     )
     product = plan["product"]
     info = product["metadata"]
-    if product["kind"] == "intake":
+    if "work_owner" in plan:
+        roles = set(plan["working_files"])
+    elif product["kind"] == "intake":
         roles = {"record.json", "intake.json", *info["inputs"]}
         if info["profile"] == "eer":
             roles.add("counts.mrc")

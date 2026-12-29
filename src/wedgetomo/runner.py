@@ -10,7 +10,7 @@ from pathlib import Path
 from . import __version__, jobs, process_guard, schema
 from .execution import Execution, Product, probe, probe_plan, stage_probe
 from .geometry import require
-from .recipes import Recipe
+from .recipes import SCIENTIFIC, Recipe
 from .storage import (
     ACTIVE,
     Record,
@@ -40,6 +40,25 @@ def directory(root: Path, attempt: str) -> Path:
 def read_log(root: Path, attempt: str) -> str:
     path = directory(root, attempt) / "run.log"
     return path.read_text(errors="replace") if regular(path) else ""
+
+
+def _check_recovery(root: Path, db: sqlite3.Connection) -> None:
+    """A released lease on unfinished private work calls for reconciliation."""
+    for row in db.execute(
+        """SELECT a.id,a.job,a.snapshot FROM attempts a JOIN jobs j ON j.id=a.job
+        WHERE a.state IN ('running','cancelling') AND j.kind IN ('process','science-set')"""
+    ):
+        if "work_owner" not in json.loads(row["snapshot"]):
+            continue
+        lease = directory(root, row["id"]).with_suffix(".lock")
+        require(regular(lease), f"missing lease for job {row['job']}, reconcile first")
+        try:
+            with locked(lease, blocking=False):
+                raise ValueError(
+                    f"unfinished work for job {row['job']}, reconcile first"
+                )
+        except BlockingIOError:
+            continue
 
 
 def inherited(root: Path, db: sqlite3.Connection, c: jobs.Definition) -> Record:
@@ -90,6 +109,12 @@ def finish(
         from . import gpu_lease
 
         gpu_lease.verify(directory(root, attempt), saved["gpu"]["board"]["uuid"])
+    if "work_owner" in saved and state != "succeeded":
+        from . import job_workspace, transfer
+
+        work = directory(root, attempt)
+        job_workspace.retire(work, saved)
+        transfer.discard(root, db, work, saved)
     if row["state"] == "cancelling":
         require(state != "succeeded", "cancelled before publication")
         state = "cancelled"
@@ -120,10 +145,12 @@ def reconcile(root: Path, job: int) -> Record:
             job,
         )
         if row["state"] not in ("running", "cancelling"):
-            if "import_budget" in json.loads(row["snapshot"]):
-                from .folders import recover_import
+            if {"import_budget", "work_owner"}.intersection(
+                json.loads(row["snapshot"])
+            ):
+                from .folders import recover_attempt
 
-                recover_import(root, db, job, row["number"], row["id"])
+                recover_attempt(root, db, job, row["number"], row["id"])
             return {"id": row["id"], "state": row["state"]}
         attempt = row["id"]
         from .schema import scheduled_attempt
@@ -164,7 +191,9 @@ def reconcile(root: Path, job: int) -> Record:
                     root,
                     attempt,
                     "interrupted",
-                    "lease released without publication, staged files ignored",
+                    "lease released without publication, private work removed"
+                    if "work_owner" in saved
+                    else "lease released without publication, staged files ignored",
                 )
         except BlockingIOError as exc:
             raise ValueError("runner or child still active") from exc
@@ -221,20 +250,21 @@ def _commit(
             from . import metadata
 
             metadata.activate(ctx.root, db)
-        rev = (
-            ctx.plan["import_owner"]["revision"]
-            if c.kind in ("metadata-import", "intake")
-            else uid()
-        )
+        owner = ctx.plan.get("work_owner") or ctx.plan.get("import_owner")
+        rev = owner["revision"] if owner else uid()
         db.execute(
             "INSERT INTO revisions(id,kind,parent,attempt,metadata) VALUES(?,?,?,?,?)",
             (rev, product.kind, c.input, ctx.attempt, encode(product.metadata)),
         )
-        if c.kind in ("metadata-import", "intake"):
+        if owner:
             from . import transfer
 
+            if "work_owner" in ctx.plan:
+                from . import job_workspace
+
+                job_workspace.collect(ctx, product)
             transfer.publish(ctx, db, product)
-            if c.kind == "intake":
+            if c.kind == "intake" or "work_owner" in ctx.plan:
                 # The directory move preserves the files used for readback.
                 for role in product.files:
                     product.files[role] = ctx.root / "objects" / rev / role
@@ -288,8 +318,13 @@ def _commit(
             from .canonical import capture
 
             result["metadata_snapshot"] = metadata.store(
-                ctx.root, db, capture(ctx.root, db, rev, product.payload)
+                ctx.root,
+                db,
+                capture(ctx.root, db, rev, product.payload),
+                reserved="work_owner" in ctx.plan,
             )
+        if "work_owner" in ctx.plan:
+            job_workspace.retire(ctx.directory, ctx.plan)
         return {**result, "revision": rev}
 
 
@@ -384,9 +419,15 @@ def _run(
                 )
             if c.kind in ("metadata-import", "intake"):
                 transfer.ready(db)
+            if c.kind in SCIENTIFIC or c.kind in ("metadata-import", "intake"):
+                _check_recovery(root, db)
             d.mkdir(mode=0o700)
             if c.kind in ("metadata-import", "intake"):
                 plan["import_owner"] = transfer.prepare(root, d)
+            elif c.kind in SCIENTIFIC:
+                from . import job_workspace
+
+                plan["work_owner"] = job_workspace.prepare(root, d)
             d.with_suffix(".processes").mkdir(mode=0o700)
             lockfile = d.with_suffix(".lock")
             lockfile.touch(mode=0o600, exist_ok=False)
@@ -447,7 +488,9 @@ def _run(
         )
         try:
             expected = (
-                {d / "incoming"} if c.kind in ("metadata-import", "intake") else set()
+                {d / "incoming"}
+                if "import_owner" in plan or "work_owner" in plan
+                else set()
             )
             require(set(d.iterdir()) == expected, "stale staging files")
             (d / "run.log").touch(mode=0o600, exist_ok=False)
@@ -485,6 +528,8 @@ def _run(
                     str(exc) or type(exc).__name__,
                     ctx.log_text(),
                 )
+        if "work_owner" in plan:
+            return result
         # Only drop verified staging duplicates. Published copies and logs persist.
         for role, path in product.files.items():
             with contextlib.suppress(OSError):

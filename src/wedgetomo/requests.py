@@ -260,6 +260,7 @@ class Result(Record):
     previous_publication: Identity | None
     publication_pending: bool
     summary: Name
+    folder_warnings: list[str] = Field(default_factory=list)
 
 
 class SelectionResult(Record):

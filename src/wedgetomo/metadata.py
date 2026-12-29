@@ -169,7 +169,9 @@ def _stage(root: Path, revision: str) -> Path:
     return root / "runs" / f".{revision}.wtmd"
 
 
-def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
+def store(
+    root: Path, db: sqlite3.Connection, data: Snapshot, *, reserved: bool = False
+) -> Record:
     """Insert into the same transaction as the revision. Re-read before encoding."""
     data.validate()
     if any(m.models is not None for m in data.members.values()):
@@ -216,11 +218,11 @@ def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
     require(frozen.equivalent(data), "stored scientific values differ from publication")
     target = _location(root, db, source)
     require(not target.exists(), "snapshot already exists")
-    # An import reserves this ID before staging, so a failed pre-commit
+    # A private writer reserves this ID before staging, so a failed pre-commit
     # attempt can remove its own snapshot even after a process interruption.
     token = (
         revision
-        if provenance.execution.operation in ("metadata-import", "intake")
+        if reserved or provenance.execution.operation in ("metadata-import", "intake")
         else uid()
     )
     stage = _stage(root, token)

@@ -19,6 +19,7 @@ from .storage import Record, encode, transaction
 def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
     commands: list[list[str]] = []
     outputs: list[list[str]] = []
+    working = {"record.json"}
     software = {"wedgetomo": __version__}
     if c.kind == "science-set":
         g = Gather.model_validate(c.parameters)
@@ -28,38 +29,74 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
         profile = profiles.get(p.profile)
         member, _ = links.load(db, p, c)
         if p.profile in profiles.GLOBAL_KEYS:
-            from . import fit_plan
+            from . import fit_native, fit_plan
 
-            commands, outputs = fit_plan.commands(
-                fit_plan.plan(member, p.profile, p.effective), p.profile
-            )
+            fit = fit_plan.plan(member, p.profile, p.effective)
+            commands, outputs = fit_plan.commands(fit, p.profile)
+            working.update(fit_native.inventory(fit, p.profile))
+            working.update(fit_plan.roles(p.profile))
+            if p.profile == "aretomo3.global":
+                from .job_workspace import ARETOMO_AUXILIARY
+
+                working.update(ARETOMO_AUXILIARY)
             software[profile.producer] = profile.build
         elif p.profile == "relion.cpu":
             from . import relion_plan
 
             commands = [relion_plan.command(member, p.effective)]
             outputs = [[relion_plan.NATIVE]]
+            working.update(profile.products)
+            working.update(relion_plan.name(i) for i in range(len(member.included)))
             software[profile.producer] = profile.build
         elif p.profile in profiles.TILT_KEYS:
             from . import tilt_job
 
             commands = [tilt_job.command(p.profile)]
             outputs = [[tilt_job.RAW]]
+            working.update((*profile.products, tilt_job.LOG))
             software[profile.producer] = profile.build
         elif p.profile in profiles.TILT_SERIES:
-            from . import ts_plan
+            from . import ts_archive, ts_plan
 
             cfg = ts_plan.plan(member, p.profile, p.effective)
             commands = [ts_plan.command(cfg, p.profile)]
             outputs = [ts_plan.outputs(cfg, p.profile)]
+            working.update((*profile.products, *ts_plan.roles(p.profile)))
+            worker = 0 if p.profile == ts_plan.RECONSTRUCT else None
+            working.update(
+                "tilts/" + name for name in ts_archive.inventory(cfg, worker)
+            )
+            working.update("tilts/data/" + name for name in cfg.movies)
+            working.update("tilts/data/average/" + ts_plan.alias(v) for v in cfg.rows)
+            if worker is not None:
+                working.add("tilts/import.settings")
             software[profile.producer] = software["WarpTools"] = profile.build
         elif p.profile in profiles.WARP_KEYS:
-            from . import warp_plan
+            from . import warp_plan, warp_queue
 
             tasks = warp_plan.runs(member, p.profile, p.effective)
             commands = [run.command() for run in tasks]
             outputs = [[f"{run.folder}/complete"] for run in tasks]
+            for run in tasks:
+                working.update((*run.native, *run.images))
+                working.update(
+                    f"{run.folder}/{n}" for n in warp_queue.inventory(run, 0)
+                )
+                working.update(
+                    f"{run.folder}/movies/v{i:04}.mrc" for i in range(len(run.views))
+                )
             software[profile.producer] = software["WarpTools"] = profile.build
+        elif p.profile == "wedge.integrate":
+            working.update(f"sum-{i:04}.mrc" for i in range(len(member.views)))
+        elif p.profile == "wedge.exclude":
+            from . import entry_exclusions
+
+            if "intake.json" in member.resources():
+                working.add(
+                    entry_exclusions._name(len(entry_exclusions.records(member)) + 1)
+                )
+        else:
+            working.update(profile.products)
         result = {
             "kind": "science-result",
             "metadata": {
@@ -73,6 +110,7 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
     return {
         "commands": commands,
         "outputs": outputs,
+        "working_files": sorted(working.union(*outputs)),
         "software": software,
         "inherited": inherited,
         "product": result,

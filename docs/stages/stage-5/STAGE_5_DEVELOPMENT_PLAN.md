@@ -2,7 +2,7 @@
 
 ## Scientific metadata and data ingestion
 
-**In progress · G8 accepted** · [Contracts](contracts.md) · [Inventory](inventory.md) · [Checklist](STAGE_5_DELIVERABLES.md) · [Implementation prompt](STAGE_5_OVERNIGHT_PROMPT.md)
+**H0–H5 passed · 0.5.0 · 29 December 2026** · [Ubuntu guide](../../../STAGE_5_UBUNTU_QUICKSTART.md) · [Qualification](qualification.md) · [Contracts](contracts.md) · [Inventory](inventory.md) · [Checklist](STAGE_5_DELIVERABLES.md) · [Implementation prompt](STAGE_5_OVERNIGHT_PROMPT.md)
 
 [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
 
@@ -39,6 +39,8 @@ Test physical pixels and view identity before registration. Distinguish reading 
 |---|---|---|
 | TIFF and MRC | Inventory detector layouts, supported pixel modes, multi-frame ordering, header axes, gain and defect conventions, corrected images and stacks | Independently known frame values, physical orientation, metadata joins and rejection of ambiguous or malformed headers |
 | EER | Cover the pinned readers' grouping, upsampling, render scale, gain orientation, frame selection, incomplete groups and dose policies | Independent event or frame totals, known render coordinates, image sampling and exposure history for each supported variant |
+
+**L1T1 calibration finding.** The transpose and Y reversal in the [frozen H0 fixture](contracts.md#fixture-register) check the arithmetic of the reported 270° rotation. The [physical check on twenty original TIFF frames](../../../evidence/stage-5/H5/gainFrame4.log) established the mapping for stored detector rows. Transpose the original gain and reverse **both** axes before multiplication. The prepared mixed-study windows already have this orientation. See the [index formula and settings](detectors.md#l1t1-gain-in-stored-tiff-coordinates).
 
 ### H3 · Native and intermediate entry points · requires H2
 
@@ -84,7 +86,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | H2 | [PASS](../../../evidence/stage-5/H2/round-2/review.md) | 2/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | [PASS](../../../evidence/stage-5/H3/round-2/review.md) | 2/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
 | H4 | [PASS](../../../evidence/stage-5/H4/round-2/review.md) | 2/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
-| H5 | [In progress](../../../evidence/stage-5/H5/protocol.md) | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
+| H5 | [PASS](../../../evidence/stage-5/H5/round-1/review.md) | 1/5 | Reproduce the mixed import and relocation example on a clean installation. |
 
 ### H0 review history
 
@@ -109,3 +111,9 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 1. 29 December 2026, 11:07 UTC. Reviewer h4_first on 77a0d949c2ba218add4d3ba113259601ab84415a. [Full H4 assignment](../../../evidence/stage-5/H4/assignment1.md) for transfers, identity, relinking, recovery, offline models and QC, staged input verification, native reuse and resource checks. [FAIL](../../../evidence/stage-5/H4/round-1/review.md). A revised IMOD transform published without its earlier revision when the new ledger moved up one directory and referred to the same sidecars with a common prefix.
 2. 29 December 2026, 11:18 UTC. Reviewer h4_second on eb712f4cc84c4c03f322da43bd292ae257ee1266. [Focused review](../../../evidence/stage-5/H4/assignment2.md) of [same-path ancestry and transfer regressions](../../../evidence/stage-5/H4/fix1.md). [PASS](../../../evidence/stage-5/H4/round-2/review.md). Both layouts require the parent. Six exports, 152 coordinates and 36 focused tests passed.
+
+### H5 review history
+
+1. 29 December 2026, 14:13:21 UTC. Reviewer h5_first on 9f0ed82ac8fc00f9553dd4cd37ce682d991a633a, 0.5.0 archive SHA-256 da5649cec23326ffd33d4c410c92d0e450aab9d211a67d2d8d618ada651a7a3b. [Independent release review](../../../evidence/stage-5/H5/assignment1.md) of the allowlisted archive, clean installation, upgrade and rollback, mixed native intake, disconnected transfer, physical controls, workspace recovery and cumulative evidence. [PASS](../../../evidence/stage-5/H5/round-1/review.md) at 14:28 UTC. The reviewer reproduced the archive exactly. All 93 mappings and 496 observations per copy agreed to within 2.28e−13 Å. The relocated receiver reproduced all 25 files. The [installed runs](../../../evidence/stage-5/H5/README.md#applicable-regressions) covered 1,457 distinct applicable tests.
+
+The [mixed example](mixed-entry.md) uses the original 0.4.0 demonstration. The [nine-view exercise](../../../STAGE_5_UBUNTU_QUICKSTART.md#transfer-a-native-result-to-a-second-project) works with the 0.5.0 package alone. See the [qualification limits](qualification.md) and [local delivery record](../../../evidence/stage-5/H5/README.md#local-delivery-and-cleanup). Later stages require a separate request.

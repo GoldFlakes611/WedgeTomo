@@ -1,6 +1,6 @@
 # WedgeTomo project summary
 
-WedgeTomo is a Python command-line tool for electron tomography. It tracks the input images, selected views, alignment and reconstruction jobs in a local project. You can fit one global alignment with IMOD, then give **the same alignment and views** to IMOD and RELION for separate CPU reconstructions. The project records which input revisions each attempt used.
+WedgeTomo is a Python command-line tool for electron tomography. It tracks input images, selected views, alignment and reconstruction jobs in a local project. You can inspect an existing alignment without its producer or fit one with IMOD. IMOD and RELION can then reconstruct **the same alignment and views** on CPU. The project records which input revisions each attempt used.
 
 **Start with a fresh checkout.** Follow the [README smoke test](README.md#try-it-without-backends) to try imports and retries with synthetic data. Then try the [local queue](docs/stages/stage-3/local-master.md) to disconnect and inspect results later. Both exercises work without native reconstruction software. Back up existing projects before starting the master because older clients cannot open upgraded projects.
 
@@ -12,20 +12,22 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks the i
 | [2 · Measured data and transfer](#stage-2) | The team tested a 41-view preparation of EMPIAR-10491 TS_1 and project transfer. | [Measured processing](evidence/stage-2/A7/qualification.md) is limited to the documented preparation and eligible external result. The data lack ground truth for absolute hand, accuracy and resolution. |
 | [3 · Persistent execution](#stage-3) | Version 0.3.0 supports a local queue, batch jobs, partial results and selective retries. | Slurm tests used an offline Ubuntu guest with two test users and simulated GPU slots. Stage 3 did not qualify a physical GPU or production cluster. |
 | [4 · Tomogram construction](#stage-4) | Version 0.4.0 compares two fits per series, saves the chosen geometries and retries failed members independently. | G0–G8 passed. GPU qualification covers [specific builds](docs/stages/stage-4/matrix.md) on one RTX 2080 under WSL 2. |
+| [5 · Metadata and ingestion](#stage-5) | Version 0.5.0 inspects detector data and native results, evaluates saved models and transfers jobs to other projects. | H0–H5 passed. [Qualification](docs/stages/stage-5/qualification.md) covers named profiles and inputs. Some results can be inspected with missing assets or incomplete history. |
 
-**Before upgrading**, back up your project with the older CLI and restore it to a new directory. Use the [migration preview](docs/stages/stage-4/metadata.md#project-upgrade-and-recovery) there. Older clients refuse schema 6. Keep the sealed backup for rollback.
+**Before upgrading**, back up your project with the older CLI and restore it to a new directory. Use the [migration preview](docs/stages/stage-5/migration.md#upgrade-a-project) there. Publishing a named model can also upgrade the project. Version 0.4.0 refuses schemas 9–11. Keep the sealed backup and external originals for rollback.
 
 ## Find a guide
 
 | Task | Documentation |
 |---|---|
-| Install and run | [Source checkout](README.md) · [Ubuntu 0.4.0 quickstart](STAGE_4_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Install and run | [Source checkout](README.md) · [Ubuntu 0.5.0 quickstart](STAGE_5_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Inspect existing work | [Detector readers](docs/stages/stage-5/detectors.md) · [Native inputs](docs/stages/stage-5/entries.md) · [Field dictionary](docs/stages/stage-5/fields.md) · [Models](docs/stages/stage-5/models.md) · [Job transfer](docs/stages/stage-5/transfer.md) |
 | Work with data | [Import files](docs/imports.md) · [Measured fields and corrections](docs/measured.md) · [Revisions and selections](docs/catalog.md) · [Measured CPU workflow](docs/adapters.md) |
 | Manage work | [Projects and backups](docs/projects.md) · [Jobs and recovery](docs/jobs.md) · [Resource requests](docs/stages/stage-3/execution-contracts.md) |
 | Test scheduling | [Private Slurm lab](docs/stages/stage-3/slurm-lab.md) · [Operator guide](docs/stages/stage-3/operator.md) |
 | Check a reconstruction | [Prepared inputs](docs/input.md) · [Numerical checks](docs/science.md) · [Recheck a saved result](evidence/M5/lineage.md) |
 | Review the synthetic test design | [Fixture bounds](evidence/M0/bounds.md) · [Direct path](evidence/M4/protocol.md) · [Consistency](evidence/M4/consistency.md) · [IMOD signal](evidence/M4/weighted-plan.md) · [Density](evidence/M5/signal-plan.md) |
-| Revisit earlier releases | [Stage 3 installation](STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
+| Revisit earlier releases | [Stage 4 installation](STAGE_4_UBUNTU_QUICKSTART.md) · [Stage 3 installation](STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
 
 ## Development and research
 
@@ -58,6 +60,14 @@ The [mixed workflow](docs/stages/stage-4/mixed.md) starts with 54 measured L1T1 
 **The measured comparison requires an explicit low-pass filter.** The unfiltered result exceeded the IMOD whole-volume error limit. The filtered comparison tests structure and gives no absolute resolution, hand or alignment accuracy for L1T1. The [separate synthetic controls](docs/stages/stage-4/geometry.md) cover fiducial fitting and Warp reconstruction with CTF correction and dose weighting.
 
 Use the [input guide](docs/stages/stage-4/intake.md) to choose an entry point and the [snapshot reader](docs/stages/stage-4/metadata.md) to inspect a job without the original producers. See [physical execution](docs/stages/stage-4/gpu.md), [numerical limits](docs/stages/stage-4/qualification.md) and the [review ledger](docs/stages/stage-4/STAGE_4_DEVELOPMENT_PLAN.md#6-review-ledger) for the scope of each result.
+
+## Stage 5
+
+**0.5.0 passed independent release review on 29 December 2026 UTC.** The portable, native CPU and physical GPU runs covered 1,457 distinct applicable tests. Start with the [Ubuntu guide](STAGE_5_UBUNTU_QUICKSTART.md) and its offline nine-view transfer. The [eight entry points](docs/stages/stage-5/entries.md) distinguish the processing already established by the files from the steps that remain eligible. The [model guide](docs/stages/stage-5/models.md) includes an independent Python reader.
+
+The release preserved 69 previous job files byte for byte through a JSON round trip. The [mixed study](docs/stages/stage-5/mixed-entry.md) reused a synthetic IMOD fit and exposed all 496 patch observations without running IMOD again. Moving the result preserved the signed coordinates, prior dose and excluded retake. A metadata-only receiver can inspect records before [relinking the images](docs/stages/stage-5/transfer.md).
+
+The [detector controls](docs/stages/stage-5/qualification.md#detector-controls) include 273,368,090 events from one measured Falcon 4 movie. Only L1T1 supplied the measured branch of the mixed reconstruction. In the [reduced-bandwidth comparison](docs/stages/stage-4/mixed.md#what-the-structural-control-changes), the IMOD GPU difference reached 0.0978% of the CPU peak on the RTX 2080. The limit is 0.1%. The [operation matrix](docs/stages/stage-5/matrix.md) lists the qualified configurations. General bead alignment remains unverified and native RELION GPU reconstruction remains unsupported. See the [review ledger](docs/stages/stage-5/STAGE_5_DEVELOPMENT_PLAN.md#review-ledger).
 
 ## IMOD
 

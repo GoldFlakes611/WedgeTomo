@@ -1,6 +1,13 @@
 # WedgeTomo documentation
 
-Start with the [installation guide](../README.md) or the [Stage 3 Ubuntu archive quickstart](../STAGE_3_UBUNTU_QUICKSTART.md).
+Start with the [source installation guide](../README.md) or the [0.5.0 Ubuntu archive quickstart](../STAGE_5_UBUNTU_QUICKSTART.md). Before writing new results to an older project, [back up and upgrade a copy](stages/stage-5/migration.md).
+
+## Inspect and reuse existing results
+
+- [Inspect detector files and gain](stages/stage-5/detectors.md) or [choose one of eight entry points](stages/stage-5/entries.md).
+- [Look up a field](stages/stage-5/fields.md) and [evaluate a saved model offline](stages/stage-5/models.md).
+- [Carry a job into another project](stages/stage-5/transfer.md) or [recover an IMOD fit from the mixed study](stages/stage-5/mixed-entry.md).
+- [Check supported operations](stages/stage-5/matrix.md) and [review the measured limits](stages/stage-5/qualification.md).
 
 ## Working with data
 

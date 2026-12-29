@@ -14,6 +14,9 @@ from .storage import Record, regular, sync_dir
 ARETOMO_AUXILIARY = {
     "out/MdocDone.txt",
     "out/TiltSeries_TimeStamp.csv",
+    # The native logger uses either a literal space or a backtick here.
+    "out/ _Log/ _AT_GL.csv",
+    "out/ _Log/ _MC_GL.csv",
     "out/`_Log/`_AT_GL.csv",
     "out/`_Log/`_MC_GL.csv",
     "tmp/scene_Thick.mrc",
@@ -65,6 +68,9 @@ def retire(directory: Path, plan: Record) -> None:
     roots = {name.split("/")[0] for name in names if "/" in name}
     if "out" in roots:
         folders.add(Path("log"))
+    if "tilts" in roots:
+        # Warp creates this directory even when import writes no log file.
+        folders.add(Path("tilts/proc/logs"))
     for root in roots & {"warp-motion", "warp-ctf", "warp-dose", "tilts"}:
         base = Path(root) / "proc/tasks"
         folders.update(

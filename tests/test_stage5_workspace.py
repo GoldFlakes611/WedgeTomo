@@ -7,7 +7,58 @@ import sys
 import pytest
 from test_image_steps import request, start
 
-from wedgetomo import jobs, metadata, processing, runner, services, storage
+from wedgetomo import (
+    job_workspace,
+    jobs,
+    metadata,
+    processing,
+    runner,
+    services,
+    storage,
+)
+
+
+@pytest.mark.parametrize("prefix", [" ", "`"], ids=["space", "backtick"])
+def test_retire_aretomo_auxiliary_logs(project, tmp_path, prefix):
+    directory = tmp_path / "work"
+    directory.mkdir()
+    plan = {
+        "work_owner": job_workspace.prepare(project, directory),
+        "working_files": sorted(job_workspace.ARETOMO_AUXILIARY),
+    }
+    logs = directory / "out" / f"{prefix}_Log"
+    logs.mkdir(parents=True)
+    (logs / f"{prefix}_AT_GL.csv").write_bytes(b"alignment log")
+    (logs / f"{prefix}_MC_GL.csv").touch()
+    other = directory / "out" / "lab_Log" / "lab_AT_GL.csv"
+    other.parent.mkdir()
+    other.write_bytes(b"keep")
+    for _ in range(2):
+        job_workspace.retire(directory, plan)
+        assert not logs.exists()
+        assert other.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("has_notes", [False, True])
+def test_retire_warp_import_logs(project, tmp_path, has_notes):
+    directory = tmp_path / "work"
+    directory.mkdir()
+    plan = {
+        "work_owner": job_workspace.prepare(project, directory),
+        "working_files": ["tilts/proc/S4.xml", "tilts/proc/processed_items.json"],
+    }
+    logs = directory / "tilts" / "proc" / "logs"
+    logs.mkdir(parents=True)
+    for name in plan["working_files"]:
+        (directory / name).touch()
+    if has_notes:
+        (logs / "notes.txt").write_bytes(b"keep")
+    job_workspace.retire(directory, plan)
+    assert not any((directory / name).exists() for name in plan["working_files"])
+    if has_notes:
+        assert (logs / "notes.txt").read_bytes() == b"keep"
+    else:
+        assert not (directory / "tilts").exists()
 
 
 @pytest.fixture

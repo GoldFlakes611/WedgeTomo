@@ -663,3 +663,9 @@ Keep field discovery, lookup, evaluation and audit separate. Looking up a dose o
 ### H1 · Bind marker rejection to the index dictionaries
 
 The same numerical observations can belong to two different track dictionaries. The first review reproduced a rejection which changed from marker b1 in v1 to marker-12 in v0 when only the order of those dictionaries changed. Require one interpretation for each rejection mask's source block and frame. Check the kind, ordered track IDs and ordered view IDs at member validation and use the same resolver on evaluation. Several uses of an identical dictionary still share the observation block. Earlier jobs without a mask keep their original representation. No additional array read or pixel scan is needed.
+
+### H2 · Keep detector inspection separate from acquisition qualification
+
+A valid event stream can have an unmatched gain, contradictory dose evidence or no associated tilt. Keep raw counts, sampling evidence, optional calibration statistics and original exposure order separate. An integer such as 40 can mean a group count or a frame count. The pinned Warp writer also reverses setting signs in XML. Store the grouping rule and exact intervals. Refuse implicit tail loss.
+
+For 4× Falcon sampling a dense count plane alone uses 512 MiB. Accumulate native counts directly. At higher resolution index sorted per-frame events by row bands and spill at most one group when the sparse addresses exceed 40 MiB. The first comparison to 87 RELION images and ten selected IMOD sections was exact. The largest WedgeTomo process in these comparisons used under 130 MiB. Full stacks are explicit exports only. Publish an anonymous file once inputs and output validate, so interruption has no named partial to reclaim.

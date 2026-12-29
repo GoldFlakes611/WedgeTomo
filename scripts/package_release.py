@@ -25,6 +25,8 @@ ROOT_FILES = {
     "docs/stages/stage-5/matrix.md",
     "docs/stages/stage-5/fields.md",
     "docs/stages/stage-5/models.md",
+    "docs/stages/stage-5/detectors.md",
+    "tests/sensor_fixtures.py",
     "docs/stages/stage-5/migration.md",
     "docs/stages/SCIENTIFIC_REVIEW_BOUNDARIES.md",
     "docs/stages/stage-4/qualification.md",

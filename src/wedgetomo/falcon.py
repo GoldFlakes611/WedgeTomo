@@ -8,9 +8,11 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import Annotated, BinaryIO, Literal, Self
 
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field, model_validator
 
 from . import pixelio
@@ -312,7 +314,17 @@ def layout(source: BinaryIO, n: int) -> Layout:
 def check_coverage(
     raw: bytes, raster: np.ndarray[tuple[int, ...], np.dtype[np.bool_]]
 ) -> int:
-    """Detect decoder short reads, including ones with a plausible dose tag.
+    return len(positions(raw, raster, subpixels=False))
+
+
+def positions(
+    raw: bytes, raster: NDArray[np.bool_], *, subpixels: bool
+) -> NDArray[np.int32]:
+    """Validate frame coverage and return occupied addresses in detector order.
+
+    At subpixel resolution the low four bits are the offset-corrected
+    quadrant Y,Y,X,X. The upper bits always hold the native address.
+    Detect decoder short reads, including ones with a plausible dose tag.
 
     Each detection consumes a 7-bit gap and a 4-bit subpixel value. Each
     complete run of 127 empty pixels consumes an additional 7 bits, no symbol.
@@ -323,8 +335,9 @@ def check_coverage(
         count <= MAX_EVENTS and raster.shape == XY[::-1] and raster.dtype == np.bool_,
         "unexpected EER raster or occupancy",
     )
-    hits = np.flatnonzero(raster)
-    gaps = np.diff(hits, prepend=-1) - 1
+    # All native addresses and packed 4x coordinates fit in 28 bits.
+    hits = np.flatnonzero(raster).astype(np.int32)
+    gaps = np.diff(hits, prepend=np.int32(-1)) - 1
     used = 11 * count + 7 * int(np.sum(gaps // 127))
     remaining = PIXELS - 1 - (int(hits[-1]) if count else -1)
     required = used + 7 * ((remaining + 126) // 127)
@@ -340,18 +353,36 @@ def check_coverage(
         sizes = np.full(int(offsets[-1]) + 1, 7, dtype=np.int32)
         sizes[offsets] = 11
         starts = np.cumsum(sizes, dtype=np.int32) - sizes
-        byte = starts >> 3
+        del sizes
         source = np.frombuffer(raw + b"\0", dtype=np.uint8)
-        fields = source[byte].astype(np.uint16) | (
-            source[byte + 1].astype(np.uint16) << 8
-        )
-        symbols = (fields >> (starts & 7)) & 127
+
+        def unpack(address: NDArray[np.int32], mask: int) -> NDArray[np.int32]:
+            # No field spans more than two bytes. Bound address temporaries
+            # even near the maximum supported occupancy of a single page.
+            idx = address >> 3
+            word = source[idx].astype(np.int32) | (
+                source[idx + 1].astype(np.int32) << 8
+            )
+            values: NDArray[np.int32] = (word >> (address & 7)) & mask
+            return values
+
         expected = np.full(len(starts), 127, dtype=np.uint8)
         expected[offsets] = gaps % 127
-        require(
-            np.array_equal(symbols, expected),
-            "EER raster disagrees with encoded detector addresses",
-        )
+        del gaps
+        chunk = 262144
+        for i in range(0, len(starts), chunk):
+            fields = unpack(starts[i : i + chunk], 127)
+            require(
+                np.array_equal(fields, expected[i : i + chunk]),
+                "EER raster disagrees with encoded detector addresses",
+            )
+        if subpixels:
+            # The signed two-bit offsets center on the native pixel. Change
+            # each sign bit to map -2..+1 to 0..3 (RELION e7823d2).
+            hits <<= 4
+            for i in range(0, count, chunk):
+                start = starts[offsets[i : i + chunk]] + 7
+                hits[i : i + chunk] |= unpack(start, 15) ^ 0x0A
     trailer = int.from_bytes(raw[used // 8 :], "little") >> (used % 8)
     # Long terminal runs are possible even on a valid sparse frame.
     overflow, remainder = divmod(remaining, 127)
@@ -360,7 +391,32 @@ def check_coverage(
         trailer == ((1 << bits) - 1) | (remainder << bits),
         "invalid EER end-of-frame or nonzero padding",
     )
-    return count
+    return hits
+
+
+def decoder() -> ModuleType:
+    codec = pixelio.library("imagecodecs")
+    require(codec.EER.available, "EER decoder unavailable")
+    return codec
+
+
+def read_frame(
+    source: BinaryIO, strip: Strip, index: int, codec: ModuleType, *, subpixels: bool
+) -> tuple[Frame, NDArray[np.int32]]:
+    """Decode once and reconcile every event with the stored frame metadata."""
+    encoded = read_at(source, strip.offset, strip.size)
+    try:
+        raster = codec.eer_decode(encoded, XY[::-1], 7, 2, 2, superres=0)
+    except (RuntimeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"invalid EER coding at frame {index}") from exc
+    hits = positions(encoded, raster, subpixels=subpixels)
+    require(
+        abs(len(hits) / PIXELS - strip.dose) <= 5.00001e-7,
+        f"EER occupancy disagrees with dose on frame {index}",
+    )
+    return Frame(
+        id=index, timestamp=strip.stamp, dose_e_pixel=strip.dose, events=len(hits)
+    ), hits
 
 
 def _histograms(
@@ -372,8 +428,7 @@ def _histograms(
     check: Callable[[], None],
 ) -> Iterator[tuple[tuple[Frame, ...], Group, pixelio.Plane]]:
     """Read one group at a time, including every event in the partial tail."""
-    codec = pixelio.library("imagecodecs")
-    require(codec.EER.available, "EER decoder unavailable")
+    codec = decoder()
     header = data.header
     for start in range(0, header.frame_count, group_size):
         frames: list[Frame] = []
@@ -381,26 +436,9 @@ def _histograms(
         stop = min(start + group_size, header.frame_count)
         for i in range(start, stop):
             check()
-            strip = data.strips[i]
-            encoded = read_at(source, strip.offset, strip.size)
-            try:
-                raster = codec.eer_decode(encoded, XY[::-1], 7, 2, 2, superres=0)
-            except (RuntimeError, ValueError, OverflowError) as exc:
-                raise ValueError(f"invalid EER coding at frame {i}") from exc
-            events = check_coverage(encoded, raster)
-            require(
-                abs(events / PIXELS - strip.dose) <= 5.00001e-7,
-                f"EER occupancy disagrees with dose on frame {i}",
-            )
-            frames.append(
-                Frame(
-                    id=i,
-                    timestamp=strip.stamp,
-                    dose_e_pixel=strip.dose,
-                    events=events,
-                )
-            )
-            total += raster
+            frame, hits = read_frame(source, data.strips[i], i, codec, subpixels=False)
+            frames.append(frame)
+            total.reshape(-1)[hits] += 1
         group = Group(
             start=start,
             stop=stop,

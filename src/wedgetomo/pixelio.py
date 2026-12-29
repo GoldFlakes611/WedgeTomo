@@ -20,6 +20,9 @@ from .geometry import require
 if TYPE_CHECKING:
     from .science import Gain
 
+Samples = NDArray[
+    np.int8 | np.uint8 | np.int16 | np.uint16 | np.float16 | np.float32 | np.float64
+]
 Plane = NDArray[np.float32] | NDArray[np.uint16]
 Float = NDArray[np.float32]
 Scale = NDArray[np.float64]
@@ -127,8 +130,18 @@ def _layout(
     mode: int,
     volume: bool,
     origin_A: tuple[float, float, float] | None,
+    *,
+    streamed_counts: bool = False,
 ) -> bytearray:
-    bounds(xy, count)
+    if streamed_counts:
+        require(
+            mode == 6
+            and xy in ((4096, 4096), (8192, 8192), (16384, 16384))
+            and 0 < count <= MAX_PLANES,
+            "invalid streamed count grid",
+        )
+    else:
+        bounds(xy, count)
     require(
         mode in (2, 6) and math.isfinite(angpix) and angpix > 0, "invalid output grid"
     )

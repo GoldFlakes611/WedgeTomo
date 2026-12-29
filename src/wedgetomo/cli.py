@@ -11,6 +11,7 @@ from pathlib import Path
 from . import (
     __version__,
     batch_cli,
+    detector_cli,
     diagnostics,
     intake_cli,
     job_cli,
@@ -49,6 +50,12 @@ def parser() -> argparse.ArgumentParser:
         "--measured",
         action="store_true",
         help="include the measured IMOD patch tracking programs",
+    )
+    detector_cli.add(
+        commands.add_parser(
+            "detector",
+            help="inspect detector pixels and render uncalibrated Falcon counts",
+        )
     )
     intake_cli.add(
         commands.add_parser(
@@ -139,6 +146,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "detector":
+        return detector_cli.dispatch(a)
     if a.command == "intake":
         return intake_cli.dispatch(a)
     if a.command == "science":
@@ -216,6 +225,20 @@ def main() -> int:
         ):
             return 2
         return 0
+    except KeyboardInterrupt:
+        if args.command != "detector":
+            raise
+        print(
+            json.dumps(
+                {
+                    "format": "wedge.detector-error/1",
+                    "code": "CANCELLED",
+                    "error": "detector inspection interrupted",
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 130
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as e:
         if args.command == "science":
             from .requests import Error, Refused
@@ -235,11 +258,15 @@ def main() -> int:
                 ).model_dump_json(),
                 file=sys.stderr,
             )
-        elif args.command == "metadata" and args.action in (
-            "field",
-            "fields",
-            "evaluate",
-            "import",
+        elif args.command == "detector" or (
+            args.command == "metadata"
+            and args.action
+            in (
+                "field",
+                "fields",
+                "evaluate",
+                "import",
+            )
         ):
             code = (
                 "STORAGE_ERROR"
@@ -248,7 +275,11 @@ def main() -> int:
             )
             print(
                 json.dumps(
-                    {"format": "wedge.metadata-error/1", "code": code, "error": str(e)}
+                    {
+                        "format": f"wedge.{args.command}-error/1",
+                        "code": code,
+                        "error": str(e),
+                    }
                 ),
                 file=sys.stderr,
             )

@@ -33,7 +33,9 @@ docs/stages/stage-5/entries.md
 docs/stages/stage-5/fields.md
 docs/stages/stage-5/matrix.md
 docs/stages/stage-5/migration.md
+docs/stages/stage-5/mixed-entry.md
 docs/stages/stage-5/models.md
+docs/stages/stage-5/qualification.md
 docs/stages/stage-5/transfer.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
@@ -85,6 +87,7 @@ scripts/stage4/warp_demo.py
 scripts/stage5/check_scale.py
 scripts/stage5/entry_demo.py
 scripts/stage5/inventory.py
+scripts/stage5/mixed_entry.py
 scripts/stage5/read_model.py
 scripts/stage5/transfer_demo.py
 scripts/transfer_demo.py

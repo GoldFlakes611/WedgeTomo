@@ -1,10 +1,10 @@
-# WedgeTomo 0.4.0
+# WedgeTomo 0.5.0
 
-WedgeTomo is a local Python CLI for electron tomography. Keep multiple tilt series in one project, compare alignment methods, choose a different fit for each series and reconstruct a batch. The project records which images, views, corrections and alignment each attempt used. You can retry one failed series and inspect earlier results on a computer without the original processing tools.
+WedgeTomo is a local Python CLI for electron tomography. Start with detector movies, corrected views, a fitted alignment, an aligned stack or a finished tomogram. Inspect what the files establish, see which steps remain possible and bring a verified result into a project without rerunning its producer. Keep competing fits for each tilt series and trace every reconstruction to its inputs.
 
-Start with the [Ubuntu quickstart](STAGE_4_UBUNTU_QUICKSTART.md) for the archive or the [smoke test](#try-it-without-backends) for a source checkout. See the [operation matrix](docs/stages/stage-4/matrix.md) for supported builds and the [qualification record](docs/stages/stage-4/qualification.md) for scientific controls and limits.
+Start with the [Ubuntu quickstart](STAGE_5_UBUNTU_QUICKSTART.md) for the archive or the [smoke test](#try-it-without-backends) for a source checkout. The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. The [operation matrix](docs/stages/stage-5/matrix.md) and [qualification record](docs/stages/stage-5/qualification.md) give supported builds, scientific controls and limits.
 
-**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-4/metadata.md#project-upgrade-and-recovery). Earlier clients refuse upgraded projects.
+**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-5/migration.md). Earlier clients refuse upgraded projects.
 
 ## Try it without backends
 
@@ -15,7 +15,7 @@ D=$(mktemp -d)
 export WEDGE_HOME="$D/personal"
 python3 -m venv "$D/venv"
 . "$D/venv/bin/activate"
-python -m pip install -c requirements-tested.txt '.[test]'
+python -m pip install -c requirements-tested.txt '.[test,detectors]'
 python -m pip check
 python scripts/demo.py "$D/smoke" --smoke
 python scripts/miniature.py "$D/files"
@@ -36,8 +36,11 @@ The smoke test rejects an incomplete result and retries the same job. The second
 | Goal | Guide |
 |---|---|
 | Compare two branches without native programs | [Two-series walkthrough](docs/stages/stage-4/services.md) |
-| Start from movies, views, stacks or a finished map | [Entry contracts and detector readers](docs/stages/stage-4/intake.md) |
-| Trace a result or import it on another computer | [Standalone job snapshots](docs/stages/stage-4/metadata.md) and [project backup](docs/projects.md) |
+| Inspect a detector file, gain orientation or electron counts | [MRC, TIFF and EER readers](docs/stages/stage-5/detectors.md) |
+| Import a native result, corrected images, a stack or a map | [Eight entry points and worked example](docs/stages/stage-5/entries.md) |
+| Find dose, geometry, QC, provenance or missing evidence | [Field dictionary](docs/stages/stage-5/fields.md) and [standalone model reader](docs/stages/stage-5/models.md) |
+| Move one job, reconnect renamed files or revise an input | [Offline transfer](docs/stages/stage-5/transfer.md) and [whole-project backup](docs/projects.md) |
+| Reuse the synthetic IMOD fit from the Stage 4 mixed study | [Import the original files on a restored copy](docs/stages/stage-5/mixed-entry.md) |
 | Run Warp motion and dose processing | [Motion and CTF estimation](docs/stages/stage-4/warp.md) |
 | Fit beads, compare patch and global fits or reconstruct with CTF and dose enabled | [Geometry controls](docs/stages/stage-4/geometry.md) |
 | Select two fits and reconstruct the same views on CPU and GPU | [Mixed measured and synthetic run](docs/stages/stage-4/mixed.md) |

@@ -1,10 +1,10 @@
 # Stage 5 · Ubuntu ingestion guide
 
-**Development build 0.5.0. Release review is pending.** The [0.4.0 quickstart](STAGE_4_UBUNTU_QUICKSTART.md) describes the previous accepted build. Keep its archive and your original projects. Do not run a development build on your only copy.
+**WedgeTomo 0.5.0** can inspect and transfer scientific results without a running server or an installed producer. Keep your original projects and the archive from the [0.4.0 quickstart](STAGE_4_UBUNTU_QUICKSTART.md) until you have verified the upgraded copies. Check the [qualified profiles and limitations](docs/stages/stage-5/qualification.md) before processing data.
 
-## Check a local candidate
+## Install the local archive
 
-Only use these commands once you have a separately verified Stage 5 archive and checksum. Extract to an empty directory outside the checkout. Use Python 3.12 and a new virtual environment. The example is the same pinned 0.3.0 P1 backup as in 0.4.0.
+Place the archive and its separate checksum in an empty directory outside the checkout. Use Python 3.12 and a new virtual environment. The example is the same pinned 0.3.0 P1 backup as in 0.4.0. For an offline installation set `PIP_NO_INDEX=1` and `PIP_FIND_LINKS` to a local wheel directory containing the pinned dependencies and build tools.
 
 ~~~bash
 set -e
@@ -84,3 +84,5 @@ To exercise an upgrade, first follow [migration and rollback](docs/stages/stage-
 ~~~bash
 python scripts/stage5/transfer_demo.py ../upgraded-transfer --project ../restored
 ~~~
+
+If you have the original Stage 4 mixed demonstration, [recover its 31-section IMOD patch alignment](docs/stages/stage-5/mixed-entry.md) instead of generating input files. Follow that example on a separate restore. It keeps the original acquisition order, patch observations and excluded exposure. The measured series stays in place.

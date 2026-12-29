@@ -36,6 +36,16 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
+@pytest.mark.parametrize("preview", [True, False])
+def test_mixed_entry_requires_the_original_patch_job(tmp_path, preview):
+    mixed = script("stage5/mixed_entry")
+    job = ROOT / "tests" / "fixtures" / "stage4-local.wtmd"
+    dest = tmp_path / "native"
+    with pytest.raises(ValueError, match="asym series"):
+        mixed.prepare(job, sha(job.read_bytes()), tmp_path, dest, preview=preview)
+    assert not list(tmp_path.iterdir())
+
+
 def test_source_list():
     names = (ROOT / package.LIST).read_text().splitlines()
     assert names == sorted(set(names))

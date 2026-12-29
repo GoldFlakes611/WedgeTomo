@@ -1,6 +1,6 @@
 # Detector inspection and count export
 
-**Development checkpoint, H2 review pending.** This is an offline check. It creates no project revision and authorizes no motion, tilt assignment or reconstruction. Keep the input, acquisition metadata, request and report together. For Stage 4 intake use the [previous contract](../stage-4/intake.md).
+**Stage 5 development build, H2 accepted.** This is an offline check. It creates no project revision and authorizes no motion, tilt assignment or reconstruction. Keep the input, acquisition metadata, request and report together. For Stage 4 intake use the [previous contract](../stage-4/intake.md).
 
 ## Inspect a source
 

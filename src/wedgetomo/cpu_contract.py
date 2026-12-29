@@ -176,6 +176,7 @@ def check(
     op = execution.operation
     if op not in s.LEGACY_PRODUCERS or execution.adapter not in {
         "wedgetomo/0.3.0",
+        "wedgetomo/0.4.0",
         f"wedgetomo/{__version__}",
     }:
         return

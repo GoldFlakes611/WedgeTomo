@@ -161,7 +161,8 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
     if c.kind == "metadata-import":
         from .transfer import plan as transfer_plan
 
-        result = transfer_plan(c)
+        budget: Record = {}
+        result = transfer_plan(c, budget=budget)
     elif c.kind == "import":
         if "reference" in inherited:
             ref = inherited["reference"]
@@ -181,6 +182,7 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
         "software": {"wedgetomo": __version__},
         "inherited": inherited,
         "product": result,
+        **({"import_budget": budget} if c.kind == "metadata-import" else {}),
     }
 
 

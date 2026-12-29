@@ -82,6 +82,10 @@ def finish(
     saved = json.loads(row["snapshot"])
     if saved.get("guarded"):
         process_guard.verify(directory(root, attempt))
+    if "import_owner" in saved and state != "succeeded":
+        from . import transfer
+
+        transfer.discard(root, db, directory(root, attempt), saved)
     if "gpu" in saved:
         from . import gpu_lease
 
@@ -213,12 +217,21 @@ def _commit(
             from . import metadata
 
             metadata.activate(ctx.root, db)
-        rev = uid()
+        rev = (
+            ctx.plan["import_owner"]["revision"]
+            if c.kind == "metadata-import"
+            else uid()
+        )
         db.execute(
             "INSERT INTO revisions(id,kind,parent,attempt,metadata) VALUES(?,?,?,?,?)",
             (rev, product.kind, c.input, ctx.attempt, encode(product.metadata)),
         )
-        publish(ctx.root, db, rev, product.files)
+        if c.kind == "metadata-import":
+            from . import transfer
+
+            transfer.publish(ctx, db, product)
+        else:
+            publish(ctx.root, db, rev, product.files)
         # The success state is provisional until the transaction exits. A
         # source or an earlier output can be lost during a later file copy.
         result = finish(
@@ -314,6 +327,12 @@ def _run(
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
         reservation = None
+        if c.kind == "metadata-import":
+            from . import capacity, transfer
+
+            stack.enter_context(capacity.writer(root))
+            budget = capacity.ImportBudget(**plan["import_budget"])
+            budget.check(root, budget.asset_bytes)
         if c.kind == "process":
             from . import profiles
             from .requests import Process
@@ -355,7 +374,11 @@ def _run(
                 require(
                     data == plan["inherited"], "pinned inputs changed during planning"
                 )
+            if c.kind == "metadata-import":
+                transfer.ready(db)
             d.mkdir(mode=0o700)
+            if c.kind == "metadata-import":
+                plan["import_owner"] = transfer.prepare(root, d)
             d.with_suffix(".processes").mkdir(mode=0o700)
             lockfile = d.with_suffix(".lock")
             lockfile.touch(mode=0o600, exist_ok=False)
@@ -415,7 +438,8 @@ def _run(
             gpu=reservation,
         )
         try:
-            require(not any(d.iterdir()), "stale staging files")
+            expected = {d / "incoming"} if c.kind == "metadata-import" else set()
+            require(set(d.iterdir()) == expected, "stale staging files")
             (d / "run.log").touch(mode=0o600, exist_ok=False)
             if reservation is not None:
                 try:

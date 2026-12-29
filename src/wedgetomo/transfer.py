@@ -2,20 +2,31 @@
 
 import os
 import shutil
+import sqlite3
+from dataclasses import asdict
 from pathlib import Path
 
-from . import catalog, jobs, runner, snapshot
+from . import capacity, catalog, jobs, metadata, runner, snapshot
 from .execution import Execution, Payload, Product
 from .geometry import require
 from .measured import Asset
-from .recipes import Recipe, Transfer
+from .recipes import Recipe, Transfer, checked
 from .science import Member, Resource
-from .storage import Record, digest, encode, transaction
+from .storage import (
+    Record,
+    artifact_path,
+    digest,
+    encode,
+    regular,
+    sync_dir,
+    transaction,
+    uid,
+)
 
 
 def _bindings(data: snapshot.Snapshot, root: Path | None) -> dict[str, Record]:
     files = data.locations()
-    bindings = {}
+    bindings: dict[str, Record] = {}
     for i, (path, asset) in enumerate(sorted(files.items())):
         state = snapshot.status(root, asset)
         require(
@@ -28,6 +39,48 @@ def _bindings(data: snapshot.Snapshot, root: Path | None) -> dict[str, Record]:
             "role": f"asset-{i:06}.data" if state == "verified" else None,
         }
     return bindings
+
+
+def _shared(data: snapshot.Snapshot, bindings: dict[str, Record]) -> dict[str, Record]:
+    """Group verified aliases only, preserving the origin of each reference."""
+    # Equal pixels alone cannot merge weighted and unweighted branches or
+    # two views in a single member. Keep distinct logical locators there.
+    separate: set[str] = set()
+    for member in data.members.values():
+        seen: set[str] = set()
+        for asset in member.assets:
+            if asset.sha256 in seen:
+                separate.add(asset.sha256)
+            seen.add(asset.sha256)
+    names: dict[tuple[str, str, str, str], str] = {}
+    locations = data.locations()
+    result = {}
+    for path, item in bindings.items():
+        asset = locations[path]
+        if item["role"] and asset.sha256 not in separate:
+            key = (asset.sha256, asset.role, asset.kind, asset.branch)
+            item = {**item, "role": names.setdefault(key, item["role"])}
+        result[path] = item
+    return result
+
+
+def _budget(
+    file: Path, root: Path | None, data: snapshot.Snapshot, bindings: dict[str, Record]
+) -> capacity.ImportBudget:
+    sizes: dict[str, int] = {}
+    references = []
+    for asset in data.assets():
+        role = bindings[asset.path]["role"]
+        if role:
+            references.append(role)
+            if role not in sizes:
+                if asset.size is None:
+                    assert root is not None
+                    with snapshot.open_asset(root, asset) as stream:
+                        sizes[role] = os.fstat(stream.fileno()).st_size
+                else:
+                    sizes[role] = asset.size
+    return capacity.ImportBudget.estimate(file.stat().st_size, sizes, references)
 
 
 def _intake(
@@ -68,6 +121,10 @@ def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
     )
     data = snapshot.read(source, expected=options.sha256)
     bindings = _bindings(data, root)
+    # Pre-0.5 saved requests keep their original assignment of roles.
+    shared = _shared(data, bindings)
+    if snapshot.fingerprint(encode(shared)) == options.inventory_sha256:
+        return data, shared
     require(
         snapshot.fingerprint(encode(bindings)) == options.inventory_sha256,
         "transfer asset inventory changed",
@@ -75,17 +132,27 @@ def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
     return data, bindings
 
 
-def plan(c: Recipe) -> Record:
+def plan(c: Recipe, *, budget: Record | None = None) -> Record:
     data, bindings = _read(c)
-    directory = Transfer.model_validate(c.parameters).assets
-    _intake(data, Path(directory) if directory else None, bindings)
+    options = Transfer.model_validate(c.parameters)
+    directory = options.assets
+    root = Path(directory) if directory else None
+    if budget is not None:
+        budget.update(asdict(_budget(Path(options.source), root, data, bindings)))
+    _intake(data, root, bindings)
+    return _product(data, bindings, options.sha256)
+
+
+def _product(
+    data: snapshot.Snapshot, bindings: dict[str, Record], receipt: str
+) -> Record:
     provenance = data.header.provenance
     return {
         "kind": "metadata-import",
         "metadata": {
             "source_profile": data.header.format,
             "origin": provenance.source.model_dump(mode="json"),
-            "source_sha256": c.parameters["sha256"],
+            "source_sha256": receipt,
             "members": [
                 {
                     **m.model_dump(mode="json"),
@@ -149,22 +216,162 @@ def _copy(root: Path, asset: Resource, dest: Path) -> None:
     require(digest(dest) == asset.sha256, "changed transfer asset")
 
 
+def _pending(root: Path, revision: str) -> tuple[Path, Path]:
+    stage = metadata._stage(root, revision)
+    return stage, stage.with_name(stage.name + "-journal")
+
+
+def ready(db: sqlite3.Connection) -> None:
+    previous = db.execute("""SELECT a.job FROM attempts a JOIN jobs j ON j.id=a.job
+        WHERE a.state IN ('running','cancelling') AND j.kind='metadata-import' LIMIT 1""").fetchone()
+    if previous:
+        raise ValueError(
+            f"import job {previous[0]} outstanding, check status and reconcile before starting another import"
+        )
+
+
+def prepare(root: Path, directory: Path) -> Record:
+    """Persist ownership before the first payload write."""
+    stage = directory / "incoming"
+    revision = uid()
+    require(
+        not any(os.path.lexists(p) for p in _pending(root, revision)),
+        "snapshot stage exists",
+    )
+    stage.mkdir(mode=0o700)
+    require(not (root / "objects" / revision).exists(), "import target exists")
+    info = stage.stat()
+    return dict(revision=revision, device=info.st_dev, inode=info.st_ino)
+
+
+def _owned(folder: Path, owner: Record) -> None:
+    info = folder.lstat()
+    require(
+        folder.is_dir()
+        and not folder.is_symlink()
+        and (info.st_dev, info.st_ino) == (owner["device"], owner["inode"]),
+        f"changed import directory, preserve {folder}",
+    )
+
+
+def publish(ctx: Execution, db: sqlite3.Connection, product: Product) -> None:
+    """Install the private staging directory once on the project filesystem."""
+    owner = ctx.plan["import_owner"]
+    revision = owner["revision"]
+    stage = ctx.directory / "incoming"
+    _owned(stage, owner)
+    target = artifact_path(ctx.root, revision, "record.json").parent
+    require(not target.exists(), "import target exists")
+    require(
+        set(stage.iterdir()) == set(product.files.values()), "unexpected import file"
+    )
+    sync_dir(stage)
+    stage.rename(target)
+    sync_dir(stage.parent)
+    sync_dir(target.parent)
+    for role, checksum in product.hashes.items():
+        path = artifact_path(ctx.root, revision, role)
+        require(regular(path), "missing staged import asset")
+        db.execute(
+            "INSERT INTO artifacts(revision,role,path,sha256,size) VALUES(?,?,?,?,?)",
+            (
+                revision,
+                role,
+                path.relative_to(ctx.root).as_posix(),
+                checksum,
+                path.stat().st_size,
+            ),
+        )
+    # workflow.validate reads each published object against its original digest.
+
+
+def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -> None:
+    """Called only after the live writer has stopped and no commit was found."""
+    owner = plan["import_owner"]
+    revision = owner["revision"]
+    require(
+        not db.execute("SELECT 1 FROM revisions WHERE id=?", (revision,)).fetchone(),
+        "cannot remove a published import",
+    )
+    roles = {"record.json"} | {
+        v["role"] for v in plan["product"]["metadata"]["bindings"].values() if v["role"]
+    }
+    for path in _pending(root, revision):
+        if path.exists():
+            require(regular(path), f"unexpected pending import file, preserve {path}")
+            _remove(path)
+            sync_dir(path.parent)
+    for folder in (
+        directory / "incoming",
+        artifact_path(root, revision, "record.json").parent,
+    ):
+        if not folder.exists():
+            continue
+        _owned(folder, owner)
+        for path in folder.iterdir():
+            require(
+                path.name in roles and regular(path),
+                f"unexpected file in import staging, preserve {path}",
+            )
+            _remove(path)
+        folder.rmdir()
+        sync_dir(folder.parent)
+
+
+def _remove(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError as exc:
+        raise ValueError(
+            f"retry reconciliation for {path} ({path.stat().st_size} bytes): {exc}"
+        ) from exc
+
+
 def execute(ctx: Execution, c: Recipe) -> Product:
-    data, bindings = _read(c)
+    # Planning verified the current inputs. Reuse the fixed assignment during
+    # copying. Compare the staged hashes with the source again at publication.
+    options = Transfer.model_validate(c.parameters)
+    data = snapshot.read(Path(options.source), expected=options.sha256)
+    bindings = ctx.plan["product"]["metadata"]["bindings"]
+    stage = ctx.directory / "incoming"
+    _owned(stage, ctx.plan["import_owner"])
+    require(not any(stage.iterdir()), "stale import files")
+    budget = capacity.ImportBudget(**ctx.plan["import_budget"])
+    remaining = budget.asset_bytes
     files = {}
     for asset in data.locations().values():
         name = bindings[asset.path]["role"]
         if name is None or name in files:
             continue
         ctx.check()
-        target = ctx.directory / name
-        _copy(Path(str(c.parameters["assets"])), asset, target)
+        target = stage / name
+        with (
+            snapshot.open_asset(Path(str(c.parameters["assets"])), asset) as inp,
+            target.open("xb") as out,
+        ):
+            budget.check(ctx.root, remaining)
+            since_check = 0
+            while chunk := inp.read(capacity.CHUNK):
+                require(len(chunk) <= remaining, "transfer asset exceeds reservation")
+                out.write(chunk)
+                remaining -= len(chunk)
+                since_check += len(chunk)
+                if since_check >= capacity.CHECK_BYTES:
+                    ctx.check()
+                    budget.check(ctx.root, remaining)
+                    since_check = 0
+            out.flush()
+            os.fsync(out.fileno())
         files[name] = target
     p = ctx.plan["product"]
-    record = ctx.directory / "record.json"
+    require(remaining == 0, "incomplete transfer")
+    budget.check(ctx.root, 0)
+    record = stage / "record.json"
     record.write_text(
         encode({"format": catalog.PROFILE, **p, "pins": c.pins}) + "\n", encoding="utf8"
     )
+    with record.open("rb") as f:
+        os.fsync(f.fileno())
     files["record.json"] = record
     ctx.append(
         (
@@ -210,10 +417,21 @@ def ingest(
     file = file.absolute()
     root = assets.absolute() if assets is not None else None
     data = snapshot.read(file, expected=expected)
-    receipt = digest(file)
-    require(expected is None or expected == receipt, "source changed after validation")
-    bound = _bindings(data, root)
+    receipt = expected if expected is not None else digest(file)
+    bound = _shared(data, _bindings(data, root))
+    budget = _budget(file, root, data, bound)
+    if not preview:
+        with transaction(project, reading=True) as db:
+            ready(db)
+        budget.check(project, budget.asset_bytes)
     _intake(data, root, bound)
+    if preview:
+        with transaction(project, reading=True):
+            return {
+                "state": "preview",
+                "storage": budget.report(project),
+                **_product(data, bound, receipt),
+            }
     inventory = snapshot.fingerprint(encode(bound))
     options = Transfer(
         source=str(file),
@@ -223,10 +441,14 @@ def ingest(
         inventory_sha256=inventory,
     )
     recipe = Recipe(kind="metadata-import", parameters=options.model_dump(mode="json"))
-    if preview:
-        with transaction(project, reading=True):
-            return {"state": "preview", **plan(recipe)}
-    job = jobs.create(project, recipe)
+    # This direct service has already validated the snapshot, every binding
+    # and the scientific contract. The runner rechecks them at launch for
+    # both saved and immediate jobs. There are no project input pins.
+    recipe = checked(recipe)
+    project = project.resolve(strict=True)
+    with transaction(project) as db:
+        ready(db)
+        job = jobs.register_recipe(project, db, recipe)
     result = runner.run(project, job["job"])
     require(
         result["state"] == "succeeded",

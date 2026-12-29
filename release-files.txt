@@ -2,6 +2,7 @@ README.md
 STAGE_2_UBUNTU_QUICKSTART.md
 STAGE_3_UBUNTU_QUICKSTART.md
 STAGE_4_UBUNTU_QUICKSTART.md
+STAGE_5_UBUNTU_QUICKSTART.md
 docs/adapters.md
 docs/catalog.md
 docs/imports.md
@@ -27,6 +28,7 @@ docs/stages/stage-4/qualification.md
 docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
 docs/stages/stage-4/warp.md
+docs/stages/stage-5/matrix.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -74,6 +76,8 @@ scripts/stage4/scene.py
 scripts/stage4/service_demo.py
 scripts/stage4/synthetic_tilts.py
 scripts/stage4/warp_demo.py
+scripts/stage5/check_scale.py
+scripts/stage5/inventory.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
 src/wedgetomo/__init__.py
@@ -87,6 +91,7 @@ src/wedgetomo/batches.py
 src/wedgetomo/bundle.py
 src/wedgetomo/calibration.py
 src/wedgetomo/canonical.py
+src/wedgetomo/capacity.py
 src/wedgetomo/catalog.py
 src/wedgetomo/checks.py
 src/wedgetomo/cli.py
@@ -203,6 +208,7 @@ src/wedgetomo/worker.py
 src/wedgetomo/workflow.py
 tests/conftest.py
 tests/entry_fixtures.py
+tests/fixtures/stage4-local.wtmd
 tests/science_fixtures.py
 tests/scientific.txt
 tests/test_adapters.py
@@ -239,6 +245,9 @@ tests/test_stage4_controls.py
 tests/test_stage4_geometry.py
 tests/test_stage4_mixed.py
 tests/test_stage4_scene.py
+tests/test_stage5_baseline.py
+tests/test_stage5_capacity.py
+tests/test_stage5_inventory.py
 tests/test_supervision.py
 tests/test_tilt_job.py
 tests/test_warp.py

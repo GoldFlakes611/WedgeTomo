@@ -1,0 +1,49 @@
+# Stage 5 · Ubuntu ingestion guide
+
+**Development build 0.5.0. Release review is pending.** The [0.4.0 quickstart](STAGE_4_UBUNTU_QUICKSTART.md) describes the previous accepted build. Keep its archive and your original projects. Do not run a development build on your only copy.
+
+## Check a local candidate
+
+Only use these commands once you have a separately verified Stage 5 archive and checksum. Extract to an empty directory outside the checkout. Use Python 3.12 and a new virtual environment. The example is the same pinned 0.3.0 P1 backup as in 0.4.0.
+
+~~~bash
+set -e
+sha256sum -c wedgetomo-0.5.0.tar.gz.sha256
+test ! -e wedgetomo-0.5.0
+tar -xzf wedgetomo-0.5.0.tar.gz
+cd wedgetomo-0.5.0
+sha256sum --check --quiet MANIFEST.sha256
+sha256sum --check --quiet docs/stages/stage-4/example.sha256
+python3.12 -m venv ../ingestion-env
+. ../ingestion-env/bin/activate
+python -m pip install -c requirements-tested.txt '.[test,detectors]'
+python -m pip check
+wedge --version
+wedge science matrix | diff -u docs/stages/stage-5/matrix.md -
+~~~
+
+## Inspect a frozen pair offline
+
+The example uses synthetic marker references and has no external pixels. No producer is required. Use an empty project name and keep the output until you finish inspection.
+
+~~~bash
+export WEDGE_HOME="$PWD/../ingestion-home"
+file=tests/fixtures/stage4-local.wtmd
+sha=814e2d157b9aee59377b5d4999d6631c28b78a0557f24b9f11e25a0d6290edc3
+wedge metadata validate "$file" --sha256 "$sha"
+wedge metadata inspect "$file" --series s2
+wedge project create ../receiver
+wedge metadata import "$file" --project ../receiver --sha256 "$sha" --preview
+wedge metadata import "$file" --project ../receiver --sha256 "$sha"
+wedge metadata project ../receiver
+~~~
+
+Expect two series, four distinct numerical blocks and three blocks for a single series. The excluded retake still contributes dose. The third series is missing. The preview reports storage in bytes. For a real transfer, add `--assets` with the source root to both import commands. Verified external files are copied to the receiver for independence. Without them the metadata remains inspectable. See the [metadata format](docs/stages/stage-4/metadata.md) and [native profile limits](docs/stages/stage-5/matrix.md).
+
+## Import capacity and recovery
+
+`storage` uses `wedge.import-space/1`. The estimated peak includes one private copy of each needed file and an allowance for metadata, logs, snapshots and database transactions. The staged assets become the retained assets by renaming one directory. Do not add the staged and retained counts. Shared bytes measure repeated references avoided. Physical allocation depends on the filesystem. A positive shortfall means that the transfer would cross the free-space reserve. Omit the assets for a metadata-only copy or choose a project with more space.
+
+The default disk and memory reserves are each 1024 MiB. Set `WEDGE_RESERVE_MIB` and `WEDGE_MEMORY_RESERVE_MIB` to positive integers in the worker environment to adjust them. Only one local metadata import per account and destination filesystem holds the writer reservation at a time. Capacity is checked again at launch and while copying. Insufficient headroom defers or stops the import. Recheck the source and rerun the preview when it changes.
+
+A stopped import has its own attempt. Check job status, reconcile an interrupted job and retry explicitly using the [recovery commands](docs/jobs.md). Keep the original snapshot and external files until the new publication verifies. Recovery uses the attempt's recorded staging directory identity. If cleanup fails, retain the reported path and correct the storage problem before reconciling again. Never delete shared project objects by hand.

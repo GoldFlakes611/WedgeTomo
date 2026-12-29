@@ -79,9 +79,13 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
-| H0 | [Replay in progress](../../../evidence/stage-5/H0/README.md) | 0/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
+| H0 | [Independent review in progress](../../../evidence/stage-5/H0/README.md) | 1/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
 | H1 | Planned | 0/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | Planned | 0/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | Planned | 0/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
 | H4 | Planned | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
 | H5 | Planned | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
+
+### H0 review history
+
+1. 29 December 2026, 06:48 UTC. Reviewer h0_first, 8273085657d687b2e122d02be9ac7d5c9161bd1d. [Full H0 assignment](../../../evidence/stage-5/H0/assignment1.md) and installed import controls. In progress.

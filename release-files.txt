@@ -295,6 +295,7 @@ tests/test_stage5_mrc.py
 tests/test_stage5_native.py
 tests/test_stage5_records.py
 tests/test_stage5_recovery.py
+tests/test_stage5_staging.py
 tests/test_stage5_tiff.py
 tests/test_stage5_transfer.py
 tests/test_supervision.py

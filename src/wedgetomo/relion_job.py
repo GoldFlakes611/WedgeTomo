@@ -33,18 +33,16 @@ def _stage(ctx: Execution, task: plan.Run, out: Writer) -> None:
     d = ctx.directory
     hashes = out.hashes[tilt_job.INPUT]
     for name, text in {**task.controls(), plan.LEDGER: task.ledger(hashes)}.items():
-        with (d / name).open("x", encoding="utf8") as f:
-            f.write(text)
+        ctx.control(name, text.encode("utf8"))
     with (d / tilt_job.INPUT).open("rb") as source:
         planes = pixelio.mrc_planes(source, cfg.frame.xy, len(hashes), cfg.frame.angpix)
         for i, (plane, sha) in enumerate(zip(planes, hashes, strict=True)):
             ctx.check()
             path = d / plan.name(i)
-            for verify in (False, True):
-                sections = pixelio.write_stack(
-                    path, cfg.frame.xy, 1, cfg.frame.angpix, (plane,), verify=verify
-                )
-                require(sections == (sha,), "changed aligned section for RELION")
+            sections = pixelio.write_stack(
+                path, cfg.frame.xy, 1, cfg.frame.angpix, (plane,), bind=ctx.bind_stack
+            )
+            require(sections == (sha,), "changed aligned section for RELION")
 
 
 def _inspect(
@@ -68,6 +66,7 @@ def execute(
     d = ctx.directory
     out = Writer(d, ctx.check)
     prepared = tilt_job.prepare(ctx.root, m, out)
+    ctx.expected[tilt_job.INPUT] = prepared.resources()[tilt_job.INPUT].sha256
     _stage(ctx, task, out)
     start = int(time.time())
     log = ctx.run()

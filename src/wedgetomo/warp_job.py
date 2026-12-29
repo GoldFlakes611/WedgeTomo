@@ -64,7 +64,9 @@ def _retire_staging(ctx: Execution, run: Run, hashes: list[list[str]]) -> None:
 
 
 def _external(ctx: Execution, m: s.Member, run: Run) -> tuple[Record, Record]:
-    hashes = warp_products.stage(ctx.root, m, run, ctx.directory, ctx.check)
+    hashes = warp_products.stage(
+        ctx.root, m, run, ctx.directory, ctx.check, bind=ctx.bind_stack
+    )
     log = ctx.run()
     archive, record, trace = run.native
     report = ctx.device_evidence[-1]

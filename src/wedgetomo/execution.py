@@ -1,5 +1,6 @@
 """Immutable process plans. Child processes run outside database transactions."""
 
+import hashlib
 import os
 import platform
 import shutil
@@ -22,6 +23,7 @@ from .storage import Record, digest, encode, one, regular, transaction, verified
 
 if TYPE_CHECKING:
     from .gpu_lease import Lease
+    from .pixelio import GeneratedStack
 
 
 def probe_plan(config: Config, attempt: str) -> Record:
@@ -86,6 +88,15 @@ class Execution:
     validated_output: str | None = None
     gpu: "Lease | None" = None
     device_evidence: list[Record] = field(default_factory=list)
+    expected: dict[str, "str | GeneratedStack"] = field(default_factory=dict)
+
+    def bind_stack(self, path: Path, stack: "GeneratedStack") -> None:
+        self.expected[path.relative_to(self.directory).as_posix()] = stack
+
+    def control(self, name: str, contents: bytes) -> None:
+        with (self.directory / name).open("xb") as output:
+            output.write(contents)
+        self.expected[name] = hashlib.sha256(contents).hexdigest()
 
     def log_text(self) -> str:
         return self.captured.decode(errors="replace")
@@ -113,7 +124,16 @@ class Execution:
             f"missing or unsafe {name}",
         )
         status = p.stat()
-        return status.st_ino, status.st_mtime_ns, status.st_ctime_ns, digest(p)
+        expected = self.expected.get(name)
+        if expected is None or isinstance(expected, str):
+            value = digest(p)
+            require(
+                expected is None or expected == value,
+                f"staged input changed before execution: {name}",
+            )
+        else:
+            value = expected.digest(p)
+        return status.st_ino, status.st_mtime_ns, status.st_ctime_ns, value
 
     def check_receipts(self) -> None:
         for name, receipt in self.receipts.items():
@@ -129,11 +149,10 @@ class Execution:
             state = one(db, "SELECT state FROM attempts WHERE id=?", self.attempt)[0]
             require(state == "running", "cancelled or superseded attempt")
 
-    def run(self, stdin: Path | None = None) -> str:
-        self.check()
-        argv = self.plan["commands"][self.index]
-        outputs = self.plan["outputs"][self.index]
-        self.check_receipts()
+    def _preflight(self) -> None:
+        # Previously seen files and new worker inputs must all still exist.
+        # Hash each one just once, including when advancing a multi-step job.
+        pending = self.receipts.keys() | self.expected.keys()
         for file in self.directory.rglob("*"):
             require(not file.is_symlink(), "unsafe staging symlink")
             name = file.relative_to(self.directory).as_posix()
@@ -143,6 +162,16 @@ class Execution:
                     self.receipts.setdefault(name, current) == current,
                     f"staged file changed before execution: {name}",
                 )
+                pending.discard(name)
+        if pending:
+            raise ValueError(f"missing staged input before execution: {min(pending)}")
+        self.expected.clear()
+
+    def run(self, stdin: Path | None = None) -> str:
+        self.check()
+        argv = self.plan["commands"][self.index]
+        outputs = self.plan["outputs"][self.index]
+        self._preflight()
         for name in outputs:
             require(not (self.directory / name).exists(), f"stale staged output {name}")
         self.index += 1

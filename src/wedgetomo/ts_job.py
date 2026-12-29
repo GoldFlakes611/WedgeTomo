@@ -55,15 +55,16 @@ def _stage(
             path = folder / "data" / alias
             with snapshot.open_asset(ctx.root, asset) as raw, path.open("xb") as out:
                 shutil.copyfileobj(raw, out)
-            require(digest(path) == asset.sha256, "changed staged tilt input")
-            staged.append(path.relative_to(ctx.directory).as_posix())
+            name = path.relative_to(ctx.directory).as_posix()
+            ctx.expected[name] = asset.sha256
+            staged.append(name)
     for name, raw_data in cfg.controls().items():
-        (folder / name).write_bytes(raw_data)
+        ctx.control("tilts/" + name, raw_data)
     if source:
         raw_data = ts_xml.transfer(source.xml, cfg, str((folder / "data").resolve()))
         ts_xml.geometry(raw_data, cfg, corrected=True)
-        (folder / "transferred.xml").write_bytes(raw_data)
-        (folder / "import.settings").write_bytes(source.settings)
+        ctx.control("tilts/transferred.xml", raw_data)
+        ctx.control("tilts/import.settings", source.settings)
     return staged
 
 

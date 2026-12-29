@@ -80,7 +80,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
 | H0 | [PASS](../../../evidence/stage-5/H0/README.md) | 1/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
-| H1 | [In progress](../../../evidence/stage-5/H1/protocol.md) | 0/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
+| H1 | [In review](../../../evidence/stage-5/H1/README.md) | 1/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | Planned | 0/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | Planned | 0/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
 | H4 | Planned | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
@@ -89,3 +89,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### H0 review history
 
 1. 29 December 2026, 06:48 UTC. Reviewer h0_first, 8273085657d687b2e122d02be9ac7d5c9161bd1d. [Full H0 assignment](../../../evidence/stage-5/H0/assignment1.md) and installed import controls. [PASS](../../../evidence/stage-5/H0/round-1/review.md). Both readers reproduced 69 export digests. The generated gain file differs from G8 while oriented pixels and acquisition records match. [Drift control](../../../evidence/stage-5/H0/recheck-gain.log).
+
+### H1 review history
+
+1. 29 December 2026, 07:22:55 UTC. Reviewer h1_first, e3f562fa44ca0827d741093ab9dbbfe95a35e1ad. [H1 assignment](../../../evidence/stage-5/H1/assignment1.md) covering numerical models, fields, legacy bytes, migration and recovery. [Review in progress](../../../evidence/stage-5/H1/round-1/).

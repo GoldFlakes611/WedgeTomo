@@ -236,3 +236,14 @@ def test_cleanup_failure_reports_owned_bytes_and_retries(
     assert not list((project / "runs").glob("*/incoming"))
     assert originals(portable) == before
     assert runner.run(project, 1, retry=True)["state"] == "succeeded"
+
+
+def test_json_reserves_memory_before_parsing(portable, project, monkeypatch):
+    source = portable.with_suffix(".json")
+    source.write_text(json.dumps(snapshot.read(portable).export()))
+    before = storage.digest(project / storage.DB)
+    monkeypatch.setattr(capacity, "memory", lambda: (128 * capacity.MIB, 0.0))
+    monkeypatch.setattr(snapshot, "from_export", lambda _: pytest.fail("parsed JSON"))
+    with pytest.raises(ValueError, match="memory headroom"):
+        transfer.ingest(project, source, source_format="json", preview=True)
+    assert before == storage.digest(project / storage.DB)

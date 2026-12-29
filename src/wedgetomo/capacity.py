@@ -98,6 +98,9 @@ class ImportBudget:
             short <= 0,
             f"insufficient disk space at {root}, short by {short} bytes including reserve",
         )
+        self.check_memory()
+
+    def check_memory(self) -> None:
         available, pressure = memory()
         require(
             available >= self.working_bytes + self.memory_reserve_bytes

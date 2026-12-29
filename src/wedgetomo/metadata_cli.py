@@ -8,6 +8,35 @@ from . import metadata, snapshot
 
 def add(parent: argparse.ArgumentParser) -> None:
     actions = parent.add_subparsers(dest="action", required=True)
+    fields = actions.add_parser("fields", help="search the scientific field dictionary")
+    fields.add_argument("text", nargs="?", default="")
+    fields.add_argument("--group")
+    fields.add_argument(
+        "--markdown", action="store_true", help="print the complete reference"
+    )
+    for action in ("field", "evaluate"):
+        query = actions.add_parser(
+            action, help="read a field or evaluate a named model offline"
+        )
+        query.add_argument(
+            "path", type=Path, help="job snapshot or project directory with --revision"
+        )
+        query.add_argument("--revision", help="use this immutable project revision")
+        query.add_argument("--series", required=True)
+        query.add_argument("--sha256", help="optional digest of the whole snapshot")
+        query.add_argument("--model", required=action == "evaluate")
+        if action == "field":
+            query.add_argument("key", help="field name from metadata fields")
+            query.add_argument("--view", help="view ID for a per-exposure field")
+        else:
+            query.add_argument(
+                "--at",
+                type=float,
+                nargs="+",
+                required=True,
+                help="coordinates in model order and units",
+            )
+            query.add_argument("--inverse", action="store_true")
     imp = actions.add_parser(
         "import",
         help="create a new validated revision, retaining the source identities",
@@ -19,11 +48,22 @@ def add(parent: argparse.ArgumentParser) -> None:
     )
     imp.add_argument("--sha256", help="trusted outer SHA-256")
     imp.add_argument("--preview", action="store_true")
+    imp.add_argument(
+        "--source-format",
+        choices=("wtmd", "json"),
+        default="wtmd",
+        help="original job snapshot or complete JSON export",
+    )
     for name in ("migrate", "recover", "project"):
         cmd = actions.add_parser(name)
         cmd.add_argument("root", type=Path)
         if name == "migrate":
             cmd.add_argument("--preview", action="store_true")
+            cmd.add_argument(
+                "--models",
+                action="store_true",
+                help="enable Stage 5 records, requiring 0.5.0 or newer to reopen",
+            )
         if name == "project":
             cmd.add_argument("--revision")
             cmd.add_argument("--series")
@@ -45,14 +85,49 @@ def add(parent: argparse.ArgumentParser) -> None:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.action == "fields":
+        from . import dictionary
+
+        if a.markdown:
+            if a.text or a.group:
+                raise ValueError("the Markdown reference includes every group")
+            return dictionary.markdown()
+        return dictionary.search(a.text, group=a.group).model_dump(mode="json")
+    if a.action in ("field", "evaluate"):
+        from . import inspection
+
+        if a.action == "field":
+            return inspection.field(
+                a.path,
+                a.series,
+                a.key,
+                view=a.view,
+                model_id=a.model,
+                revision=a.revision,
+                expected=a.sha256,
+            ).model_dump(mode="json")
+        return inspection.evaluate(
+            a.path,
+            a.series,
+            a.model,
+            tuple(a.at),
+            inverse=a.inverse,
+            revision=a.revision,
+            expected=a.sha256,
+        ).model_dump(mode="json")
     if a.action == "import":
         from .transfer import ingest
 
         return ingest(
-            a.project, a.file, assets=a.assets, expected=a.sha256, preview=a.preview
+            a.project,
+            a.file,
+            assets=a.assets,
+            expected=a.sha256,
+            preview=a.preview,
+            source_format=a.source_format,
         )
     if a.action == "migrate":
-        return metadata.migrate(a.root, preview=a.preview)
+        return metadata.migrate(a.root, preview=a.preview, models=a.models)
     if a.action == "recover":
         return metadata.inspect(a.root, recover=True)
     if a.action == "project":

@@ -98,6 +98,7 @@ class Transfer(Record):
     trusted_digest: bool
     assets: Name | None
     inventory_sha256: Sha
+    source_format: Literal["wtmd", "json"] = "wtmd"
 
 
 class Exclude(Record):

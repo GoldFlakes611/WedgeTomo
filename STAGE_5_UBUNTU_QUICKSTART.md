@@ -40,6 +40,10 @@ wedge metadata project ../receiver
 
 Expect two series, four distinct numerical blocks and three blocks for a single series. The excluded retake still contributes dose. The third series is missing. The preview reports storage in bytes. For a real transfer, add `--assets` with the source root to both import commands. Verified external files are copied to the receiver for independence. Without them the metadata remains inspectable. See the [metadata format](docs/stages/stage-4/metadata.md) and [native profile limits](docs/stages/stage-5/matrix.md).
 
+## Explore an alignment and upgrade a copy
+
+Use the [field dictionary](docs/stages/stage-5/fields.md) to locate dose, acquisition, correction and model records. The [model guide](docs/stages/stage-5/models.md) walks through the quadratic alignment of a second synthetic job and checks its physical mapping with a standalone reader. Follow the [migration and rollback procedure](docs/stages/stage-5/migration.md) before publishing new models into an existing project. It also covers full JSON transfer without any original project database.
+
 ## Import capacity and recovery
 
 `storage` uses `wedge.import-space/1`. The estimated peak includes one private copy of each needed file and an allowance for metadata, logs, snapshots and database transactions. The staged assets become the retained assets by renaming one directory. Do not add the staged and retained counts. Shared bytes measure repeated references avoided. Physical allocation depends on the filesystem. A positive shortfall means that the transfer would cross the free-space reserve. Omit the assets for a metadata-only copy or choose a project with more space.

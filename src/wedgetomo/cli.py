@@ -235,6 +235,23 @@ def main() -> int:
                 ).model_dump_json(),
                 file=sys.stderr,
             )
+        elif args.command == "metadata" and args.action in (
+            "field",
+            "fields",
+            "evaluate",
+            "import",
+        ):
+            code = (
+                "STORAGE_ERROR"
+                if isinstance(e, (OSError, sqlite3.Error))
+                else "INVALID_INPUT"
+            )
+            print(
+                json.dumps(
+                    {"format": "wedge.metadata-error/1", "code": code, "error": str(e)}
+                ),
+                file=sys.stderr,
+            )
         else:
             print(json.dumps({"error": str(e)}), file=sys.stderr)
         return 1

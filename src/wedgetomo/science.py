@@ -4,15 +4,21 @@ import math
 import re
 from collections.abc import Mapping as Index
 from datetime import datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from . import bundle, calibration, falcon, intake_contract, mdoc
 from .fields import ArraySpec, Block, Detector, Dimension, Mapping, projection
 from .geometry import Point, require
 from .maps import Density
 from .measured import Angle, Asset, Name, Pair, Positive, Record, Sha, Size, Transform
+from .model_record import ModelSet
 
 Identity = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Index0 = Annotated[int, Field(ge=0, lt=2**31)]
@@ -564,7 +570,8 @@ class Unlocated(Record):
 class Member(Record):
     """One isolated series, or one explicitly unlinked map or legacy record."""
 
-    schema_id: Literal["wedge.series/1"] = "wedge.series/1"
+    schema_id: Literal["wedge.series/1", "wedge.series/2"] = "wedge.series/1"
+    models: ModelSet | None = None
     series: Name
     stage: Literal[
         "acquisition",
@@ -604,6 +611,16 @@ class Member(Record):
         "xyz-right-handed,tilt-y-positive-z-to-x"
     )
 
+    @model_serializer(mode="wrap")
+    def _portable_record(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # /1 has no models key, including in canonical bytes or JSON exports.
+        encoded: dict[str, Any] = handler(self)
+        if self.models is None:
+            encoded.pop("models", None)
+        return encoded
+
     @property
     def included(self) -> tuple[str, ...]:
         return self.projection_ids or tuple(
@@ -622,6 +639,8 @@ class Member(Record):
 
     def block_ids(self) -> tuple[str, ...]:
         ids = {t.block for t in self.tracks}
+        if self.models:
+            ids.update(key for model in self.models.items for key in model.arrays)
         for view in self.views:
             if view.transform and view.transform.local:
                 ids.add(view.transform.local.block)
@@ -631,6 +650,9 @@ class Member(Record):
 
     def check_blocks(self, blocks: Index[str, Block]) -> bundle.Bundle | None:
         require(all(k in blocks for k in self.block_ids()), "missing scientific block")
+        if self.models:
+            for model in self.models.items:
+                model.check(blocks)
         for t in self.tracks:
             t.check(blocks[t.block])
         for view in self.views:
@@ -645,6 +667,12 @@ class Member(Record):
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
+        require(
+            (self.models is not None) == (self.schema_id == "wedge.series/2"),
+            "advanced model and series versions disagree",
+        )
+        if self.models:
+            self.models.check(self)
         _unique(self.projection_ids, "projection identity")
         require(
             set(self.included) == {v.id for v in self.views if v.exclusion is None},

@@ -232,6 +232,10 @@ def compare(root: Path, series: str, left: str, right: str) -> Compared:
             graph.verify(rid)
         x_data, y_data = (metadata.load(db, rid, series) for rid in (left, right))
         a, b = x_data.members[series], y_data.members[series]
+        require(
+            not (a.models or b.models),
+            "compare the named models with the physical evaluator before comparing fits",
+        )
         stale = [
             name
             for name, m in (("left", a), ("right", b))

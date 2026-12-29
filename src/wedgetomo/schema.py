@@ -151,7 +151,7 @@ QUEUE = (
 def enroll(db: sqlite3.Connection) -> None:
     """Run in the coordinator's transaction after checking exclusive ownership."""
     version = version_number(db)
-    if version in (VERSION, VERSION + METADATA_OFFSET):
+    if version in (VERSION, VERSION + METADATA_OFFSET, MODELS_VERSION):
         for statement in QUEUE:
             db.execute(statement)
         db.execute(f"PRAGMA user_version={version + 1}")
@@ -164,6 +164,8 @@ def managed(db: sqlite3.Connection) -> bool:
             MANAGED_VERSION,
             SCHEDULED_VERSION,
             MANAGED_VERSION + METADATA_OFFSET,
+            SCHEDULED_VERSION + METADATA_OFFSET,
+            MANAGED_VERSION + METADATA_OFFSET + MODELS_OFFSET,
             LAST_VERSION,
         )
     )
@@ -276,7 +278,11 @@ BATCH = (
 
 
 def scheduled(db: sqlite3.Connection) -> bool:
-    return bool(version_number(db) in (SCHEDULED_VERSION, LAST_VERSION))
+    return version_number(db) in (
+        SCHEDULED_VERSION,
+        SCHEDULED_VERSION + METADATA_OFFSET,
+        LAST_VERSION,
+    )
 
 
 def enable_batches(db: sqlite3.Connection) -> None:
@@ -340,7 +346,12 @@ def boundary(db: sqlite3.Connection, job: int) -> int:
 # Versions 6, 7 and 8 retain the exact scheduling state of versions 3, 4 and 5.
 # A pre-metadata writer must refuse a project once it owns these records.
 METADATA_OFFSET = 3
-LAST_VERSION = SCHEDULED_VERSION + METADATA_OFFSET
+# 9, 10 and 11 mark the first projects that may own /2 member records.
+# Keep identical tables, IDs and scheduling state. Older writers then refuse
+# to open the project instead of discarding a model they do not understand.
+MODELS_OFFSET = 3
+MODELS_VERSION = VERSION + METADATA_OFFSET + MODELS_OFFSET
+LAST_VERSION = SCHEDULED_VERSION + METADATA_OFFSET + MODELS_OFFSET
 METADATA = (
     """CREATE TABLE science_jobs(
         revision TEXT PRIMARY KEY NOT NULL REFERENCES revisions(id),
@@ -401,3 +412,14 @@ def enable_metadata(db: sqlite3.Connection) -> None:
     for sql in METADATA:
         db.execute(sql)
     db.execute(f"PRAGMA user_version={version + METADATA_OFFSET}")
+
+
+def has_models(db: sqlite3.Connection) -> bool:
+    return MODELS_VERSION <= version_number(db) <= LAST_VERSION
+
+
+def enable_models(db: sqlite3.Connection) -> None:
+    if not db.in_transaction or not has_metadata(db):
+        raise ValueError("model migration requires a project transaction with metadata")
+    if not has_models(db):
+        db.execute(f"PRAGMA user_version={version_number(db) + MODELS_OFFSET}")

@@ -55,10 +55,14 @@ def _preview(d: Record) -> str:
         ("override", "Override"),
         ("sampling_source", "Sampling source"),
         ("members", "Members"),
+        ("requires_models", "New model schema"),
         ("eligibility", "Output eligibility"),
     ):
         if key in data:
             rows[label] = data[key]
+
+    if "storage" in d:
+        rows["Storage (bytes)"] = d["storage"]
 
     def summarize(settings: Record) -> Record:
         values = dict(settings)
@@ -138,6 +142,8 @@ def _science(d: Record) -> str:
 
 def render(a: argparse.Namespace, result: object) -> str:
     action = getattr(a, "action", None)
+    if a.command == "metadata" and action == "fields" and getattr(a, "markdown", False):
+        return str(result).rstrip("\n")
     if a.command == "science":
         if action == "matrix":
             return str(result).rstrip("\n")

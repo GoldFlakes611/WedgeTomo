@@ -8,10 +8,21 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from . import folders, schema, snapshot
+from .fields import Block
 from .geometry import require
 from .science import Member, Source
 from .snapshot import Header, Snapshot, canonical, fingerprint, parse
-from .storage import Record, digest, integrity, one, regular, sync_dir, transaction, uid
+from .storage import (
+    ACTIVE,
+    Record,
+    digest,
+    integrity,
+    one,
+    regular,
+    sync_dir,
+    transaction,
+    uid,
+)
 
 
 def _views(revision: str, member: Member) -> list[tuple[object, ...]]:
@@ -42,10 +53,10 @@ def _identity(db: sqlite3.Connection, revision: str) -> Source:
     )
 
 
-def load(
-    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None = None
-) -> Snapshot:
-    """Materialize the authoritative values without reading an exported file."""
+def _documents(
+    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None
+) -> tuple[Header, dict[str, Member]]:
+    """Read and cross-check the indexed documents without loading arrays."""
     require(schema.has_metadata(db), "project has no canonical metadata yet")
     row = one(db, "SELECT * FROM science_jobs WHERE revision=?", revision)
     doc = row["header"]
@@ -62,7 +73,6 @@ def load(
 
     check_links(db, header.provenance)
     members = {}
-    blocks = {}
     sql = "SELECT * FROM science_members WHERE revision=?"
     rows: Iterable[sqlite3.Row]
     if series is None:
@@ -99,10 +109,34 @@ def load(
             tuple(r[0] for r in refs) == member.block_ids(), "inconsistent array index"
         )
         members[name] = member
+    return header, members
+
+
+def _array(db: sqlite3.Connection, key: str) -> Block:
+    stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
+    return snapshot.read_block(key, stored["spec"], stored["data"])
+
+
+def select(
+    db: sqlite3.Connection, revision: str, series: str, *, model_id: str | None = None
+) -> snapshot.Selected:
+    header, members = _documents(db, revision, series)
+    require(series in members, "unknown metadata series")
+    return snapshot.Selected.collect(
+        header, members[series], model_id, lambda key: _array(db, key)
+    )
+
+
+def load(
+    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None = None
+) -> Snapshot:
+    """Materialize the authoritative values without reading an exported file."""
+    header, members = _documents(db, revision, series)
+    blocks = {}
+    for member in members.values():
         for key in member.block_ids():
             if key not in blocks:
-                stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
-                blocks[key] = snapshot.read_block(key, stored["spec"], stored["data"])
+                blocks[key] = _array(db, key)
     return Snapshot.restore(header, members, blocks, series)
 
 
@@ -138,6 +172,8 @@ def _stage(root: Path, revision: str) -> Path:
 def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
     """Insert into the same transaction as the revision. Re-read before encoding."""
     data.validate()
+    if any(m.models is not None for m in data.members.values()):
+        schema.enable_models(db)
     head = data.header
     provenance = head.provenance
     source = provenance.source
@@ -317,7 +353,8 @@ def activate(root: Path, db: sqlite3.Connection) -> None:
     integrity(db)
 
 
-def migrate(root: Path, *, preview: bool = False) -> Record:
+def migrate(root: Path, *, preview: bool = False, models: bool = False) -> Record:
+    """Explicitly opt in to /2 writers without rewriting a /1 publication."""
     root = root.resolve(strict=True)
     with transaction(root, reading=preview) as db:
         initial = schema.version_number(db)
@@ -328,8 +365,32 @@ def migrate(root: Path, *, preview: bool = False) -> Record:
             db,
             "SELECT count(*) FROM revisions WHERE attempt IS NOT NULL AND kind!='probe'",
         )[0]
+        if models and not schema.has_models(db):
+            require(
+                not db.execute(
+                    f"SELECT 1 FROM attempts WHERE {ACTIVE} LIMIT 1"
+                ).fetchone(),
+                "active attempts, reconcile before upgrading",
+            )
+            schema.require_empty_queue(db)
+            if schema.has_metadata(db):
+                # A one-time pre-upgrade audit of metadata. Bulk image content
+                # is independent of a writer-version transition.
+                check(db)
+                for item in listing(root, db):
+                    require(
+                        item["state"] == "verified",
+                        f"restore {item['state']} snapshot {item['path']} before upgrading",
+                    )
+            target += schema.MODELS_OFFSET
         if not preview:
             activate(root, db)
+            if models:
+                schema.enable_models(db)
+                require(
+                    schema.version_number(db) == target,
+                    "model migration did not complete",
+                )
         return {
             "preview": preview,
             "from": initial,

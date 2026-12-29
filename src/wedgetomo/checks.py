@@ -346,6 +346,20 @@ class Conversion:
         m = self.member
         profile = self.profile
         op = profile.operation
+        if m.models:
+            unsupported = [model.id for model in m.models.items if not model.known]
+            self.add(
+                "UNKNOWN_MODEL_REVISION" if unsupported else "MODEL_NOT_REPRESENTABLE",
+                "unverified" if unsupported else "unsupported",
+                "models",
+                "The selected operation cannot preserve or evaluate the full model set.",
+                "Inspect the named models and use the physical model evaluator for supported revisions.",
+                values={
+                    "models": [model.id for model in m.models.items],
+                    "unknown": unsupported,
+                },
+            )
+            return
         selected_pixels = selected_branches(m, op)
         branches = set(selected_pixels.values())
         applied = applied_to(m, selected_pixels)

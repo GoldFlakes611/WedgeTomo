@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
 from . import capacity, catalog, jobs, metadata, runner, snapshot
 from .execution import Execution, Payload, Product
@@ -111,6 +112,13 @@ def _intake(
         ts_job.check(root, data, present, measurements)
 
 
+def _source(path: Path, source_format: str, expected: str | None) -> snapshot.Snapshot:
+    if source_format == "json":
+        return snapshot.read_json(path, expected=expected)
+    require(source_format == "wtmd", "unsupported metadata input format")
+    return snapshot.read(path, expected=expected)
+
+
 def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
     options = Transfer.model_validate(c.parameters)
     source = Path(options.source)
@@ -119,7 +127,7 @@ def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
         source.is_absolute() and (root is None or root.is_absolute()),
         "expected absolute transfer source",
     )
-    data = snapshot.read(source, expected=options.sha256)
+    data = _source(source, options.source_format, options.sha256)
     bindings = _bindings(data, root)
     # Pre-0.5 saved requests keep their original assignment of roles.
     shared = _shared(data, bindings)
@@ -151,6 +159,11 @@ def _product(
         "kind": "metadata-import",
         "metadata": {
             "source_profile": data.header.format,
+            **(
+                {"requires_models": True}
+                if any(m.models for m in data.members.values())
+                else {}
+            ),
             "origin": provenance.source.model_dump(mode="json"),
             "source_sha256": receipt,
             "members": [
@@ -331,7 +344,7 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     # Planning verified the current inputs. Reuse the fixed assignment during
     # copying. Compare the staged hashes with the source again at publication.
     options = Transfer.model_validate(c.parameters)
-    data = snapshot.read(Path(options.source), expected=options.sha256)
+    data = _source(Path(options.source), options.source_format, options.sha256)
     bindings = ctx.plan["product"]["metadata"]["bindings"]
     stage = ctx.directory / "incoming"
     _owned(stage, ctx.plan["import_owner"])
@@ -413,10 +426,11 @@ def ingest(
     assets: Path | None = None,
     expected: str | None = None,
     preview: bool = False,
+    source_format: Literal["wtmd", "json"] = "wtmd",
 ) -> Record:
     file = file.absolute()
     root = assets.absolute() if assets is not None else None
-    data = snapshot.read(file, expected=expected)
+    data = _source(file, source_format, expected)
     receipt = expected if expected is not None else digest(file)
     bound = _shared(data, _bindings(data, root))
     budget = _budget(file, root, data, bound)
@@ -435,6 +449,7 @@ def ingest(
     inventory = snapshot.fingerprint(encode(bound))
     options = Transfer(
         source=str(file),
+        source_format=source_format,
         sha256=receipt,
         trusted_digest=expected is not None,
         assets=str(root) if root is not None else None,

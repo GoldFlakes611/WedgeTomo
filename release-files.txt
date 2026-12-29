@@ -28,7 +28,10 @@ docs/stages/stage-4/qualification.md
 docs/stages/stage-4/services.md
 docs/stages/stage-4/verification.md
 docs/stages/stage-4/warp.md
+docs/stages/stage-5/fields.md
 docs/stages/stage-5/matrix.md
+docs/stages/stage-5/migration.md
+docs/stages/stage-5/models.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -78,6 +81,7 @@ scripts/stage4/synthetic_tilts.py
 scripts/stage4/warp_demo.py
 scripts/stage5/check_scale.py
 scripts/stage5/inventory.py
+scripts/stage5/read_model.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
 src/wedgetomo/__init__.py
@@ -101,6 +105,7 @@ src/wedgetomo/cuda_events.py
 src/wedgetomo/density.py
 src/wedgetomo/device.py
 src/wedgetomo/diagnostics.py
+src/wedgetomo/dictionary.py
 src/wedgetomo/dispatch.py
 src/wedgetomo/dispatch_files.py
 src/wedgetomo/entry.py
@@ -126,11 +131,13 @@ src/wedgetomo/gpu_run.py
 src/wedgetomo/image_products.py
 src/wedgetomo/image_steps.py
 src/wedgetomo/imports.py
+src/wedgetomo/inspection.py
 src/wedgetomo/intake.py
 src/wedgetomo/intake_cli.py
 src/wedgetomo/intake_contract.py
 src/wedgetomo/intake_pixels.py
 src/wedgetomo/intake_records.py
+src/wedgetomo/interpolation.py
 src/wedgetomo/job_cli.py
 src/wedgetomo/jobs.py
 src/wedgetomo/lane.py
@@ -149,6 +156,8 @@ src/wedgetomo/measured_density.py
 src/wedgetomo/measured_readers.py
 src/wedgetomo/metadata.py
 src/wedgetomo/metadata_cli.py
+src/wedgetomo/model_record.py
+src/wedgetomo/models.py
 src/wedgetomo/native.py
 src/wedgetomo/operations.py
 src/wedgetomo/patch_metrics.py
@@ -209,6 +218,8 @@ src/wedgetomo/workflow.py
 tests/conftest.py
 tests/entry_fixtures.py
 tests/fixtures/stage4-local.wtmd
+tests/fixtures/stage5-refined.wtmd
+tests/model_fixtures.py
 tests/science_fixtures.py
 tests/scientific.txt
 tests/test_adapters.py
@@ -247,7 +258,11 @@ tests/test_stage4_mixed.py
 tests/test_stage4_scene.py
 tests/test_stage5_baseline.py
 tests/test_stage5_capacity.py
+tests/test_stage5_inspection.py
+tests/test_stage5_interpolation.py
 tests/test_stage5_inventory.py
+tests/test_stage5_models.py
+tests/test_stage5_records.py
 tests/test_supervision.py
 tests/test_tilt_job.py
 tests/test_warp.py

@@ -83,8 +83,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | H1 | [PASS](../../../evidence/stage-5/H1/round-2/review.md) | 2/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | [PASS](../../../evidence/stage-5/H2/round-2/review.md) | 2/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | [PASS](../../../evidence/stage-5/H3/round-2/review.md) | 2/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
-| H4 | [In progress](../../../evidence/stage-5/H4/README.md) | 1/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
-| H5 | Planned | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
+| H4 | [PASS](../../../evidence/stage-5/H4/round-2/review.md) | 2/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
+| H5 | [In progress](../../../evidence/stage-5/H5/protocol.md) | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
 
 ### H0 review history
 
@@ -108,3 +108,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### H4 review history
 
 1. 29 December 2026, 11:07 UTC. Reviewer h4_first on 77a0d949c2ba218add4d3ba113259601ab84415a. [Full H4 assignment](../../../evidence/stage-5/H4/assignment1.md) for transfers, identity, relinking, recovery, offline models and QC, staged input verification, native reuse and resource checks. [FAIL](../../../evidence/stage-5/H4/round-1/review.md). A revised IMOD transform published without its earlier revision when the new ledger moved up one directory and referred to the same sidecars with a common prefix.
+2. 29 December 2026, 11:18 UTC. Reviewer h4_second on eb712f4cc84c4c03f322da43bd292ae257ee1266. [Focused review](../../../evidence/stage-5/H4/assignment2.md) of [same-path ancestry and transfer regressions](../../../evidence/stage-5/H4/fix1.md). [PASS](../../../evidence/stage-5/H4/round-2/review.md). Both layouts require the parent. Six exports, 152 coordinates and 36 focused tests passed.

@@ -65,8 +65,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
 | 6A | PASS | 2/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
-| 6B | In progress | 0/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
-| 6C | Planned | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
+| 6B | PASS | 1/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
+| 6C | In progress | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
 | 6D | Planned | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
 | 6E | Planned | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
 | 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
@@ -75,3 +75,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 1. Started 2026-12-29 21:12 UTC, 2726baa, six_a_first. [Catalog, validation, installed previews and replay](../../../evidence/stage-6/6A/assignment1.md). [Evidence](../../../evidence/stage-6/6A/README.md) and [independent report](../../../evidence/stage-6/6A/round-1/review.md). **FAIL**. Warp group exposure override predicted seven groups where the native settings writer recorded eight. Other checks passed.
 2. Started 2026-12-29 21:23 UTC, 031d836, six_a_second. [Warp grouping, target sampling, affected checks and prior results](../../../evidence/stage-6/6A/assignment2.md). [Independent report](../../../evidence/stage-6/6A/round-2/review.md). **PASS**. Ten paired checks matched and 13 invalid inputs were refused. Earlier unchanged evidence retained.
+
+### 6B rounds
+
+1. Started 2026-12-29 22:05 UTC, 799796d, six_b_first. [IMOD parameter delivery, tracking, local models, optics, recovery and reconstruction](../../../evidence/stage-6/6B/assignment1.md). [Evidence](../../../evidence/stage-6/6B/README.md) and [independent report](../../../evidence/stage-6/6B/round-1/review.md). **PASS**. All 707 stable fields delivered. Both measured full-bandwidth and narrower-taper GPU discrepancies retained. Only the reduced-bandwidth preparation passed.

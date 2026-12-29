@@ -771,3 +771,7 @@ A fitting program can return success after changing a requested scan. A narrow m
 ### 6B · Preserve the bandwidth boundary on the measured GPU case
 
 The [three full-lattice repeats](../../evidence/stage-6/6B/tilt1/bandwidth.json) reproduced the two failing peaks and the passing filtered preparation on the same hardware. The endpoint and interpolation diagnostics do not isolate a single cause. Preserve the existing CPU alternative and the explicit low-pass revision. Keep the failures visible and avoid changing pixels automatically for a performance target.
+
+### 6C research · AreTomo3 2.2.2 documents the optical bypass
+
+The [official 2.2.2 release notes](https://github.com/czimaginginstitute/AreTomo3/releases/tag/v2.2.2) clarify a gap in the 2.2.0 manual and executable help used in 6A. Zero voltage is an explicit request to skip CTF estimation and correction. The [release source](https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49) checks for zero kV or zero Cs before estimating. The command parser initializes voltage to zero despite the built-in help listing 300. Specify the true voltage explicitly for fitting. Keep the approved bypass confined to the historical comparison, where it remains a processing flag. Record true calibration separately and compare actual CTF activity on both routes. [Retrieved reference](../../evidence/stage-6/6C/at-prep/ref1.log) identifies the version and source hashes.

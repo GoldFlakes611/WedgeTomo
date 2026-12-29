@@ -38,6 +38,8 @@ wedge science settings draft.json
 
 The canonical output name is `output`. The derived base-two binning exponent is 1. Supplying `bin` too is an error. Use JSON numbers, booleans and arrays for numeric values, switches and lists. Repeated options take an array of occurrences. Provide paths as individual strings. The offline draft checks types, listed numeric constraints, some command interactions and aliases. It never opens a named input, parses a shell string or starts a job. Review remaining dependencies and file-dependent limits in the result. Defaults describe the native baseline before overrides. `executable` is always false. For processing, choose a qualified profile and its typed parameters below.
 
+For EER, a positive `eer_groupexposure` overrides `eer_ngroups`. Supply a positive total `exposure` in e⁻/Å². WarpTools divides two double-precision numbers and rounds up. In this build 2.1 divided by 0.3 is just over seven, so the effective group count is **eight**. The settings XML stores −8. An exact group count still requires checking that every original frame is included before using a grouping.
+
 ## Try a synthetic project
 
 Run from the extracted source tree in an installed environment. This creates one small project with two synthetic alignments and no detector images. Use an empty location. Preserve the printed directory if you want to inspect the results later.

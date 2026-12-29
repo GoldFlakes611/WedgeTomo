@@ -1,7 +1,6 @@
 """Offline type checks for native option drafts, separate from project eligibility."""
 
 import math
-from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import Field, JsonValue
@@ -81,18 +80,19 @@ def _interactions(
                     "angpix" in values and "bin" not in values,
                     "bin_angpix requires angpix and excludes bin",
                 )
-                derived["bin"] = math.log2(values["bin_angpix"]) - math.log2(
-                    values["angpix"]
-                )
+                ratio = float(values["bin_angpix"]) / float(values["angpix"])
+                require(0 < ratio < math.inf, "unsupported target sampling ratio")
+                derived["bin"] = math.log2(ratio)
             if "eer_groupexposure" in values:
                 require(
                     values.get("exposure", 0) > 0,
                     "supply positive movie exposure for dose grouping",
                 )
-                derived["eer_ngroups"] = math.ceil(
-                    Decimal(str(values["exposure"]))
-                    / Decimal(str(values["eer_groupexposure"]))
-                )
+                # CreateSettings.cs:228 uses double division before Math.Ceiling.
+                # At the boundary, 2.1 / 0.3 is just above seven on this build.
+                groups = float(values["exposure"]) / float(values["eer_groupexposure"])
+                require(0 < groups <= 2**31 - 1, "EER group count outside native range")
+                derived["eer_ngroups"] = math.ceil(groups)
             elif "eer_ngroups" in values:
                 require(values["eer_ngroups"] != 0, "EER group count cannot be zero")
         if tool in ("fs_ctf", "fs_motion_and_ctf"):

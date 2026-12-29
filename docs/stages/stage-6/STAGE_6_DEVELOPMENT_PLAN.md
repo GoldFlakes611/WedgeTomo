@@ -64,9 +64,13 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
-| 6A | In progress | 0/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
+| 6A | Correcting F1 | 1/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
 | 6B | Planned | 0/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
 | 6C | Planned | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
 | 6D | Planned | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
 | 6E | Planned | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
 | 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
+
+### 6A rounds
+
+1. Started 2026-12-29 21:12 UTC, 2726baa, six_a_first. [Catalog, validation, installed previews and replay](../../../evidence/stage-6/6A/assignment1.md). [Evidence](../../../evidence/stage-6/6A/README.md) and [independent report](../../../evidence/stage-6/6A/round-1/review.md). **FAIL**. Warp group exposure override predicted seven groups where the native settings writer recorded eight. Other checks passed.

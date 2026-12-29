@@ -124,12 +124,39 @@ def test_draft_alias_resolution_and_implicit_overrides(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "dose,group,expected",
+    [(2.1, 0.3, 8), (2.0999999999999996, 0.3, 7), (6.1, 1.5, 5), (4, 0.5, 8)],
+)
+def test_eer_group_count_matches_create_settings(tmp_path, dose, group, expected):
+    # Pinned CreateSettings.cs uses two doubles before taking the ceiling.
+    request = draft(
+        "WarpTools",
+        "create_settings",
+        angpix=1.7,
+        bin_angpix=3.4,
+        exposure=dose,
+        eer_ngroups=9,
+        eer_groupexposure=group,
+    )
+    path = tmp_path / "grouping.json"
+    path.write_text(request.model_dump_json())
+    result = settings.validate(request)
+    assert result.derived == {"bin": 1.0, "eer_ngroups": expected}
+    assert result.canonical["eer_ngroups"] == 9
+    assert cli("settings", path) == result.model_dump(mode="json")
+    assert result.executable is False
+
+
+@pytest.mark.parametrize(
     "tool,options",
     [
         ("create_settings", {"bin": 0, "bin_angpix": 4.0, "angpix": 2.0}),
         ("create_settings", {"bin_angpix": 3.2}),
         ("create_settings", {"angpix": False}),
         ("create_settings", {"eer_ngroups": 0}),
+        ("create_settings", {"eer_groupexposure": 0, "exposure": 2.1}),
+        ("create_settings", {"eer_groupexposure": 1e-10, "exposure": 2.1}),
+        ("create_settings", {"eer_groupexposure": 1e-320, "exposure": 2.1}),
         ("create_settings", {"eer_groupexposure": 1, "exposure": -0.2}),
         ("create_settings", {"o": "one", "output": "two"}),
         ("fs_ctf", {"grid": [1, 1, 2]}),

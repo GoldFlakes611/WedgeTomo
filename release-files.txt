@@ -185,6 +185,7 @@ src/wedgetomo/patch_report.py
 src/wedgetomo/patches.py
 src/wedgetomo/pixelio.py
 src/wedgetomo/placement.py
+src/wedgetomo/preview_cache.py
 src/wedgetomo/process_guard.py
 src/wedgetomo/processing.py
 src/wedgetomo/profiles.py
@@ -296,6 +297,7 @@ tests/test_stage5_models.py
 tests/test_stage5_mrc.py
 tests/test_stage5_native.py
 tests/test_stage5_process_space.py
+tests/test_stage5_queries.py
 tests/test_stage5_records.py
 tests/test_stage5_recovery.py
 tests/test_stage5_staging.py

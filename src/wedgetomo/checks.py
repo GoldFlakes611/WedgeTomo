@@ -8,7 +8,16 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, job_budget, metadata, profiles, schema, snapshot
+from . import (
+    catalog,
+    job_budget,
+    metadata,
+    preview_cache,
+    profiles,
+    schema,
+    snapshot,
+    storage,
+)
 from .geometry import require
 from .profiles import Profile, Runtime
 from .requests import POSTCHECKS, Assessment, Finding, Preview, Request, Target, receipt
@@ -34,6 +43,7 @@ class Graph:
     hashes: dict[str, str] = field(default_factory=dict)
     bindings: dict[str, str] = field(default_factory=dict)
     checked: dict[tuple[str, str], str] = field(default_factory=dict)
+    query: preview_cache.Query | None = None
 
     def verify(self, revision: str) -> str:
         """Walk immutable project edges, including secondary roles, exactly once."""
@@ -139,6 +149,10 @@ class Graph:
             return "unmanaged"
         key = (asset.path, asset.sha256)
         if key not in self.checked:
+            if self.query is not None:
+                stamp = storage.version(storage.location(root, row))
+                if stamp is not None:
+                    self.query.observed[asset.path] = stamp
             state = availability(root, row)
             self.checked[key] = "verified" if state == "available" else state
         return self.checked[key]
@@ -643,6 +657,11 @@ def evaluate(
 ) -> Assessment:
     rid = target.pins[profile.role]
     digests = {profile.role: graph.verify(rid)}
+    key = ""
+    if graph.query is not None and costs is not None:
+        key = graph.query.key(target, graph.bindings[rid])
+        if prior := graph.query.lookup(key, costs):
+            return prior
     data = metadata.load(graph.db, rid, target.series)
     member = data.members[target.series]
     test = Conversion(profile, member, data, target)
@@ -733,7 +752,10 @@ def evaluate(
             report,
         ]
     )
-    return Assessment.model_validate({**report, "receipt": identity})
+    result = Assessment.model_validate({**report, "receipt": identity})
+    if graph.query is not None and costs is not None and result.eligible:
+        graph.query.remember(key, member, result, costs.rows[member.series])
+    return result
 
 
 def latest(db: sqlite3.Connection, name: str, purpose: str = "selection") -> str | None:
@@ -773,12 +795,15 @@ def assess(
     request: Request,
     *,
     selected: list[str] | None = None,
+    routine: bool = False,
 ) -> Preview:
     request = Request.model_validate(request.model_dump(warnings=False))
     profile = profiles.get(request.profile)
     runtime = profiles.runtime(profile)
     params = profile.parameters(request.parameters)
     graph = Graph(db)
+    if routine:
+        graph.query = preview_cache.Query.begin(root, request, profile, runtime)
     selection, inputs = targets(graph, request, profile)
     costs = job_budget.Costs()
     subset = set(selected) if selected is not None else None
@@ -830,4 +855,4 @@ def assess(
 def preview(root: Path, request: Request) -> Preview:
     root = root.resolve(strict=True)
     with transaction(root, reading=True) as db:
-        return assess(root, db, request)
+        return assess(root, db, request, routine=True)

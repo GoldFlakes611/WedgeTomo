@@ -287,13 +287,13 @@ def identify(item: Binary) -> FileIdentity:
             return FileIdentity(name=item.name, sha256=None, state="missing")
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError("unusable executable")
-        value = digest(path)
+        value = _binary_digest(path)
         return FileIdentity(
             name=item.name,
             sha256=value,
             state="verified" if value == item.sha256 else "different-build",
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return FileIdentity(name=item.name, sha256=None, state="unusable")
 
 

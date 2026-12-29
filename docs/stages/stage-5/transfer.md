@@ -17,6 +17,10 @@ wedge metadata project "$WORK/receiver"
 
 A local job number may already exist. Each successful import creates a separate job, attempt and revision. Provenance records the original project, job, attempt and revision, each later transfer, pinned dependencies, calculations, outputs, selection and missing members. The recorded commands remain historical evidence. Missing pixels remain unavailable. Inspect [fields and QC definitions](fields.md) by local revision and series, or use the [independent reader](models.md) directly on the job file.
 
+`wedge metadata project` lists the publication index and checks each snapshot file's availability. To read the model records, specify `--revision` and optionally `--series`. Use `wedge metadata validate` for an explicit check of a transferred snapshot file. [Backup and restore](../../projects.md#transfer-and-verification) check the complete project's scientific records and retained assets.
+
+Repeated Python previews can reuse a successful check while the project, managed files, dependencies, installed readers and request remain unchanged. Storage headroom and runtime readiness are checked again. Results are kept only in that process. A new CLI invocation starts fresh. Job submission, execution and publication independently verify their required inputs.
+
 ## Link moved assets
 
 The editable `wedge.asset-links/1` document has an `origin` with the original four source identifiers and a `files` array. Each row has `role`, `sha256` and `path`. Change only the path to the new **relative file path** under one directory. Use forward slashes. Supply complete ordinary files. The receiver never searches adjacent folders. File roles separate distinct views and corrected branches even when their bytes agree. Two series with the same role and identical calibration may share one file.

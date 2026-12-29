@@ -5,6 +5,7 @@ import re
 import sqlite3
 import stat
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
 
 from . import folders, schema, snapshot
@@ -14,14 +15,15 @@ from .science import Member, Source
 from .snapshot import Header, Snapshot, canonical, fingerprint, parse
 from .storage import (
     ACTIVE,
+    FileVersion,
     Record,
     digest,
     integrity,
     one,
-    regular,
     sync_dir,
     transaction,
     uid,
+    version,
 )
 
 
@@ -306,7 +308,7 @@ def reconcile(root: Path, db: sqlite3.Connection) -> None:
         db.execute("DELETE FROM pending_files WHERE revision=?", (revision,))
 
 
-def check(db: sqlite3.Connection) -> None:
+def _check_index(db: sqlite3.Connection) -> None:
     if not schema.has_metadata(db):
         return
     require(
@@ -320,11 +322,24 @@ def check(db: sqlite3.Connection) -> None:
         is None,
         "missing or unexpected metadata publication",
     )
+
+
+def check(db: sqlite3.Connection) -> None:
+    if not schema.has_metadata(db):
+        return
+    _check_index(db)
     for row in db.execute("SELECT revision FROM publications"):
         load(db, row[0])
 
 
-def listing(root: Path, db: sqlite3.Connection) -> list[Record]:
+@lru_cache(maxsize=512)
+def _listed_digest(path: Path, identity: FileVersion) -> str:
+    return digest(path)
+
+
+def listing(
+    root: Path, db: sqlite3.Connection, *, routine: bool = False
+) -> list[Record]:
     if not schema.has_metadata(db):
         return []
     items = []
@@ -332,13 +347,12 @@ def listing(root: Path, db: sqlite3.Connection) -> list[Record]:
         target = location(root, db, row)
         state = "missing"
         if target.exists():
-            state = (
-                "verified"
-                if regular(target)
-                and target.stat().st_size == row["size"]
-                and digest(target) == row["sha256"]
-                else "damaged"
-            )
+            state = "damaged"
+            before = version(target)
+            if before and before.size == row["size"]:
+                actual = _listed_digest(target, before) if routine else digest(target)
+                if actual == row["sha256"] and version(target) == before:
+                    state = "verified"
         items.append({**dict(row), "state": state})
     return items
 
@@ -424,5 +438,8 @@ def inspect(
                     for path, a in data.locations().items()
                 },
             }
-        check(db)
-        return {"publications": listing(root, db)}
+        if recover:
+            check(db)
+        else:
+            _check_index(db)
+        return {"publications": listing(root, db, routine=not recover)}

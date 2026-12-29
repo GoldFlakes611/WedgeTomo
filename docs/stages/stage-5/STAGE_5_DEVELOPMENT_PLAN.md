@@ -82,7 +82,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | H0 | [PASS](../../../evidence/stage-5/H0/README.md) | 1/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
 | H1 | [PASS](../../../evidence/stage-5/H1/round-2/review.md) | 2/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | [PASS](../../../evidence/stage-5/H2/round-2/review.md) | 2/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
-| H3 | [In progress](../../../evidence/stage-5/H3/protocol.md) | 0/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
+| H3 | [In review](../../../evidence/stage-5/H3/assignment1.md) | 1/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
 | H4 | Planned | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
 | H5 | Planned | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
 
@@ -99,3 +99,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 1. 29 December 2026, 08:32 UTC. Reviewer h2_first, 0cdf79ed39439ae98e5e4fd45e156b6cfb26afe3. [Full detector review](../../../evidence/stage-5/H2/assignment1.md) of raster, event, calibration, association and resource controls. [FAIL](../../../evidence/stage-5/H2/round-1/review.md). MDOC priors omitted excluded dose and the first installed measured replay stopped at the memory guard. [Reproduction and correction](../../../evidence/stage-5/H2/fix1.md).
 2. 29 December 2026, 08:42 UTC. Reviewer h2_second, 73f992213629bc75871ed04ff88fc5968806c1e8. [Focused review](../../../evidence/stage-5/H2/assignment2.md) of combined prior doses, excluded exposures and installed measured replay. [PASS](../../../evidence/stage-5/H2/round-2/review.md). Both interfaces rejected the short prior. All 87 RELION groups and ten IMOD samples matched.
+
+### H3 review history
+
+1. 29 December 2026, 09:34 UTC. Reviewer h3_first, 7c18c325fac91aed0bbfe8a85df1f12a72b941ab. [Full H3 review](../../../evidence/stage-5/H3/assignment1.md) of all eight starts, four pinned reader families, recovery, correction boundaries and [installed native results](../../../evidence/stage-5/H3/README.md). In progress.

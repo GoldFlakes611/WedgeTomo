@@ -1,8 +1,10 @@
 """Recover only a verified attempt's own generated files, even across a crash."""
 
 import errno
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from test_image_steps import request, start
@@ -18,25 +20,86 @@ from wedgetomo import (
 )
 
 
-@pytest.mark.parametrize("prefix", [" ", "`"], ids=["space", "backtick"])
-def test_retire_aretomo_auxiliary_logs(project, tmp_path, prefix):
+@pytest.fixture
+def aretomo_work(project, tmp_path):
     directory = tmp_path / "work"
     directory.mkdir()
     plan = {
         "work_owner": job_workspace.prepare(project, directory),
         "working_files": sorted(job_workspace.ARETOMO_AUXILIARY),
     }
+    # The attempt plan must be valid UTF-8 even for a raw native log name.
+    storage.encode(plan).encode("utf-8")
+    return directory, plan
+
+
+@pytest.mark.parametrize(
+    "marker", [b" ", b"`", b"\xa0", b"\xe0"], ids=["space", "backtick", "a0", "e0"]
+)
+def test_retire_aretomo_auxiliary_logs(aretomo_work, marker):
+    directory, plan = aretomo_work
+    prefix = os.fsdecode(marker)
     logs = directory / "out" / f"{prefix}_Log"
     logs.mkdir(parents=True)
     (logs / f"{prefix}_AT_GL.csv").write_bytes(b"alignment log")
     (logs / f"{prefix}_MC_GL.csv").touch()
-    other = directory / "out" / "lab_Log" / "lab_AT_GL.csv"
-    other.parent.mkdir()
-    other.write_bytes(b"keep")
+    neighbors = [
+        directory / "out" / f"{label}_Log" / f"{label}_AT_GL.csv"
+        for label in ("lab", "x", "µ")
+    ]
+    for other in neighbors:
+        other.parent.mkdir()
+        other.write_bytes(b"keep")
     for _ in range(2):
         job_workspace.retire(directory, plan)
         assert not logs.exists()
-        assert other.read_bytes() == b"keep"
+        assert all(other.read_bytes() == b"keep" for other in neighbors)
+
+
+def test_aretomo_log_removal_uses_matching_marker_and_plan(aretomo_work):
+    directory, plan = aretomo_work
+    prefix = os.fsdecode(b"\xa0")
+    logs = directory / "out" / f"{prefix}_Log"
+    logs.mkdir(parents=True)
+    generated = logs / f"{prefix}_MC_GL.csv"
+    generated.touch()
+    other = logs / " _AT_GL.csv"
+    other.write_bytes(b"keep")
+    job_workspace.retire(directory, {**plan, "working_files": ["out/other.txt"]})
+    assert generated.is_file()
+    job_workspace.retire(directory, plan)
+    assert not generated.exists()
+    assert other.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("operation", ["unlink", "rmdir"])
+def test_aretomo_log_cleanup_error_can_be_saved_and_retried(
+    aretomo_work, monkeypatch, operation
+):
+    directory, plan = aretomo_work
+    prefix = os.fsdecode(b"\xa0")
+    log = directory / "out" / f"{prefix}_Log" / f"{prefix}_AT_GL.csv"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(b"fit")
+    target = log if operation == "unlink" else log.parent
+    remove = getattr(Path, operation)
+
+    def busy(path, *args, **kwargs):
+        if path == target:
+            raise OSError(errno.EBUSY, "log still busy")
+        remove(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, operation, busy)
+        with pytest.raises(ValueError, match="log still busy") as error:
+            job_workspace.retire(directory, plan)
+    detail = str(error.value)
+    detail.encode("utf-8")
+    assert r"\xa0_Log" in detail and f"{target.stat().st_size} bytes" in detail
+    if operation == "unlink":
+        assert "_AT_GL.csv" in detail and log.read_bytes() == b"fit"
+    job_workspace.retire(directory, plan)
+    assert not (directory / "out").exists()
 
 
 @pytest.mark.parametrize("has_notes", [False, True])
@@ -196,8 +259,6 @@ def test_reconciliation_never_cleans_a_running_writer(project, ready, monkeypatc
 def test_failed_cleanup_remains_recoverable_with_path_size_and_cause(
     project, ready, monkeypatch
 ):
-    from pathlib import Path
-
     batch, rid = ready
     execute = processing.execute
     unlink = Path.unlink

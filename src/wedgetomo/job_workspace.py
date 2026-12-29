@@ -14,14 +14,12 @@ from .storage import Record, regular, sync_dir
 ARETOMO_AUXILIARY = {
     "out/MdocDone.txt",
     "out/TiltSeries_TimeStamp.csv",
-    # The native logger uses either a literal space or a backtick here.
-    "out/ _Log/ _AT_GL.csv",
-    "out/ _Log/ _MC_GL.csv",
-    "out/`_Log/`_AT_GL.csv",
-    "out/`_Log/`_MC_GL.csv",
     "tmp/scene_Thick.mrc",
     "tmp/scene_Thick_CC.csv",
 }
+# AreTomo3 uses a space, a backtick or a single non-UTF-8 byte as a log
+# prefix. Discover it on disk so the saved attempt plan stays valid UTF-8.
+_ARETOMO_LOG = re.compile(rb"out/[ `\x80-\xff]_Log")
 # A Warp worker ID and tick are assigned by the program, after planning.
 _QUEUE = re.compile(
     r"(warp-motion|warp-dose|warp-ctf|tilts)/proc/tasks/"
@@ -64,6 +62,7 @@ def retire(directory: Path, plan: Record) -> None:
     """After worker verification, drop only named intermediates for this attempt."""
     transfer._owned(directory, plan["work_owner"]["work"])
     names = set(plan["working_files"])
+    aretomo = ARETOMO_AUXILIARY <= names
     folders = {p for name in names for p in Path(name).parents}
     roots = {name.split("/")[0] for name in names if "/" in name}
     if "out" in roots:
@@ -96,9 +95,15 @@ def retire(directory: Path, plan: Record) -> None:
         for path in folder.iterdir():
             rel = path.relative_to(directory)
             name = rel.as_posix()
+            if aretomo and _ARETOMO_LOG.fullmatch(os.fsencode(name)):
+                folders.add(rel)
+                prefix = path.name[0]
+                names.update(f"{name}/{prefix}_{kind}_GL.csv" for kind in ("AT", "MC"))
             worker = _QUEUE.fullmatch(name)
             if name in names or worker and worker[1] in roots:
-                require(regular(path), f"unexpected working file, preserve {path}")
+                require(
+                    regular(path), f"unexpected working file, preserve {str(path)!r}"
+                )
                 transfer._remove(path)
             elif rel in folders or (
                 rel.parts[0] in roots
@@ -106,16 +111,11 @@ def retire(directory: Path, plan: Record) -> None:
             ):
                 require(
                     path.is_dir() and not path.is_symlink(),
-                    f"preserve unexpected folder {path}",
+                    f"preserve unexpected folder {str(path)!r}",
                 )
                 visit(path)
                 if not any(path.iterdir()):
-                    try:
-                        path.rmdir()
-                    except OSError as exc:
-                        raise ValueError(
-                            f"retry reconciliation for {path} ({path.stat().st_size} bytes): {exc}"
-                        ) from exc
+                    transfer._remove(path, empty_directory=True)
 
     visit(directory)
     sync_dir(directory)

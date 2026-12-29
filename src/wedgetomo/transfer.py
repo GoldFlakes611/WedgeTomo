@@ -387,12 +387,17 @@ def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -
         sync_dir(folder.parent)
 
 
-def _remove(path: Path) -> None:
+def _remove(path: Path, *, empty_directory: bool = False) -> None:
     try:
-        path.unlink()
+        if empty_directory:
+            path.rmdir()
+        else:
+            path.unlink()
     except OSError as exc:
+        # Preserve normal paths and escape raw native bytes for the UTF-8 job record.
+        label = os.fsencode(path).decode("utf-8", errors="backslashreplace")
         raise ValueError(
-            f"retry reconciliation for {path} ({path.stat().st_size} bytes): {exc}"
+            f"retry reconciliation for {label} ({path.stat().st_size} bytes): {exc}"
         ) from exc
 
 

@@ -10,6 +10,13 @@ These instructions apply throughout this repository.
 - For authorized implementation, begin with the earliest unmet dependency. Continue independent work around blockers. M1 can proceed while M0 is open. M4 does not require the second reader. Preserve the release criteria even when delivering a partial build.
 - Choose engineering details independently. Ask the user about material changes to product behavior, scientific scope, usability or operating requirements. Keep GPU and GUI implementation outside Stage 1 unless separately requested.
 
+## Parallel development
+
+- Choose the team size automatically within available capacity. Work solo for small or tightly coupled changes. Use two agents for medium tasks and three or four for major stages when independent work can proceed in parallel. Count the lead in these totals.
+- The lead may delegate implementation, tests and documentation to multiple agents. Agree on shared interfaces and assign each file or shared resource a clear owner before editing. Coordinate GPU jobs, disk usage and test locations.
+- The lead integrates changes, resolves conflicts and runs the applicable checks on the combined result. If agents are unavailable, continue development locally.
+- Keep milestone review independent. Anyone who helped implement the candidate, including its tests, is ineligible to sign it off. Follow the existing review limits and stop rules across the whole team.
+
 ## Engineering rules
 
 - Keep a thin configuration-driven CLI over reusable Python application services. Use strong typing, runtime validation and numerical tests. Keep scientific calculations usable without a database or server.

@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 
-from . import capacity, catalog, jobs, metadata, runner, snapshot
+from . import asset_links, capacity, catalog, jobs, metadata, runner, snapshot
 from .execution import Execution, Payload, Product
 from .geometry import require
 from .measured import Asset
@@ -24,11 +24,15 @@ from .storage import (
 )
 
 
-def _bindings(data: snapshot.Snapshot, root: Path | None) -> dict[str, Record]:
-    files = data.locations()
+def _bindings(located: asset_links.Located, root: Path | None) -> dict[str, Record]:
+    files = located.data.locations()
     bindings: dict[str, Record] = {}
     for i, (path, asset) in enumerate(sorted(files.items())):
         state = snapshot.status(root, asset)
+        require(
+            path not in located.required or state == "verified",
+            f"relinked asset {path} is {state}, expected {asset.sha256}",
+        )
         require(
             state in ("verified", "missing", "unresolved"),
             f"invalid transfer asset {path}",
@@ -65,11 +69,14 @@ def _shared(data: snapshot.Snapshot, bindings: dict[str, Record]) -> dict[str, R
 
 
 def _budget(
-    file: Path, root: Path | None, data: snapshot.Snapshot, bindings: dict[str, Record]
+    file: Path,
+    root: Path | None,
+    located: asset_links.Located,
+    bindings: dict[str, Record],
 ) -> capacity.ImportBudget:
     sizes: dict[str, int] = {}
     references = []
-    for asset in data.assets():
+    for asset in located.data.assets():
         role = bindings[asset.path]["role"]
         if role:
             references.append(role)
@@ -80,7 +87,9 @@ def _budget(
                         sizes[role] = os.fstat(stream.fileno()).st_size
                 else:
                     sizes[role] = asset.size
-    return capacity.ImportBudget.estimate(file.stat().st_size, sizes, references)
+    return capacity.ImportBudget.estimate(
+        file.stat().st_size + located.size, sizes, references
+    )
 
 
 def _intake(
@@ -118,7 +127,25 @@ def _source(path: Path, source_format: str, expected: str | None) -> snapshot.Sn
     return snapshot.read(path, expected=expected)
 
 
-def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
+def links(
+    file: Path,
+    *,
+    expected: str | None = None,
+    source_format: Literal["wtmd", "json"] = "wtmd",
+) -> asset_links.Links:
+    """List the explicit file partners of a complete snapshot, without opening them."""
+    return asset_links.template(_source(file, source_format, expected))
+
+
+def _locate(options: Transfer) -> asset_links.Located:
+    return asset_links.locate(
+        _source(Path(options.source), options.source_format, options.sha256),
+        Path(options.relink) if options.relink else None,
+        options.relink_sha256,
+    )
+
+
+def _read(c: Recipe) -> tuple[asset_links.Located, dict[str, Record]]:
     options = Transfer.model_validate(c.parameters)
     source = Path(options.source)
     root = Path(options.assets) if options.assets else None
@@ -126,33 +153,34 @@ def _read(c: Recipe) -> tuple[snapshot.Snapshot, dict[str, Record]]:
         source.is_absolute() and (root is None or root.is_absolute()),
         "expected absolute transfer source",
     )
-    data = _source(source, options.source_format, options.sha256)
-    bindings = _bindings(data, root)
+    located = _locate(options)
+    bindings = _bindings(located, root)
     # Pre-0.5 saved requests keep their original assignment of roles.
-    shared = _shared(data, bindings)
+    shared = _shared(located.data, bindings)
     if snapshot.fingerprint(encode(shared)) == options.inventory_sha256:
-        return data, shared
+        return located, shared
     require(
         snapshot.fingerprint(encode(bindings)) == options.inventory_sha256,
         "transfer asset inventory changed",
     )
-    return data, bindings
+    return located, bindings
 
 
 def plan(c: Recipe, *, budget: Record | None = None) -> Record:
-    data, bindings = _read(c)
+    located, bindings = _read(c)
     options = Transfer.model_validate(c.parameters)
     directory = options.assets
     root = Path(directory) if directory else None
     if budget is not None:
-        budget.update(asdict(_budget(Path(options.source), root, data, bindings)))
-    _intake(data, root, bindings)
-    return _product(data, bindings, options.sha256)
+        budget.update(asdict(_budget(Path(options.source), root, located, bindings)))
+    _intake(located.data, root, bindings)
+    return _product(located, bindings, options.sha256)
 
 
 def _product(
-    data: snapshot.Snapshot, bindings: dict[str, Record], receipt: str
+    located: asset_links.Located, bindings: dict[str, Record], receipt: str
 ) -> Record:
+    data = located.original
     provenance = data.header.provenance
     return {
         "kind": "metadata-import",
@@ -165,6 +193,7 @@ def _product(
             ),
             "origin": provenance.source.model_dump(mode="json"),
             "source_sha256": receipt,
+            **({"relink_sha256": located.sha256} if located.sha256 else {}),
             "members": [
                 {
                     **m.model_dump(mode="json"),
@@ -369,7 +398,7 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     # Planning verified the current inputs. Reuse the fixed assignment during
     # copying. Compare the staged hashes with the source again at publication.
     options = Transfer.model_validate(c.parameters)
-    data = _source(Path(options.source), options.source_format, options.sha256)
+    data = _locate(options).data
     bindings = ctx.plan["product"]["metadata"]["bindings"]
     stage = ctx.directory / "incoming"
     _owned(stage, ctx.plan["import_owner"])
@@ -412,7 +441,7 @@ def execute(ctx: Execution, c: Recipe) -> Product:
 
 
 def validate(ctx: Execution, c: Recipe, product: Product) -> None:
-    data, bindings = _read(c)
+    located, bindings = _read(c)
     p = ctx.plan["product"]
     expected = {
         item["role"]: item["sha256"] for item in bindings.values() if item["role"]
@@ -421,7 +450,7 @@ def validate(ctx: Execution, c: Recipe, product: Product) -> None:
         encode({"format": catalog.PROFILE, **p, "pins": c.pins}) + "\n"
     )
     require(
-        product.payload == _payload(data, bindings)
+        product.payload == _payload(located.data, bindings)
         and product.metadata == p["metadata"]
         and product.kind == p["kind"]
         and product.hashes == expected,
@@ -435,26 +464,34 @@ def ingest(
     *,
     assets: Path | None = None,
     expected: str | None = None,
+    relink: Path | None = None,
+    relink_sha256: str | None = None,
     preview: bool = False,
     source_format: Literal["wtmd", "json"] = "wtmd",
 ) -> Record:
     file = file.absolute()
     root = assets.absolute() if assets is not None else None
+    require(
+        relink is None or root is not None, "relink requires an explicit asset root"
+    )
+    if relink is not None:
+        relink = relink.absolute()
     data = _source(file, source_format, expected)
     receipt = expected if expected is not None else digest(file)
-    bound = _shared(data, _bindings(data, root))
-    budget = _budget(file, root, data, bound)
+    located = asset_links.locate(data, relink, relink_sha256)
+    bound = _shared(located.data, _bindings(located, root))
+    budget = _budget(file, root, located, bound)
     if not preview:
         with transaction(project, reading=True) as db:
             ready(db)
         budget.check(project, budget.asset_bytes)
-    _intake(data, root, bound)
+    _intake(located.data, root, bound)
     if preview:
         with transaction(project, reading=True):
             return {
                 "state": "preview",
                 "storage": budget.report(project),
-                **_product(data, bound, receipt),
+                **_product(located, bound, receipt),
             }
     inventory = snapshot.fingerprint(encode(bound))
     options = Transfer(
@@ -464,8 +501,16 @@ def ingest(
         trusted_digest=expected is not None,
         assets=str(root) if root is not None else None,
         inventory_sha256=inventory,
+        relink=str(relink) if relink is not None else None,
+        relink_sha256=located.sha256,
     )
-    recipe = Recipe(kind="metadata-import", parameters=options.model_dump(mode="json"))
+    recipe = Recipe(
+        kind="metadata-import",
+        parameters=options.model_dump(
+            mode="json",
+            exclude={"relink", "relink_sha256"} if relink is None else set(),
+        ),
+    )
     # This direct service has already validated the snapshot, every binding
     # and the scientific contract. The runner rechecks them at launch for
     # both saved and immediate jobs. There are no project input pins.

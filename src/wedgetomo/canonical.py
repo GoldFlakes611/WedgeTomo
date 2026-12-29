@@ -62,6 +62,7 @@ def _parameters(raw: Record) -> tuple[s.Setting, ...]:
         "source",
         "source_files",
         "assets",
+        "relink",
         "movies",
         "gain",
         "dependencies",

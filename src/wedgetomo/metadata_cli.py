@@ -46,14 +46,24 @@ def add(parent: argparse.ArgumentParser) -> None:
     imp.add_argument(
         "--assets", type=Path, help="copy verified files below the specified asset root"
     )
+    imp.add_argument(
+        "--relink", type=Path, help="use explicit file links relative to --assets"
+    )
+    imp.add_argument("--relink-sha256", help="expected digest of the link document")
     imp.add_argument("--sha256", help="trusted outer SHA-256")
     imp.add_argument("--preview", action="store_true")
-    imp.add_argument(
-        "--source-format",
-        choices=("wtmd", "json"),
-        default="wtmd",
-        help="original job snapshot or complete JSON export",
+    links = actions.add_parser(
+        "links", help="list file roles, digests and editable relative paths"
     )
+    links.add_argument("file", type=Path)
+    links.add_argument("--sha256", help="trusted outer SHA-256")
+    for source in (imp, links):
+        source.add_argument(
+            "--source-format",
+            choices=("wtmd", "json"),
+            default="wtmd",
+            help="original job snapshot or complete JSON export",
+        )
     for name in ("migrate", "recover", "project"):
         cmd = actions.add_parser(name)
         cmd.add_argument("root", type=Path)
@@ -115,6 +125,12 @@ def dispatch(a: argparse.Namespace) -> object:
             revision=a.revision,
             expected=a.sha256,
         ).model_dump(mode="json")
+    if a.action == "links":
+        from .transfer import links
+
+        return links(
+            a.file, expected=a.sha256, source_format=a.source_format
+        ).model_dump(mode="json")
     if a.action == "import":
         from .transfer import ingest
 
@@ -122,6 +138,8 @@ def dispatch(a: argparse.Namespace) -> object:
             a.project,
             a.file,
             assets=a.assets,
+            relink=a.relink,
+            relink_sha256=a.relink_sha256,
             expected=a.sha256,
             preview=a.preview,
             source_format=a.source_format,

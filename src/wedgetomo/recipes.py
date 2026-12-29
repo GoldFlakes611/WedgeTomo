@@ -99,6 +99,24 @@ class Transfer(Record):
     assets: Name | None
     inventory_sha256: Sha
     source_format: Literal["wtmd", "json"] = "wtmd"
+    relink: Name | None = None
+    relink_sha256: Sha | None = None
+
+    @model_validator(mode="after")
+    def explicit_links(self) -> Self:
+        from pathlib import Path
+
+        require(
+            (self.relink is None and self.relink_sha256 is None)
+            or (
+                self.relink is not None
+                and self.relink_sha256 is not None
+                and self.assets is not None
+                and Path(self.relink).is_absolute()
+            ),
+            "relink requires an asset root, absolute link path and digest",
+        )
+        return self
 
 
 class Exclude(Record):

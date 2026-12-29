@@ -41,3 +41,5 @@ wedge metadata project "$WORK/receiver"
 ~~~
 
 Use `--assets DIRECTORY` for a transfer with files. Use the digest of the exact selected input for `--sha256`. A JSON document and a SQLite file have different outer hashes. In Python, use `snapshot.read_json(path)` or `snapshot.from_export(record)`, and `transfer.ingest(project, path, source_format="json")`. Inspect a transferred field with the returned revision and series ID. Missing assets leave the job inspectable. Any mismatching supplied file blocks import. A partial member export cannot replace a complete job. See [models and evaluations](models.md) and [import capacity and recovery](../../../STAGE_5_UBUNTU_QUICKSTART.md#import-capacity-and-recovery).
+
+For files that moved, generate an [asset link document](transfer.md) and verify the selected files under one explicit root. A new revision retains the original provenance, including earlier metadata-only transfers.

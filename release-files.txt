@@ -34,6 +34,7 @@ docs/stages/stage-5/fields.md
 docs/stages/stage-5/matrix.md
 docs/stages/stage-5/migration.md
 docs/stages/stage-5/models.md
+docs/stages/stage-5/transfer.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -93,6 +94,7 @@ src/wedgetomo/adapter_io.py
 src/wedgetomo/adapters.py
 src/wedgetomo/alignment.py
 src/wedgetomo/applied_geometry.py
+src/wedgetomo/asset_links.py
 src/wedgetomo/authority.py
 src/wedgetomo/batch_cli.py
 src/wedgetomo/batches.py
@@ -291,6 +293,7 @@ tests/test_stage5_mrc.py
 tests/test_stage5_native.py
 tests/test_stage5_records.py
 tests/test_stage5_tiff.py
+tests/test_stage5_transfer.py
 tests/test_supervision.py
 tests/test_tilt_job.py
 tests/test_warp.py

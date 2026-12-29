@@ -29,6 +29,7 @@ ROOT_FILES = {
     "docs/stages/stage-5/entries.md",
     "tests/sensor_fixtures.py",
     "docs/stages/stage-5/migration.md",
+    "docs/stages/stage-5/transfer.md",
     "docs/stages/SCIENTIFIC_REVIEW_BOUNDARIES.md",
     "docs/stages/stage-4/qualification.md",
     "tests/scientific.txt",

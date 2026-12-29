@@ -1,0 +1,63 @@
+# Stage 6 development plan
+
+## Comprehensive backend integration
+
+**Planned · requires H5 PASS** · [Checklist](STAGE_6_DELIVERABLES.md) · [Implementation prompt](STAGE_6_OVERNIGHT_PROMPT.md)
+
+[Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
+
+## Researcher demonstration
+
+Discover documented settings, save a reproducible recipe and run each backend directly. Demonstrate Warp preprocessing followed separately by direct AreTomo3 and IMOD alignment on controlled inputs. Stage 7 qualifies general transfer rules.
+
+## Milestones
+
+The shared acceptance rules apply at every gate. Follow the listed dependencies. The final gate requires all preceding gates, the demonstration above and the shared release checks.
+
+### 6A · Shared backend architecture · requires H5
+
+Freeze the complete command and parameter catalog against manuals, help, source and executed controls. Include aliases, defaults, valid ranges, units, dependencies, exclusions, resource requests, actual engines, quality assessment and implicit overrides. Keep documented experimental options in the deferred register with their evidence and rationale.
+
+At 6A demonstrate the shared interface with existing qualified operations. Apply the following acceptance checks separately to each backend at 6B–6E.
+
+- Expose the scientific parameter inventory through typed configuration, discovery and concise CLI help. Show ordinary defaults, advanced options and effective values. Test invalid dependencies, coupled steps, implicit overrides, build drift and reproducibility from recorded settings. Do not rely on an unchecked pass-through string.
+- Cover IMOD bead and patch workflows including available local fits, AreTomo3 local alignment and reconstruction modes, Warp motion grids, CTF and tilt refinements, reconstruction and native wrappers, and RELION tomography operations supported by its actual build. Verify every claimed GPU path with device evidence. Test direct and delegated configurations separately where both exist.
+- For each actual engine compare a direct native run with the adapted run on identical pinned inputs. Check estimates and corrected pixels or volumes within predetermined numerical bounds. Validate quality metadata and model reuse after clean reload. Detect wrapper-triggered refitting, forced exclusions, hidden filtering and altered defaults.
+- Record a verdict for each H0 inventory item. A mode available only as a coupled operation must identify its inputs and products precisely. Unavailable scientific parameters and unaccounted output fields remain explicit gaps.
+
+Apply these controls separately at 6B–6E. For every stable documented parameter prove that WedgeTomo exposes it and that the native engine receives the intended value. Test default and non-default profiles, interacting settings, boundary failures and replay after clean reload. Record skipped hardware coverage as a gap. Extract typed QC values, definitions and source references at each gate.
+
+### 6B · IMOD · requires 6A
+
+Exercise bead and patch tracking, local fits, geometry application, reconstruction and CPU and supported GPU paths. Revisit the Stage 4 full-bandwidth discrepancy under the shared scientific rules.
+
+### 6C · AreTomo3 · requires 6B
+
+Exercise global and local fits, exclusions, reconstruction modes and coupled outputs. Distinguish native fitting from reuse of imported geometry. Preserve exact stack partners and extract patch and fit diagnostics.
+
+### 6D · Warp and independent coordination · requires 6C
+
+Cover motion grids, dose weighting, CTF estimation and refinement, tilt refinement, reconstruction and wrappers. Trace Warp’s IMOD and AreTomo3 integrations as specified below. Demonstrate both direct routes with wrapper invocation disabled.
+
+Use read-only references under reverse_engineer/, available source, manuals and controlled native traces. Compare wrapper and direct runs on identical pinned data. Record executable paths, environment, arguments, defaults, temporary naming and files, stack preparation, angles, axes, binning, signs, transforms, exclusions, correction order, output parsing and postprocessing. Compare effective inputs, physical results and recovered metadata. Implement WedgeTomo’s own preparation, invocation and import for every feature Warp relies on. Flag any dependence on undocumented behavior for an explicit scope decision before claiming parity. Keep documented wrapper modes available as separately identified routes.
+
+### 6E · RELION · requires 6D
+
+Exercise the pinned tomography operations including STAR optics, projections, assembly, supported corrections and reconstruction. Distinguish delegated engines from native ones and verify actual device use.
+
+### 6F · Integration and backend release · requires 6E
+
+Deliver the versioned catalog and QC definitions, direct and delegated recipes, wrapper analysis, drift diagnostics and per-engine coverage report. Identify which results still require Stage 7 conversion evidence.
+
+## Review ledger
+
+Record each started round, candidate, independent reviewer, scope and evidence link under evidence/stage-6/{gate}/ using the actual gate ID. Read the review boundaries before starting or resuming. Five reviews without PASS stop the run.
+
+| Gate | Status | Started | Evidence required |
+|---|---|---|---|
+| 6A | Planned | 0/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
+| 6B | Planned | 0/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
+| 6C | Planned | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
+| 6D | Planned | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
+| 6E | Planned | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
+| 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |

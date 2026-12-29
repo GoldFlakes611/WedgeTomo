@@ -6,7 +6,7 @@
 
 **G0–G8 passed · 25 December 2026 UTC · 0.4.0 from baseline 0.3.0**
 
-[Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
+[Checklist](STAGE_4_DELIVERABLES.md) · [Implementation prompt](STAGE_4_OVERNIGHT_PROMPT.md) · [Stages 5–8 roadmap](../ROADMAP.md) · [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) · [Release baseline](../../../SUMMARY.md#release-status)
 
 ## 1. Researcher outcome
 
@@ -14,7 +14,7 @@ Start with raw movies, corrected views, an unaligned stack, an aligned stack or 
 
 The release demonstration starts with Warp motion correction, compares AreTomo3 global alignment against IMOD patch tracking, then reconstructs the selected geometries in RELION on CPU and a qualified GPU engine. Use the same included views and physical frame for comparison. Demonstrate IMOD fiducial fitting separately. Also demonstrate a route with CTF and dose treatment explicitly enabled. Publish the exact working recipes and the reasons any routes were refused.
 
-This stage covers a tested subset of each operation. [Stage 5](../stage-5/STAGE_5_DEVELOPMENT_PLAN.md) expands the parameter and conversion coverage. Both stages end at reconstructed tomograms. They defer GUI, TUI, a visual pipeline editor, particle picking, template matching, extraction, subtomogram averaging, segmentation and replacement PyTorch algorithms. The older [Stage 2 roadmap](../stage-2/STAGE_2_DEVELOPMENT_PLAN.md#13-phase-b--nvidia-workstation-and-wsl-ubuntu) supplies research leads. Its downstream tasks and Stage 3 S8 compute sessions remain separate.
+This stage covers a tested subset of each operation. [Stages 5–8](../ROADMAP.md) expand ingestion, backend parameters, conversion coverage and quality control. All five stages end at reconstructed tomograms. They defer GUI, TUI, a visual pipeline editor, particle picking, template matching, extraction, subtomogram averaging, segmentation and replacement PyTorch algorithms. The older [Stage 2 roadmap](../stage-2/STAGE_2_DEVELOPMENT_PLAN.md#13-phase-b--nvidia-workstation-and-wsl-ubuntu) supplies research leads. Its downstream tasks and Stage 3 S8 compute sessions remain separate.
 
 ## 2. Starting evidence and questions to resolve on the workstation
 

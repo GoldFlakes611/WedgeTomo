@@ -76,6 +76,12 @@ Verify all applicable reliability requirements and foreseeable errors within the
 
 Require meaningful errors, preservation of existing work and accurate completion status. Verify recovery wherever promised. Universal recovery from arbitrary combinations of failures is outside scope.
 
+## Proportionate validation
+
+For each proposed production check, identify the ordinary user action, foreseeable mistake or documented failure, the consequence for the researcher and why existing checks do not cover it. A contrived counterexample alone cannot justify a new release criterion or runtime guard. Respect the exclusions below. Keep speculative concerns advisory and stop investigating them.
+
+Use the smallest representative test that establishes the required behavior. Prefer independent scientific calculations and fault simulation in tests. A test that detects a defect does not require duplicating its verification procedure in the installed package. Fix the cause at the responsible boundary and reuse existing checks. Explain any additional repeated work on a common path and measure its cost when material. Retain required protections for scientific correctness, consent, data preservation and resource limits.
+
 ## Excluded investigations
 
 Without separate authorization from Justin, reviewers must not undertake any of the following.

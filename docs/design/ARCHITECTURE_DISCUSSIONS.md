@@ -616,3 +616,22 @@ Use a separate, explicit [structural control](../stages/stage-4/mixed.md#what-th
 The Stage 4 archive ships a fresh P1 backup produced by 0.3.0 so a receiver can exercise a real schema upgrade without native tools. Repeating the same numerical experiment creates different project, job and attempt identities. The historical M5 inventory still describes its original files.
 
 The [release builder](../../scripts/package_release.py) checks the new backup against the [Stage 4 inventory](../stages/stage-4/example.sha256) before creating the archive. Repacking uses the exact supplied example. A new experiment is evaluated separately against the physical bounds. This keeps byte-for-byte archive reproduction and numerical reproducibility independently testable.
+
+## 29 December 2026 · Split Stage 5 into four releases
+
+The [roadmap and decision record](../stages/ROADMAP.md) supersedes the December 22 proposal and earlier references to Stage 5 owning all remaining compatibility work. G8 passed on 0.4.0. The expanded requirements made one release too broad to implement and review reliably. Each stage now delivers a usable release. No implementation is authorized by this revision.
+
+- **Stage 5** validates eight entry points using evidence of processing history. Preserve native details and organize portable records for researchers and software. The observed 6 MB per series is acceptable. Retire the 1 MB target.
+- **Stage 6** exposes all documented nonexperimental options within tomogram construction. Inventory experimental and undocumented features separately. Study Warp’s calls to IMOD and AreTomo3 to implement independent coordination. Investigate IMOD CPU/GPU differences proportionately. Compare different algorithms using physical evidence.
+- **Stage 7** documents supported and blocked workflows through a queryable compatibility tensor. Justin resolved the open loss policy. Preserve originals and the richest derivative possible, disclose consequences and obtain fresh affirmative authorization every time. Missing per-tilt CTF may be acceptable for viewing and critical for later correction. Only the researcher decides.
+- **Stage 8** integrates the QC and comparison capabilities developed throughout the earlier releases. Formalize CLI and Python services for a future GUI. Use small real inputs on the gaming PC and generated metadata for scale.
+
+Planning choices include separate decisions per lossy batch member, optional documented wrapper routes, researcher-controlled final selection and standalone graphical reports. HTML is one possible format. Reassess Stage 6 size after inventory without changing scope or review limits unilaterally.
+
+### Resource limits belong in the installed package
+
+Justin reported prior disk exhaustion and wants ordinary computers to remain usable. The [runtime requirements](../stages/ROADMAP.md#runtime-resource-and-cleanup-requirements) apply across releases. Limit resource use, preserve free space, automatically remove partial files including after interrupted runs and avoid repeated validation of unchanged data. Measure user-visible latency and I/O alongside scientific correctness.
+
+### Share unchanged large files across workflows
+
+Justin prioritizes scientific metadata and provenance, followed by disk efficiency and a smooth researcher experience. Use [shared artifact references](../stages/ROADMAP.md#large-files-and-researcher-experience) for unchanged pixels. Preserve distinct results, isolate writers and make extra storage visible before processing. Routine branching should require no manual deduplication.

@@ -141,21 +141,62 @@ def browsable(operation: str, role: str) -> bool:
     return not role.startswith(("asset-", "movie-"))
 
 
+_ATTEMPT_FILES = {
+    "metadata/snapshot.json",
+    "metadata/revision.json",
+    "commands.json",
+    "run.out",
+    "run.err",
+    "reports/result.json",
+}
+
+
+def _copy_name(role: str) -> str:
+    return ("metadata/" if role == "record.json" else "outputs/") + role
+
+
+def restore_inventory(db: sqlite3.Connection) -> tuple[set[str], tuple[str, ...], int]:
+    """Plan editable job views from the catalog, without reading scientific images."""
+    if schema.version_number(db) < schema.VERSION:
+        return set(), (), 0
+    names = {
+        f"{folder}/job.json" for (folder,) in db.execute("SELECT path FROM job_folders")
+    }
+    empty = []
+    for folder, number in db.execute(
+        """SELECT f.path,a.number FROM job_folders f JOIN attempts a ON f.job=a.job"""
+    ):
+        base = f"{folder}/attempt-{number:03}"
+        names.update(f"{base}/{name}" for name in _ATTEMPT_FILES)
+        empty.append(f"{base}/outputs")
+    payload = 0
+    for folder, number, operation, role, size in db.execute(
+        """SELECT f.path,a.number,j.kind,i.role,i.size FROM artifacts i
+           JOIN revisions r ON r.id=i.revision JOIN attempts a ON a.id=r.attempt
+           JOIN jobs j ON j.id=a.job JOIN job_folders f ON f.job=a.job
+           WHERE i.retention='retained'"""
+    ):
+        if browsable(operation, role):
+            names.add(f"{folder}/attempt-{number:03}/{_copy_name(role)}")
+            payload += size
+    return names, tuple(empty), payload
+
+
 @contextmanager
 def _attempt_stage(
-    target: Path, attempt: str, budget: capacity.ImportBudget | None
+    target: Path, attempt: str, budget: capacity.ImportBudget | None, restoring: bool
 ) -> Iterator[Path]:
+    if restoring:
+        # The enclosing restore has its own private, recoverable staging directory.
+        target.mkdir(mode=0o700)
+        yield target
+        return
     if budget is not None:
         from .entry_export import workspace
 
         names = {
-            "metadata/snapshot.json",
-            "metadata/revision.json",
+            *_ATTEMPT_FILES,
             "metadata/record.json",
-            "commands.json",
-            "run.out",
-            "run.err",
-            "reports/result.json",
             "outputs/intake.json",
             "outputs/volume.mrc",
             "outputs/counts.mrc",
@@ -178,7 +219,7 @@ def _copy_attempt(
     job: int,
     number: int,
     *,
-    restoring: bool = False,
+    restore_reserve: int | None = None,
 ) -> None:
     dest = ensure(root, db, job)
     row = one(
@@ -198,9 +239,15 @@ def _copy_attempt(
     rev = row["revision"]
     plan = json.loads(row["snapshot"])
     budget = None
-    if "import_budget" in plan and not restoring:
+    reserve = restore_reserve
+    if "import_budget" in plan and restore_reserve is None:
         budget = capacity.ImportBudget(**plan["import_budget"])
-    with _attempt_stage(target, row["id"], budget) as stage:
+        reserve = budget.reserve_bytes
+    with _attempt_stage(
+        target, row["id"], budget, restore_reserve is not None
+    ) as stage:
+        if reserve is not None:
+            capacity.check_space(stage, reserve)
         for name in ("metadata", "outputs", "reports"):
             (stage / name).mkdir()
         (stage / "metadata" / "snapshot.json").write_text(
@@ -222,13 +269,13 @@ def _copy_attempt(
             role = item["role"]
             copy = None
             if item["retention"] == "retained" and browsable(row["operation"], role):
-                copy = ("metadata/" if role == "record.json" else "outputs/") + role
+                copy = _copy_name(role)
                 original = location(root, item)
                 require(regular(original), "missing or unsafe result")
-                if budget is None:
+                if reserve is None:
                     shutil.copyfile(original, stage / copy)
                 else:
-                    capacity.copy_file(original, stage / copy, budget.reserve_bytes)
+                    capacity.copy_file(original, stage / copy, reserve)
                 require(
                     digest(stage / copy) == item["sha256"],
                     "changed result during folder export",
@@ -281,7 +328,7 @@ def project_attempt(root: Path, result: Record) -> Record:
     return result
 
 
-def rebuild(root: Path) -> None:
+def rebuild(root: Path, *, reserve_bytes: int = 0) -> None:
     """Run only on a newly restored project. No native software required."""
     with transaction(root) as db:
         for (job,) in db.execute("SELECT job FROM job_folders ORDER BY job"):
@@ -289,7 +336,7 @@ def rebuild(root: Path) -> None:
             for (number,) in db.execute(
                 "SELECT number FROM attempts WHERE job=? ORDER BY number", (job,)
             ):
-                _copy_attempt(root, db, job, number, restoring=True)
+                _copy_attempt(root, db, job, number, restore_reserve=reserve_bytes)
 
 
 def discard_copy(

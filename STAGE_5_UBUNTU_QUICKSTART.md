@@ -54,6 +54,8 @@ The default disk and memory reserves are each 1024 MiB. Set `WEDGE_RESERVE_MIB` 
 
 A stopped import has its own attempt. Check job status, reconcile an interrupted job and retry explicitly using the [recovery commands](docs/jobs.md). Keep the original snapshot and external files until the new publication verifies. Recovery uses the attempt's recorded staging directory identity. If cleanup fails, retain the reported path and correct the storage problem before reconciling again. Never delete shared project objects by hand.
 
+For renamed assets, use [explicit links and revised intake lineage](docs/stages/stage-5/transfer.md). When moving an entire project, [preview the backup and restore separately](docs/projects.md#space-and-recovery). Restore needs more space for the writable job folders. An interrupted copy can be retried to the same destination while it remains unpublished.
+
 ## Check detector pixels offline
 
 Run the [three-frame example](docs/stages/stage-5/detectors.md#try-a-three-frame-movie) in a new directory. It checks frame order and pixel values without a native tool or project. The same guide describes real MRC, TIFF and Falcon inputs, explicit gain calibration, incomplete groups and optional count export.

@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -308,7 +309,7 @@ def test_database_damaged_while_copying(
     def bit_change(source, target, expected):
         real(source, target, expected)
         if target.name == "raw.mrc":
-            database = dest / storage.DB
+            database = target.parents[2] / storage.DB
             before = database.read_bytes()
             assert b"Synthetic test" in before
             database.write_bytes(
@@ -354,7 +355,8 @@ def test_first_backup_read_matches_locked_source(project, tmp_path, monkeypatch)
     class DamagedCopy(sqlite3.Connection):
         def backup(self, target, *args, **kwargs):
             super().backup(target, *args, **kwargs)
-            path = dest / storage.DB
+            # The destination stays private until all checks succeed.
+            path = Path(target.execute("PRAGMA database_list").fetchone()[2])
             raw = path.read_bytes()
             assert raw.count(original.encode()) == 1
             path.write_bytes(raw.replace(original.encode(), b'{"threshold":50}'))

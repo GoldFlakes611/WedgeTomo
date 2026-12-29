@@ -108,6 +108,11 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--name")
         if name in ("backup", "restore"):
             sub.add_argument("destination", type=Path, help="new directory")
+            sub.add_argument(
+                "--preview",
+                action="store_true",
+                help="estimate destination storage without copying",
+            )
     imp = commands.add_parser("import", help="import prepared P1 bundle")
     imp.add_argument("root", type=Path)
     imp.add_argument("bundle", type=Path)
@@ -199,9 +204,9 @@ def dispatch(a: argparse.Namespace) -> object:
             case "open":
                 return projects.inspect(a.root)
             case "backup":
-                return projects.backup(a.root, a.destination)
+                return projects.backup(a.root, a.destination, preview=a.preview)
             case "restore":
-                return projects.restore(a.root, a.destination)
+                return projects.restore(a.root, a.destination, preview=a.preview)
     raise ValueError("unsupported command")
 
 

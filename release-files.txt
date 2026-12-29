@@ -185,6 +185,7 @@ src/wedgetomo/placement.py
 src/wedgetomo/process_guard.py
 src/wedgetomo/processing.py
 src/wedgetomo/profiles.py
+src/wedgetomo/project_copy.py
 src/wedgetomo/projections.py
 src/wedgetomo/projects.py
 src/wedgetomo/provenance.py
@@ -292,6 +293,7 @@ tests/test_stage5_models.py
 tests/test_stage5_mrc.py
 tests/test_stage5_native.py
 tests/test_stage5_records.py
+tests/test_stage5_recovery.py
 tests/test_stage5_tiff.py
 tests/test_stage5_transfer.py
 tests/test_supervision.py

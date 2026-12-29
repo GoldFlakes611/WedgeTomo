@@ -1,4 +1,4 @@
-"""Recoverable private staging for original entries and import browsing views."""
+"""Recoverable private staging for file sets published by directory rename."""
 
 import os
 from collections.abc import Iterator
@@ -69,7 +69,12 @@ def finish_published(destination: Path, identity: str) -> None:
 
 @contextmanager
 def workspace(
-    destination: Path, identity: str, names: set[str], *, empty: tuple[str, ...] = ()
+    destination: Path,
+    identity: str,
+    names: set[str],
+    *,
+    empty: tuple[str, ...] = (),
+    required_bytes: int = 0,
 ) -> Iterator[Path]:
     """Writers on this filesystem are serialized across projects and retries."""
     parent = destination.parent
@@ -79,6 +84,8 @@ def workspace(
         if os.path.lexists(folder):
             _discard(folder, proof, names, empty)
         require(not os.path.lexists(destination), "output already exists")
+        if required_bytes:
+            capacity.check_space(parent, required_bytes)
         folder.mkdir(mode=0o700)
         try:
             with marker.open("x", encoding="ascii") as out:

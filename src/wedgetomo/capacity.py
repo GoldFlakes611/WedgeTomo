@@ -32,6 +32,10 @@ def free(path: Path) -> int:
     return shutil.disk_usage(path).free
 
 
+def reserve_bytes() -> int:
+    return _limit("WEDGE_RESERVE_MIB", 1024)
+
+
 def memory() -> tuple[int, float]:
     if sys.platform == "darwin":
         # Inactive pages are reclaimable. Do not count compressed pages.
@@ -73,7 +77,7 @@ class ImportBudget:
             total,
             sum(files[name] for name in references) - total,
             overhead,
-            _limit("WEDGE_RESERVE_MIB", 1024),
+            reserve_bytes(),
             128 * MIB + 8 * metadata_bytes,
             _limit("WEDGE_MEMORY_RESERVE_MIB", 1024),
             browsing_asset_bytes,

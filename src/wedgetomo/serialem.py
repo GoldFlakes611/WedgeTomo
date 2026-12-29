@@ -43,16 +43,51 @@ class Section(Record):
             and row.acquired_local in (None, self.recorded_local),
             "projection identity, timestamp or angle contradicts MDOC",
         )
-        if self.reported_exposure_e_A2:
-            for value, reported in (
-                (row.exposure_e_A2, self.reported_exposure_e_A2),
-                (row.prior_e_A2, self.reported_prior_e_A2),
-            ):
-                if value is not None and reported is not None:
-                    require(
-                        math.isclose(value, reported, rel_tol=1e-6),
-                        "exposure or prior contradicts MDOC",
-                    )
+        for value, reported in (
+            (row.exposure_e_A2, self.reported_exposure_e_A2 or None),
+            (row.prior_e_A2, self.prior()),
+        ):
+            if value is not None and reported is not None:
+                require(
+                    math.isclose(value, reported, rel_tol=1e-6),
+                    "exposure or prior contradicts MDOC",
+                )
+
+    def prior(self) -> float | None:
+        # SerialEM can write zero in both dose fields when dose was not recorded.
+        if self.reported_exposure_e_A2 == self.reported_prior_e_A2 == 0:
+            return None
+        return self.reported_prior_e_A2
+
+
+def _chronology(
+    sections: tuple[Section, ...], spec: Request, warnings: list[str]
+) -> None:
+    """Check the union of known doses, including retakes and excluded exposures."""
+    supplied: dict[int, entry.Exposure] = {}
+    if spec.views is not None:
+        supplied = {view.section: view for view in spec.views}
+    elif spec.exposure is not None:
+        supplied[spec.exposure.section] = spec.exposure
+    observations = []
+    for section in sections:
+        view = supplied.get(section.section)
+        prior = section.prior()
+        exposure = section.reported_exposure_e_A2 or None
+        if view:
+            if view.prior_e_A2 is not None:
+                prior = view.prior_e_A2
+            if view.exposure_e_A2 is not None:
+                exposure = view.exposure_e_A2
+        observations.append((section.acquisition, prior, exposure))
+    try:
+        mdoc.check_dose(observations, rel_tol=1e-6)
+    except ValueError as exc:
+        if supplied:
+            raise
+        # A metadata-only inspection can still report pixels and the original
+        # printed values. Never endorse the acquisition history in this case.
+        warnings.append(str(exc))
 
 
 class Association(Record):
@@ -203,6 +238,7 @@ def associate(spec: Request, text: str, header: mrc2014.Header | None) -> Associ
         if spec.views is not None:
             for item, view in zip(match, spec.views, strict=True):
                 item.check_exposure(view)
+    _chronology(sections, spec, warnings)
     if any(s.dose_status == "conflicting" for s in match):
         warnings.append(CONFLICT)
     if any(not s.reported_exposure_e_A2 for s in match):

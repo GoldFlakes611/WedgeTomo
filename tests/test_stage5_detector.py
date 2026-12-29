@@ -231,3 +231,38 @@ def test_routine_preview_skips_bulk_and_invalidates_on_change(tmp_path, monkeypa
         detector.inspect(request, tmp_path)
     path.write_bytes(raw)
     assert detector.inspect(request, tmp_path).verified_pixels
+
+
+@pytest.mark.parametrize("missing", ["prior", "exposure", "both"])
+def test_mdoc_prior_covers_excluded_sections(tmp_path, missing):
+    doc = stack(tmp_path)
+    for v in doc["views"]:
+        if missing in ("prior", "both"):
+            v["prior_e_A2"] = None
+        if missing in ("exposure", "both"):
+            v["exposure_e_A2"] = None
+    # Acquisition order first, discarded, retry differs from both file orders.
+    assert not detector.inspect(detector.Request.model_validate(doc), tmp_path).limits
+    path = tmp_path / doc["mdoc"]["path"]
+    path.write_text(
+        path.read_text().replace("PriorRecordDose = 0.75", "PriorRecordDose = 0.25")
+    )
+    doc["mdoc"] = asset(path)
+    with pytest.raises(ValueError, match="prior"):
+        detector.inspect(detector.Request.model_validate(doc), tmp_path)
+    # Pixels and original records remain accessible without endorsing the join.
+    only = detector.Request.model_validate(doc | dict(views=None))
+    report = detector.inspect(only, tmp_path)
+    assert report.plan.association.matched[0].reported_prior_e_A2 == 0.25
+    assert any("prior dose" in message for message in report.limits)
+
+
+def test_complementary_exposure_sources(tmp_path):
+    doc = stack(tmp_path)
+    doc["views"][0]["prior_e_A2"] = None
+    path = tmp_path / doc["mdoc"]["path"]
+    text = path.read_text().replace("ExposureDose = 0.5\n", "")
+    path.write_text(text.replace("PriorRecordDose = 0.75", "PriorRecordDose = 0.25"))
+    doc["mdoc"] = asset(path)
+    with pytest.raises(ValueError, match="prior dose"):
+        detector.preview(detector.Request.model_validate(doc), tmp_path)

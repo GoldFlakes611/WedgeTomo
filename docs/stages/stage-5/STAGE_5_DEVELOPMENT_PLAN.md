@@ -2,7 +2,7 @@
 
 ## Scientific metadata and data ingestion
 
-**Planned · requires G8 PASS** · [Checklist](STAGE_5_DELIVERABLES.md) · [Implementation prompt](STAGE_5_OVERNIGHT_PROMPT.md)
+**In progress · G8 accepted** · [Contracts](contracts.md) · [Inventory](inventory.md) · [Checklist](STAGE_5_DELIVERABLES.md) · [Implementation prompt](STAGE_5_OVERNIGHT_PROMPT.md)
 
 [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
 
@@ -79,7 +79,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
-| H0 | Planned | 0/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
+| H0 | [Replay in progress](../../../evidence/stage-5/H0/README.md) | 0/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
 | H1 | Planned | 0/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | Planned | 0/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | Planned | 0/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |

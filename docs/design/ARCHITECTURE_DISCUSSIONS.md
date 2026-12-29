@@ -635,3 +635,9 @@ Justin reported prior disk exhaustion and wants ordinary computers to remain usa
 ### Share unchanged large files across workflows
 
 Justin prioritizes scientific metadata and provenance, followed by disk efficiency and a smooth researcher experience. Use [shared artifact references](../stages/ROADMAP.md#large-files-and-researcher-experience) for unchanged pixels. Preserve distinct results, isolate writers and make extra storage visible before processing. Routine branching should require no manual deduplication.
+
+## 29 December 2026 · Stage 5 ingestion baseline
+
+Start H0 from the approved G8 archive. Freeze [profiles and boundaries](../stages/stage-5/contracts.md) before changing readers. Save the original closed SQLite bytes alongside a digest of the scientific JSON export. Both checks are needed because re-encoding a file can preserve its numbers while changing its identity, and retaining bytes alone cannot demonstrate that a new reader interprets them correctly. Use a small two-member synthetic snapshot in Git and keep measured snapshots local.
+
+Separate the [option index](../stages/stage-5/inventory.md) from execution authority. Help, source, manuals and actual commands disagree on some names and on the handling of incomplete EER groups. Preserving each observation with its version and origin allows later stages to investigate those differences without enabling an unverified conversion. Never use a common grouping integer as evidence that two readers retained the same electrons.

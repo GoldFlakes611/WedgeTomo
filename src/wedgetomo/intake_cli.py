@@ -9,6 +9,11 @@ from . import entry, intake
 def add(parent: argparse.ArgumentParser) -> None:
     commands = parent.add_subparsers(dest="action", required=True)
     commands.add_parser("schema", help="print the input document schema")
+    check = commands.add_parser(
+        "inspect", help="verify an entry without creating a project"
+    )
+    check.add_argument("file", type=Path)
+    check.add_argument("--assets", type=Path)
     for mode in ("preview", "execute"):
         cmd = commands.add_parser(mode)
         cmd.add_argument("project", type=Path)
@@ -28,6 +33,8 @@ def add(parent: argparse.ArgumentParser) -> None:
 def dispatch(a: argparse.Namespace) -> object:
     if a.action == "schema":
         return entry.Request.model_json_schema()
+    if a.action == "inspect":
+        return intake.inspect(a.file, assets=a.assets).model_dump(mode="json")
     if a.action == "preview":
         return intake.preview(a.project, a.file, assets=a.assets)
     return intake.ingest(

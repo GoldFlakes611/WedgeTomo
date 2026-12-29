@@ -1,15 +1,19 @@
 """Read-only intake checks and immutable publication of explicitly identified inputs."""
 
 import hashlib
-from dataclasses import dataclass
+import os
+import time
+from dataclasses import asdict, dataclass
 from importlib import import_module
 from pathlib import Path
 
 from . import (
     __version__,
+    capacity,
     catalog,
     entry,
     entry_contract,
+    entry_report,
     falcon,
     intake_pixels,
     intake_records,
@@ -204,8 +208,22 @@ def _summary(c: Recipe, data: Inputs) -> Record:
     }
 
 
+def _budget(data: Inputs) -> capacity.ImportBudget:
+    sizes = {}
+    for role, resource in data.files.items():
+        with snapshot.open_asset(Path(data.options.assets), resource) as stream:
+            sizes[role] = os.fstat(stream.fileno()).st_size
+    item = data.document.source
+    if isinstance(item, entry.Eer):
+        groups = (item.expected_frames + item.group_size - 1) // item.group_size
+        sizes[HISTOGRAM] = 1024 + 2 * falcon.PIXELS * groups
+    return capacity.ImportBudget.estimate(len(data.raw), sizes, list(sizes))
+
+
 def plan(c: Recipe) -> Record:
     data = _contents(c)
+    budget = _budget(data)
+    budget.check_memory()
     density = intake_pixels.inspect(
         Path(data.options.assets), data.document, data.files, pixels=True
     )
@@ -219,15 +237,22 @@ def plan(c: Recipe) -> Record:
         "software": {"wedgetomo": __version__},
         "inherited": {},
         "product": _summary(c, data),
+        "import_budget": asdict(budget),
     }
 
 
 def preview(project: Path, file: Path, *, assets: Path | None = None) -> Record:
     """Read and verify the supplied ledger and its pixel relationships."""
     c = _definition(project, file, assets)
-    result = plan(c)["product"]
+    prepared = plan(c)
+    result = prepared["product"]
+    cost = capacity.ImportBudget(**prepared["import_budget"]).report(project)
+    cost["alternative"] = (
+        "Use intake inspect without publishing or choose a project with more space."
+    )
     return {
         "state": "preview",
+        "storage": cost,
         "project": c.parameters["project"],
         **result["metadata"],
     }
@@ -328,13 +353,20 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     data = _contents(c)
     require(ctx.plan["product"] == _summary(c, data), "stale intake inputs")
     source = Path(data.options.assets)
-    files = {MANIFEST: ctx.directory / MANIFEST}
+    stage = ctx.directory / "incoming"
+    budget = capacity.ImportBudget(**ctx.plan["import_budget"])
+    remaining = budget.asset_bytes
+    files = {MANIFEST: stage / MANIFEST}
     with files[MANIFEST].open("xb") as stream:
         stream.write(data.raw)
+        stream.flush()
+        os.fsync(stream.fileno())
     for name, asset in data.files.items():
-        ctx.check()
-        files[name] = ctx.directory / name
-        transfer._copy(source, asset, files[name])
+        files[name] = stage / name
+        remaining = transfer.copy_asset(
+            ctx, source, asset, files[name], budget, remaining
+        )
+    budget.check(ctx.root, remaining)
     item = data.document.source
     density = None
     readout = None
@@ -349,7 +381,19 @@ def execute(ctx: Execution, c: Recipe) -> Product:
                 origin_A=item.origin_A,
             )
     if isinstance(item, entry.Eer):
-        files[HISTOGRAM] = ctx.directory / HISTOGRAM
+        files[HISTOGRAM] = stage / HISTOGRAM
+        next_check = 0.0
+
+        def check_render() -> None:
+            nonlocal next_check
+            ctx.check()
+            now = time.monotonic()
+            if now >= next_check:
+                output = files[HISTOGRAM]
+                written = output.stat().st_size if output.exists() else 0
+                budget.check(ctx.root, max(0, remaining - written))
+                next_check = now + 0.25
+
         with files["movie.eer"].open("rb") as f:
             readout = falcon.render(
                 f,
@@ -359,14 +403,19 @@ def execute(ctx: Execution, c: Recipe) -> Product:
                 item.pitch_A,
                 item.nominal_e_A2,
                 item.allocation,
-                check=ctx.check,
+                check=check_render,
             )
+        remaining -= files[HISTOGRAM].stat().st_size
         counts = digest(files[HISTOGRAM])
         ctx.validated_output = receipt([counts, readout.model_dump(mode="json")])
     payload, meta, body = _body(c, data, density, counts, readout)
-    files["record.json"] = ctx.directory / "record.json"
+    require(remaining == 0, "incomplete intake")
+    budget.check(ctx.root, 0)
+    files["record.json"] = stage / "record.json"
     with files["record.json"].open("x", encoding="utf8") as stream_text:
         stream_text.write(body)
+        stream_text.flush()
+        os.fsync(stream_text.fileno())
     ctx.append(
         (
             encode(
@@ -433,3 +482,76 @@ def validate(ctx: Execution, c: Recipe, product: Product) -> None:
         and product.hashes == expected,
         "intake product disagrees with its source",
     )
+
+
+def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
+    """Return an offline assessment even when the researcher lacks some evidence."""
+    from pydantic import ValidationError
+
+    root = assets or file.parent
+    series = None
+    try:
+        raw, doc = _load(file)
+        series = doc.series
+        sources = intake_pixels.files(doc)
+        missing = []
+        for resource in sources.values():
+            try:
+                with snapshot.open_asset(root, resource):
+                    pass
+            except FileNotFoundError:
+                missing.append(resource.path)
+        if missing:
+            return entry_report.Report(
+                status="incomplete",
+                series=series,
+                missing=tuple(missing),
+                issues=(
+                    "Locate the original files under the asset root and inspect again.",
+                ),
+            )
+        if isinstance(doc.source, entry.Eer):
+            return entry_report.Report(
+                status="unavailable",
+                series=series,
+                issues=(
+                    "Use detector inspect for events. Counts cannot establish tilt geometry.",
+                ),
+            )
+        _builds(doc)
+        density = intake_pixels.inspect(root, doc, sources, pixels=True)
+        manifest = s.Resource(
+            path=file.name,
+            role=MANIFEST,
+            kind="metadata",
+            size=len(raw),
+            sha256=hashlib.sha256(raw).hexdigest(),
+        )
+        member = intake_records.regular(doc, (manifest, *sources.values()), density)
+        entry_contract.chronology(member)
+        return entry_report.assess(member)
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_input=False)
+        problems = tuple(".".join(map(str, e["loc"])) + " " + e["msg"] for e in errors)
+        return entry_report.Report(
+            status="incomplete"
+            if all(e["type"] == "missing" for e in errors)
+            else "contradictory",
+            series=series,
+            issues=problems,
+        )
+    except FileNotFoundError:
+        return entry_report.Report(
+            status="incomplete",
+            series=series,
+            missing=(file.name,),
+            issues=("Supply the manifest and its asset directory.",),
+        )
+    except (OSError, ImportError) as exc:
+        return entry_report.Report(
+            status="unavailable", series=series, issues=(str(exc),)
+        )
+    except ValueError as exc:
+        return entry_report.Report(
+            status="contradictory", series=series, issues=(str(exc),)
+        )

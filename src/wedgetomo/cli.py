@@ -211,6 +211,13 @@ def main() -> int:
         result = dispatch(args)
         print(terminal.render(args, result))
         if (
+            args.command == "intake"
+            and args.action == "inspect"
+            and isinstance(result, dict)
+            and result["status"] != "verified"
+        ):
+            return 1
+        if (
             args.command in ("science", "intake")
             and args.action in ("execute", "resume", "retry", "reconcile")
             and isinstance(result, dict)

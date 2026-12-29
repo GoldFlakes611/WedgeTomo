@@ -1,7 +1,6 @@
 """Explicit, inert job import. Imported command records are never recipes."""
 
 import os
-import shutil
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
@@ -221,12 +220,31 @@ def _payload(data: snapshot.Snapshot, bindings: dict[str, Record]) -> Payload:
     )
 
 
-def _copy(root: Path, asset: Resource, dest: Path) -> None:
+def copy_asset(
+    ctx: Execution,
+    root: Path,
+    asset: Resource,
+    dest: Path,
+    budget: capacity.ImportBudget,
+    remaining: int,
+) -> int:
+    """Charge one staged copy to the reservation and check during large writes."""
+    ctx.check()
     with snapshot.open_asset(root, asset) as inp, dest.open("xb") as out:
-        shutil.copyfileobj(inp, out)
+        budget.check(ctx.root, remaining)
+        since_check = 0
+        while chunk := inp.read(capacity.CHUNK):
+            require(len(chunk) <= remaining, "transfer asset exceeds reservation")
+            out.write(chunk)
+            remaining -= len(chunk)
+            since_check += len(chunk)
+            if since_check >= capacity.CHECK_BYTES:
+                ctx.check()
+                budget.check(ctx.root, remaining)
+                since_check = 0
         out.flush()
         os.fsync(out.fileno())
-    require(digest(dest) == asset.sha256, "changed transfer asset")
+    return remaining
 
 
 def _pending(root: Path, revision: str) -> tuple[Path, Path]:
@@ -236,7 +254,7 @@ def _pending(root: Path, revision: str) -> tuple[Path, Path]:
 
 def ready(db: sqlite3.Connection) -> None:
     previous = db.execute("""SELECT a.job FROM attempts a JOIN jobs j ON j.id=a.job
-        WHERE a.state IN ('running','cancelling') AND j.kind='metadata-import' LIMIT 1""").fetchone()
+        WHERE a.state IN ('running','cancelling') AND j.kind IN ('metadata-import','intake') LIMIT 1""").fetchone()
     if previous:
         raise ValueError(
             f"import job {previous[0]} outstanding, check status and reconcile before starting another import"
@@ -306,9 +324,16 @@ def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -
         not db.execute("SELECT 1 FROM revisions WHERE id=?", (revision,)).fetchone(),
         "cannot remove a published import",
     )
-    roles = {"record.json"} | {
-        v["role"] for v in plan["product"]["metadata"]["bindings"].values() if v["role"]
-    }
+    product = plan["product"]
+    info = product["metadata"]
+    if product["kind"] == "intake":
+        roles = {"record.json", "intake.json", *info["inputs"]}
+        if info["profile"] == "eer":
+            roles.add("counts.mrc")
+    else:
+        roles = {"record.json"} | {
+            v["role"] for v in info["bindings"].values() if v["role"]
+        }
     for path in _pending(root, revision):
         if path.exists():
             require(regular(path), f"unexpected pending import file, preserve {path}")
@@ -356,25 +381,10 @@ def execute(ctx: Execution, c: Recipe) -> Product:
         name = bindings[asset.path]["role"]
         if name is None or name in files:
             continue
-        ctx.check()
         target = stage / name
-        with (
-            snapshot.open_asset(Path(str(c.parameters["assets"])), asset) as inp,
-            target.open("xb") as out,
-        ):
-            budget.check(ctx.root, remaining)
-            since_check = 0
-            while chunk := inp.read(capacity.CHUNK):
-                require(len(chunk) <= remaining, "transfer asset exceeds reservation")
-                out.write(chunk)
-                remaining -= len(chunk)
-                since_check += len(chunk)
-                if since_check >= capacity.CHECK_BYTES:
-                    ctx.check()
-                    budget.check(ctx.root, remaining)
-                    since_check = 0
-            out.flush()
-            os.fsync(out.fileno())
+        remaining = copy_asset(
+            ctx, Path(str(c.parameters["assets"])), asset, target, budget, remaining
+        )
         files[name] = target
     p = ctx.plan["product"]
     require(remaining == 0, "incomplete transfer")

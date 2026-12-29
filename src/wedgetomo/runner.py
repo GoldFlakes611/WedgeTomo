@@ -219,17 +219,21 @@ def _commit(
             metadata.activate(ctx.root, db)
         rev = (
             ctx.plan["import_owner"]["revision"]
-            if c.kind == "metadata-import"
+            if c.kind in ("metadata-import", "intake")
             else uid()
         )
         db.execute(
             "INSERT INTO revisions(id,kind,parent,attempt,metadata) VALUES(?,?,?,?,?)",
             (rev, product.kind, c.input, ctx.attempt, encode(product.metadata)),
         )
-        if c.kind == "metadata-import":
+        if c.kind in ("metadata-import", "intake"):
             from . import transfer
 
             transfer.publish(ctx, db, product)
+            if c.kind == "intake":
+                # The directory move preserves the files used for readback.
+                for role in product.files:
+                    product.files[role] = ctx.root / "objects" / rev / role
         else:
             publish(ctx.root, db, rev, product.files)
         # The success state is provisional until the transaction exits. A
@@ -327,7 +331,7 @@ def _run(
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
         reservation = None
-        if c.kind == "metadata-import":
+        if c.kind in ("metadata-import", "intake"):
             from . import capacity, transfer
 
             stack.enter_context(capacity.writer(root))
@@ -374,10 +378,10 @@ def _run(
                 require(
                     data == plan["inherited"], "pinned inputs changed during planning"
                 )
-            if c.kind == "metadata-import":
+            if c.kind in ("metadata-import", "intake"):
                 transfer.ready(db)
             d.mkdir(mode=0o700)
-            if c.kind == "metadata-import":
+            if c.kind in ("metadata-import", "intake"):
                 plan["import_owner"] = transfer.prepare(root, d)
             d.with_suffix(".processes").mkdir(mode=0o700)
             lockfile = d.with_suffix(".lock")
@@ -438,7 +442,9 @@ def _run(
             gpu=reservation,
         )
         try:
-            expected = {d / "incoming"} if c.kind == "metadata-import" else set()
+            expected = (
+                {d / "incoming"} if c.kind in ("metadata-import", "intake") else set()
+            )
             require(set(d.iterdir()) == expected, "stale staging files")
             (d / "run.log").touch(mode=0o600, exist_ok=False)
             if reservation is not None:

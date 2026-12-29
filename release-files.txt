@@ -119,6 +119,7 @@ src/wedgetomo/entry_derived.py
 src/wedgetomo/entry_exclusions.py
 src/wedgetomo/entry_images.py
 src/wedgetomo/entry_partial.py
+src/wedgetomo/entry_report.py
 src/wedgetomo/events.py
 src/wedgetomo/execution.py
 src/wedgetomo/falcon.py
@@ -272,6 +273,7 @@ tests/test_stage5_baseline.py
 tests/test_stage5_capacity.py
 tests/test_stage5_detector.py
 tests/test_stage5_detector_runtime.py
+tests/test_stage5_entries.py
 tests/test_stage5_events.py
 tests/test_stage5_fractionation.py
 tests/test_stage5_gain.py

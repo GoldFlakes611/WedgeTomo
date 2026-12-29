@@ -218,7 +218,11 @@ def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
     require(not target.exists(), "snapshot already exists")
     # An import reserves this ID before staging, so a failed pre-commit
     # attempt can remove its own snapshot even after a process interruption.
-    token = revision if provenance.execution.operation == "metadata-import" else uid()
+    token = (
+        revision
+        if provenance.execution.operation in ("metadata-import", "intake")
+        else uid()
+    )
     stage = _stage(root, token)
     checksum = snapshot.write(stage, frozen)
     path = target.relative_to(root).as_posix()

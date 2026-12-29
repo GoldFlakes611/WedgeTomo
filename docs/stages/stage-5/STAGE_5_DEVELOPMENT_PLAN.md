@@ -82,8 +82,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | H0 | [PASS](../../../evidence/stage-5/H0/README.md) | 1/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
 | H1 | [PASS](../../../evidence/stage-5/H1/round-2/review.md) | 2/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | [PASS](../../../evidence/stage-5/H2/round-2/review.md) | 2/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
-| H3 | [In progress](../../../evidence/stage-5/H3/assignment2.md) | 2/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
-| H4 | Planned | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
+| H3 | [PASS](../../../evidence/stage-5/H3/round-2/review.md) | 2/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
+| H4 | [In progress](../../../evidence/stage-5/H4/protocol.md) | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
 | H5 | Planned | 0/5 | Reproduce the mixed import and relocation example on a clean installation. |
 
 ### H0 review history
@@ -103,4 +103,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### H3 review history
 
 1. 29 December 2026, 09:34 UTC. Reviewer h3_first, 7c18c325fac91aed0bbfe8a85df1f12a72b941ab. [Full H3 review](../../../evidence/stage-5/H3/assignment1.md) of all eight starts, four pinned reader families, recovery, correction boundaries and [installed native results](../../../evidence/stage-5/H3/README.md). [FAIL](../../../evidence/stage-5/H3/round-1/review.md). The scientific and reader checks passed. Unbudgeted browsing copies crossed the configured reserve for both corrected images and an IMOD project.
-2. 29 December 2026, 09:53 UTC. Reviewer h3_second, 88c14d738ed8a65596318b1a402f835736acc447. [Focused review](../../../evidence/stage-5/H3/assignment2.md) of the [storage correction](../../../evidence/stage-5/H3/fix1.md), reserve, complete browsing costs, export, interruption, recovery and installed regressions. In progress.
+2. 29 December 2026, 09:53 UTC. Reviewer h3_second, 88c14d738ed8a65596318b1a402f835736acc447. [Focused review](../../../evidence/stage-5/H3/assignment2.md) of the [storage correction](../../../evidence/stage-5/H3/fix1.md), reserve, complete browsing costs, export, interruption, recovery and installed regressions. [PASS](../../../evidence/stage-5/H3/round-2/review.md). Both size controls matched independently predicted growth. All 72 tests passed, with exact native exports and both writable products charged.

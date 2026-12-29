@@ -196,13 +196,7 @@ class ModelSet(Record):
                 continue
             p = item.definition()
             if isinstance(p, RejectionMask):
-                require(
-                    any(
-                        t.block == p.observations and t.frame == item.frame
-                        for t in member.tracks
-                    ),
-                    "rejection mask needs the original tracks and frame",
-                )
+                member.mask_tracks(p.observations, item.frame)
                 continue
             assert item.view is not None
             v = by_view[item.view]

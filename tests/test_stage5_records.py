@@ -157,3 +157,27 @@ def test_reference_checks():
     del blocks[original.arrays[0]]
     with pytest.raises(ValueError, match="missing"):
         member.check_blocks(blocks)
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"track_ids": ("marker-12",)},
+        {"view_ids": ("v1", "v0")},
+        {"kind": "patch"},
+    ],
+)
+def test_shared_observations_cannot_relabel_a_rejection(update):
+    member, _ = advanced()
+    (original,) = member.tracks
+    # The indices in an observation block only have meaning in its own
+    # dictionaries. A second fit may have identical numbers and other IDs.
+    alternate = science.Tracks.model_validate({**original.model_dump(), **update})
+    for tables in ((original, alternate), (alternate, original)):
+        with pytest.raises(ValueError, match="ambiguous rejection mask"):
+            science.Member.model_validate({**member.model_dump(), "tracks": tables})
+    # A second use of the same table retains one unambiguous interpretation.
+    repeated = science.Member.model_validate(
+        {**member.model_dump(), "tracks": (original, original)}
+    )
+    assert repeated.mask_tracks(original.block, original.frame) == original

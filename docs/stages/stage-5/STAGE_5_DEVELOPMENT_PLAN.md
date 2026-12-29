@@ -80,7 +80,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
 | H0 | [PASS](../../../evidence/stage-5/H0/README.md) | 1/5 | Verify G8, freeze the data profiles, thresholds and small test set, and record build drift. |
-| H1 | [In review](../../../evidence/stage-5/H1/README.md) | 1/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
+| H1 | [Fix verified locally](../../../evidence/stage-5/H1/fix1.md) | 1/5 | Check Stage 4 byte preservation, advanced model evaluation, field discovery, migration, rollback and deliberate coordinate errors. |
 | H2 | Planned | 0/5 | Exercise TIFF, MRC and real EER profiles with dose, gain, order, sampling and malformed-input controls. |
 | H3 | Planned | 0/5 | Test all eight entry points, reader reloads, correction tracking, stale sidecars and blocked invalid next steps. |
 | H4 | Planned | 0/5 | Resolve collisions and relink by digest, reject wrong assets, restore backup and demonstrate independent inspection. |
@@ -92,4 +92,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 ### H1 review history
 
-1. 29 December 2026, 07:22:55 UTC. Reviewer h1_first, e3f562fa44ca0827d741093ab9dbbfe95a35e1ad. [H1 assignment](../../../evidence/stage-5/H1/assignment1.md) covering numerical models, fields, legacy bytes, migration and recovery. [Review in progress](../../../evidence/stage-5/H1/round-1/).
+1. 29 December 2026, 07:22:55 UTC. Reviewer h1_first, e3f562fa44ca0827d741093ab9dbbfe95a35e1ad. [H1 assignment](../../../evidence/stage-5/H1/assignment1.md) covering numerical models, fields, legacy bytes, migration and recovery. [FAIL](../../../evidence/stage-5/H1/round-1/review.md). Two different track dictionaries for a shared observation block made rejection identity depend on declaration order. [Reproduced and corrected](../../../evidence/stage-5/H1/fix1.md).

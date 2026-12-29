@@ -236,11 +236,7 @@ def evaluate_selected(
         i = int(at[0])
         rows = blocks[p.observations].decode()
         require(i == at[0] and 0 <= i < len(rows), "invalid observation index")
-        track = next(
-            t
-            for t in member.tracks
-            if t.block == p.observations and t.frame == model.frame
-        )
+        track = member.mask_tracks(p.observations, model.frame)
         track.check(blocks[p.observations])
         point = rows[i].astype(float)
         out = dict(

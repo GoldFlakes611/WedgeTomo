@@ -637,6 +637,22 @@ class Member(Record):
             if t.state == "applied" and t.branch in ("all", branch)
         )
 
+    def mask_tracks(self, block: str, frame: str) -> Tracks:
+        """Bind row indices to one interpretation, even if two fits share numbers."""
+        tables = [t for t in self.tracks if t.block == block and t.frame == frame]
+        require(tables, "rejection mask needs the original tracks and frame")
+        table = tables[0]
+        require(
+            all(
+                t.kind == table.kind
+                and t.track_ids == table.track_ids
+                and t.view_ids == table.view_ids
+                for t in tables[1:]
+            ),
+            "ambiguous rejection mask track or view dictionary",
+        )
+        return table
+
     def block_ids(self) -> tuple[str, ...]:
         ids = {t.block for t in self.tracks}
         if self.models:

@@ -97,4 +97,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 ### H2 review history
 
-1. 29 December 2026, 08:32 UTC. Reviewer h2_first, 0cdf79ed39439ae98e5e4fd45e156b6cfb26afe3. [Full detector review](../../../evidence/stage-5/H2/assignment1.md) of raster, event, calibration, association and resource controls. In progress.
+1. 29 December 2026, 08:32 UTC. Reviewer h2_first, 0cdf79ed39439ae98e5e4fd45e156b6cfb26afe3. [Full detector review](../../../evidence/stage-5/H2/assignment1.md) of raster, event, calibration, association and resource controls. [FAIL](../../../evidence/stage-5/H2/round-1/review.md). MDOC priors omitted excluded dose and the first installed measured replay stopped at the memory guard. [Reproduction and correction](../../../evidence/stage-5/H2/fix1.md).

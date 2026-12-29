@@ -12,6 +12,7 @@ from . import (
     catalog,
     job_budget,
     metadata,
+    native_profiles,
     preview_cache,
     profiles,
     schema,
@@ -708,6 +709,19 @@ def evaluate(
         warp_plan.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
+    if profile.key in native_profiles.KEYS:
+        from . import native_jobs
+
+        try:
+            native_jobs.plan(root, member, profile.key, parameters)
+        except (ValueError, OSError, KeyError) as exc:
+            test.add(
+                "NATIVE_INPUT_MISMATCH",
+                "unsupported",
+                "parameters",
+                str(exc)[:1024] or "Native input or model unavailable.",
+                "Check the source revision, selected views and profile settings.",
+            )
     if profile.key in profiles.GLOBAL_KEYS:
         from . import fit_plan
 

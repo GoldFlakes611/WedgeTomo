@@ -7,7 +7,16 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, catalog, checks, job_budget, links, profiles, snapshot
+from . import (
+    __version__,
+    catalog,
+    checks,
+    job_budget,
+    links,
+    native_profiles,
+    profiles,
+    snapshot,
+)
 from . import science as s
 from .execution import Execution, Payload, Product
 from .geometry import require
@@ -42,7 +51,17 @@ def plan(
             launch_info["work_budget"] = job_budget.estimate(
                 db, profile, member, p.effective, c.pins[profile.role]
             ).plan()
-        if p.profile in profiles.GLOBAL_KEYS:
+        if p.profile in native_profiles.KEYS:
+            from . import native_jobs, native_results
+
+            run_plan = native_jobs.plan(
+                native_results.project(db), member, p.profile, p.effective
+            )
+            commands, outputs = native_jobs.commands(run_plan, profile)
+            working.update((*profile.products, *run_plan.sources, *run_plan.controls))
+            working.update(step.log for step in run_plan.steps)
+            software.update({b.name: profile.build for b in profile.binaries})
+        elif p.profile in profiles.GLOBAL_KEYS:
             from . import fit_native, fit_plan
 
             fit = fit_plan.plan(member, p.profile, p.effective)
@@ -293,6 +312,7 @@ def _images(process: Process) -> bool:
         or process.profile in profiles.TILT_KEYS
         or process.profile in profiles.TILT_SERIES
         or process.profile in profiles.WARP_KEYS
+        or process.profile in native_profiles.KEYS
         or process.profile in profiles.GLOBAL_KEYS
     )
 
@@ -311,6 +331,10 @@ def execute(ctx: Execution, c: Recipe) -> Product:
             process = None
             payload, meta, texts = expected(db, c, product)
     if process:
+        if process.profile in native_profiles.KEYS:
+            from . import native_jobs
+
+            return native_jobs.execute(ctx, c, process, source, data, _execution(c))
         if process.profile in profiles.GLOBAL_KEYS:
             from .fit_job import execute as execute_fit
 

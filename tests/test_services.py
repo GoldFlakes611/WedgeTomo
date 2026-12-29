@@ -117,7 +117,7 @@ def test_registry_schema_matrix_and_cli(monkeypatch):
     assert (
         table
         == profiles.matrix()
-        == (ROOT / "docs/stages/stage-5/matrix.md").read_text()
+        == (ROOT / "docs/stages/stage-6/matrix.md").read_text()
     )
     schema = invoke("schemas")
     assert schema == requests.schemas()

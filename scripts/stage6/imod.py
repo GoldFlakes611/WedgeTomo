@@ -265,8 +265,8 @@ MinWeightGroupSizes [100,65] observations Set minimum populations for global and
 *CrossValidate - mode Assess predictions on omitted measurements|Explicit 0 off for the pinned controls. 1 global and local, 2 local only. Source lacks an explicit initialization|||TILTALIGN_SKIP_CROSS_VAL suppresses this calculation|0,1,2
 FractionToLeaveOut 0.1 fraction Choose the held-out fraction|Source reads a scalar despite Autodoc FP. Source computes default clamp(0.1 × training count, 0.04, 0.1)|CrossValidate|||0.01:0.2
 LeaveOutPredictAndPad [3,1] views Specify contiguous predicted points and padding on either side|0 first value omits whole contours. Negative padding forces patch-track interpretation even without validation|||negative padding overrides model interpretation
-CVCoverageTargetOrFactor 12000 points_or_factor Set prediction target or coverage factor|Values ≥100 are counts. Help incorrectly marks a boolean while source reads a float. Numerical delivery unverified|CrossValidate
-CVMinAndMaxCoverageFactor [0.3,5] ratio Bound achieved coverage for a target count|Positive ordered pair. Help incorrectly marks a boolean while source reads a float pair. Numerical delivery unverified|CrossValidate
+CVCoverageTargetOrFactor 12000 points_or_factor Set prediction target or coverage factor|Values ≥100 are counts. Help incorrectly marks a boolean while source reads a float. Use numeric standard input in this build|CrossValidate
+CVMinAndMaxCoverageFactor [0.3,5] ratio Bound achieved coverage for a target count|Positive ordered pair. Help incorrectly marks a boolean while source reads a float pair. Use numeric standard input in this build|CrossValidate
 RandomSeed 1234567 seed Reproduce the choice of held-out points|0 uses the clock|CrossValidate
 TestSetIntervalOrFrac - fraction_or_interval Reserve independent test fiducials|Fraction through 0.75 or interval ≥2. No subsampling of patch tracks|CrossValidate
 *LocalAlignments - switch Fit local corrections to the global solution|Supply local variables, otherwise they remain fixed. Keep the global transform and local coefficients together|OutputLocalFile
@@ -1210,14 +1210,35 @@ def describe(tool: str, name: str, row: dict[str, Any], observed: list[str]) -> 
         row["support"] = "Deferred. " + row["limits"]
         row["checks"] = "Preserve the diagnostic and refuse automatic use"
     else:
-        if observed:
-            row["support"] = (
-                "Observed in a pinned control only. Other settings require 6B verification"
+        row["evidence"].append("stage-6/6B/coverage.jsonl#" + tool + "." + name)
+        row["support"] = (
+            "Direct and typed native controls. Consult the per-option record for tested interactions. Only named job profiles publish results"
+            if row["coverage"] == "common"
+            else "Typed control and native parser delivery verified. A parsed setting need not affect this mode or produce a qualified result"
+        )
+        if tool == "tiltalign" and name in {
+            "LocalTiltFixedView",
+            "LocalTiltSecondFixedView",
+            "LocalMagReferenceView",
+        }:
+            row["overrides"].append(
+                "Fixing local XYZ clears nonzero local reference indices"
             )
-        elif tool in SUPPLEMENT:
-            row["support"] = "Supplemental CPU help only. No execution qualification"
-        else:
-            row["support"] = "Cataloged. No general execution qualification"
+        if tool == "ctfplotter" and name == "ScanDefocusRange":
+            row["limits"] += (
+                ". A scan can return success after changing the fit. Inspect the warning. The qualified scan uses TuneFittingAndSampling"
+            )
+        if tool == "mtffilter" and name in {
+            "LowPassRadiusSigma",
+            "HighPassSigma",
+            "UnitsForFrequency",
+            "FixedImageDose",
+            "TypeOfDoseFile",
+            "CriticalDoseFactors",
+        }:
+            row["limits"] += (
+                ". A truncated response can leave X Nyquist unfiltered. The project profile refuses a radial table ending before 0.5 cycles per pixel"
+            )
         if row["coverage"] == "common":
             row["checks"] = (
                 "Compare native "
@@ -1232,7 +1253,7 @@ def describe(tool: str, name: str, row: dict[str, Any], observed: list[str]) -> 
             )
         if (tool, name) in READER_TYPES:
             row["support"] = (
-                "Autodoc and application types differ. Validate numerical or path delivery before use"
+                "Autodoc and application types differ. The typed renderer uses the native getter shape. Confirm file-dependent effects independently"
             )
         if tool == "tiltxcorr" and name == "PixelSize":
             row["support"] = (

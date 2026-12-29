@@ -7,6 +7,8 @@ from . import profiles, requests, services
 from .job_cli import Once
 
 COMMANDS = {
+    "native-result": "read a saved backend report with ordered inputs, QC and native file digests",
+    "command": "render a typed native argument vector and input text without launching",
     "settings": "check types and resolve aliases in an offline native draft",
     "catalog": "find native options, aliases, defaults, dependencies and limits",
     "recipe": "print a resolved recipe for an eligible request, including native controls",
@@ -33,7 +35,7 @@ def add(parent: argparse.ArgumentParser) -> None:
     actions = parent.add_subparsers(dest="action", required=True)
     for name, description in COMMANDS.items():
         p = actions.add_parser(name, help=description, description=description)
-        if name == "settings":
+        if name in ("settings", "command"):
             p.add_argument("request", type=Path, help="wedge.native-settings/1 JSON")
             continue
         if name == "catalog":
@@ -66,6 +68,16 @@ def add(parent: argparse.ArgumentParser) -> None:
         if name in {"schemas", "discover", "matrix"}:
             continue
         p.add_argument("root", type=Path, help="project directory")
+        if name == "native-result":
+            p.add_argument("revision")
+            p.add_argument("series")
+            p.add_argument("profile")
+            p.add_argument(
+                "--audit",
+                action="store_true",
+                help="also read and verify the native archive",
+            )
+            continue
         if name in ("recipe", "replay"):
             p.add_argument(
                 "request",
@@ -116,6 +128,18 @@ def add(parent: argparse.ArgumentParser) -> None:
 def dispatch(a: argparse.Namespace) -> object:
     response: requests.Preview | requests.Compared | requests.Result
     match a.action:
+        case "native-result":
+            from . import native_results
+
+            return native_results.inspect(
+                a.root, a.revision, a.series, a.profile, audit=a.audit
+            ).model_dump(mode="json")
+        case "command":
+            from . import backend_command, backend_settings
+
+            return backend_command.render(
+                requests.read(a.request, backend_settings.Settings)
+            ).model_dump(mode="json")
         case "settings":
             from . import backend_settings
 

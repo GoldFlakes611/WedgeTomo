@@ -761,3 +761,13 @@ A native manual can list a switch missing from the installed binary. A command c
 ### 6A · Retain the AreTomo3 stack control as a separate comparison
 
 Justin approved retaining the existing 2.2.2 stack-only comparison on 29 December, subject to direct verification. The [initial probe](../stages/stage-4/baseline.md) ran CTF estimation at 300 kV even with correction off. The [controlled fit](../stages/stage-4/geometry.md) supplied zero as an engine switch while preserving the true acquisition voltage. The scoped exception covers that profile's `-kV 0`, `-DarkTol 0`, isolated `-LogDir` and zero third `-McPatch` field. Verify the actual included views, absence of optical fitting, logs and coupled output again at 6C. Treat the bypass as build-specific, never as measured voltage. Keep optical estimation and correction distinct. No approval extends to a wrapper or another mode or version.
+
+### 6B · Retain native results alongside their original inputs
+
+IMOD's local fiducial model carries spatially varying corrections, ordered omissions and refined coordinates. Replacing it with a global transform missed the held-out tolerance. Keep one compact, validated result beside an archive of native controls, logs and products in the existing immutable job snapshot. Keep the original projection and dose record intact. A user can inspect that result offline and apply the saved solution to its original grid after transfer. Require the original selection, angles, sampling and source identity. No automated cross-engine reuse follows. Stage 5 exports still distinguish metadata-only attachments from complete ones.
+
+A fitting program can return success after changing a requested scan. A narrow mtffilter table could leave the X Nyquist column untouched. Check each condition near its native reader or planner. Use the analytic and direct replay tests for expensive diagnostics. The [installed measurement](../../evidence/stage-6/6B/combined1/cost.log) shows one compact model load on the first apply preview and none on warm previews. Account for private writable staging and an independent browsing copy, while sharing unchanged managed inputs. Keep option rendering offline for controls that need file-dependent validation or lack a project profile.
+
+### 6B · Preserve the bandwidth boundary on the measured GPU case
+
+The [three full-lattice repeats](../../evidence/stage-6/6B/tilt1/bandwidth.json) reproduced the two failing peaks and the passing filtered preparation on the same hardware. The endpoint and interpolation diagnostics do not isolate a single cause. Preserve the existing CPU alternative and the explicit low-pass revision. Keep the failures visible and avoid changing pixels automatically for a performance target.

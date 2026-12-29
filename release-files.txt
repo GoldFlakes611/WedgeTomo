@@ -38,6 +38,8 @@ docs/stages/stage-5/models.md
 docs/stages/stage-5/qualification.md
 docs/stages/stage-5/transfer.md
 docs/stages/stage-6/backends.md
+docs/stages/stage-6/imod.md
+docs/stages/stage-6/matrix.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -91,6 +93,7 @@ scripts/stage5/inventory.py
 scripts/stage5/mixed_entry.py
 scripts/stage5/read_model.py
 scripts/stage5/transfer_demo.py
+scripts/stage6/imod_example.py
 scripts/transfer_demo.py
 scripts/verify_transfer.py
 src/wedgetomo/__init__.py
@@ -102,6 +105,7 @@ src/wedgetomo/applied_geometry.py
 src/wedgetomo/asset_links.py
 src/wedgetomo/authority.py
 src/wedgetomo/backend_catalog.py
+src/wedgetomo/backend_command.py
 src/wedgetomo/backend_recipe.py
 src/wedgetomo/backend_settings.py
 src/wedgetomo/batch_cli.py
@@ -156,6 +160,10 @@ src/wedgetomo/gpu_record.py
 src/wedgetomo/gpu_run.py
 src/wedgetomo/image_products.py
 src/wedgetomo/image_steps.py
+src/wedgetomo/imod_beads.py
+src/wedgetomo/imod_jobs.py
+src/wedgetomo/imod_optics.py
+src/wedgetomo/imod_options.py
 src/wedgetomo/imports.py
 src/wedgetomo/inspection.py
 src/wedgetomo/intake.py
@@ -189,6 +197,9 @@ src/wedgetomo/models.py
 src/wedgetomo/mrc2014.py
 src/wedgetomo/native.py
 src/wedgetomo/native_input.py
+src/wedgetomo/native_jobs.py
+src/wedgetomo/native_profiles.py
+src/wedgetomo/native_results.py
 src/wedgetomo/native_warp.py
 src/wedgetomo/operations.py
 src/wedgetomo/patch_metrics.py
@@ -261,6 +272,7 @@ tests/scientific.txt
 tests/sensor_fixtures.py
 tests/test_adapters.py
 tests/test_backend_catalog.py
+tests/test_backend_command.py
 tests/test_backend_recipe.py
 tests/test_catalog.py
 tests/test_catalog_aretomo.py
@@ -274,6 +286,9 @@ tests/test_fields.py
 tests/test_fit_report.py
 tests/test_gpu_integration.py
 tests/test_image_steps.py
+tests/test_imod_beads.py
+tests/test_imod_optics.py
+tests/test_imod_options.py
 tests/test_imports.py
 tests/test_intake.py
 tests/test_jobs.py
@@ -283,6 +298,7 @@ tests/test_master.py
 tests/test_measured.py
 tests/test_metadata.py
 tests/test_native.py
+tests/test_native_jobs.py
 tests/test_operations.py
 tests/test_patch_report.py
 tests/test_placement.py

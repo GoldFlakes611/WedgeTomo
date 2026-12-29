@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import pixelio, snapshot
+from . import native_profiles, pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -76,6 +76,8 @@ def sizes(m: s.Member) -> None:
 def _roles(operation: str, m: s.Member) -> set[str]:
     from . import image_steps
 
+    if operation in native_profiles.KEYS:
+        return set(native_profiles.products(operation))
     if operation in SERIES:
         from . import ts_plan
 
@@ -206,7 +208,11 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         == tuple(map(snapshot.canonical, processing._values(requested))),
         "unrecognized image execution, settings or resource record",
     )
-    if operation in SERIES:
+    if operation in native_profiles.KEYS:
+        from . import native_jobs
+
+        native_jobs.verify_programs(profile, execution)
+    elif operation in SERIES:
         from . import ts_plan
 
         correct = operation == ts_plan.RECONSTRUCT
@@ -366,7 +372,7 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     p = header.provenance
     execution = (*p.upstream, p.execution)[0]
     operation = execution.operation
-    if operation not in OPERATIONS:
+    if operation not in OPERATIONS and operation not in native_profiles.KEYS:
         from .intake_pixels import MANIFEST
 
         if MANIFEST in member.resources() and (

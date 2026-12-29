@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, TypeAdapter
 
-from . import profiles
+from . import native_profiles, profiles
 from .geometry import require
 from .measured import Record
 from .storage import Record as Document
@@ -35,6 +35,7 @@ PACKAGES = {
     "RELION": ("relion", profiles.RELION_RELEASE),
 }
 TOOLS = {
+    **native_profiles.TOOLS,
     "imod.tilt": ("tilt",),
     "imod.tilt-gpu": ("tilt",),
     "imod.bead": ("point2model", "tiltalign"),

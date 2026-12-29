@@ -328,6 +328,8 @@ def schemas() -> Document:
     from .backend_catalog import Option
     from .backend_recipe import Recipe as BackendRecipe
     from .backend_settings import Draft, Settings
+    from .imod_options import Invocation
+    from .native_results import NativeResult
 
     return {
         "format": "wedge.science-schemas/1",
@@ -338,6 +340,8 @@ def schemas() -> Document:
                 Option,
                 Settings,
                 Draft,
+                Invocation,
+                NativeResult,
                 BackendRecipe,
                 Preview,
                 Selection,

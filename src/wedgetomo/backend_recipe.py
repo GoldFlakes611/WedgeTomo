@@ -9,6 +9,7 @@ from . import (
     backend_catalog,
     dispatch,
     metadata,
+    native_profiles,
     processing,
     profiles,
     requests,
@@ -49,10 +50,15 @@ class Recipe(Record):
 
 
 def _native(
-    base: science.Execution, member: science.Member, params: storage.Record
+    root: Path, base: science.Execution, member: science.Member, params: storage.Record
 ) -> tuple[science.Execution, dict[str, str]]:
     """Use the same builders as the workers. Never resolve or launch an executable."""
     key = base.operation
+    if key in native_profiles.KEYS:
+        from . import native_jobs
+
+        cfg = native_jobs.plan(root, member, key, params)
+        return native_jobs.execution(base, cfg), cfg.controls
     if key in profiles.TILT_KEYS:
         from . import tilt_job
 
@@ -117,7 +123,7 @@ def prepare(root: Path, request: requests.Request) -> Recipe:
             if catalog is not None:
                 data = metadata.load(db, item.pins[profile.role], item.series)
                 trace, controls = _native(
-                    trace, data.members[item.series], view.effective
+                    root, trace, data.members[item.series], view.effective
                 )
             members.append(
                 Plan(

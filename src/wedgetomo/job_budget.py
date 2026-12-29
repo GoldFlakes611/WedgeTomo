@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from . import capacity, profiles
+from . import capacity, native_profiles, profiles
 from .capacity import MIB
 from .geometry import require
 from .measured import Record
@@ -131,6 +131,27 @@ def estimate(
         retained = stack + 2 * volume
         if key == "relion.cpu":
             scratch = max(3 * (1 << 30), volume + n * (1024 + 4 * pixels))
+    elif key in native_profiles.KEYS:
+        # The backend sees private inputs. Keep only its distinct products
+        # and compact report. Originals stay in their existing asset roles.
+        selected_sources = {m.stack}
+        if key == "imod.alignframes":
+            selected_sources = {
+                v.frames.movie
+                for v in m.views
+                if v.frames and v.id == params["movie_id"]
+            }
+            if m.gain:
+                selected_sources.add(m.gain.asset)
+        sources = sum(a.size or 0 for a in m.assets if a.role in selected_sources)
+        retained = 8 * MIB + LOG
+        if key == "imod.bead-reconstruct":
+            retained += 1024 + 4 * pixels * len(m.views) + volume
+        elif key == "imod.alignframes":
+            retained += 4 * (1024 + 4 * pixels)
+        elif key in ("imod.ctfphaseflip", "imod.mtffilter"):
+            retained += stack
+        scratch = sources + retained
     elif key in profiles.GLOBAL_KEYS:
         # Native archives contain prealignment and source, or full stack,
         # parity partners and the native volume plus the portable output.

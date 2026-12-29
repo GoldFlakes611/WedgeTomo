@@ -135,6 +135,20 @@ def _interactions(
             derived["input"] = "tilt series"
             derived["ctf_estimation_disabled_by_CorrCTF"] = False
     if package == "IMOD" and tool == "tilt":
+        if "SLICE" in values:
+            rows = values["SLICE"]
+            require(
+                len(rows) == 2 or len(rows) == 3 and rows[2] == 1,
+                "IMOD 5.1.12 SLICE requires a start, end and optional unit step",
+            )
+        if "DENSWEIGHT" in values:
+            count, *weights = values["DENSWEIGHT"]
+            require(
+                count >= 0
+                and count == int(count)
+                and (not weights or len(weights) == count),
+                "DENSWEIGHT requires a count and either no weights or one per interval",
+            )
         if "UseGPU" in values:
             require(
                 values.get("ActionIfGPUFails") == [2, 2],

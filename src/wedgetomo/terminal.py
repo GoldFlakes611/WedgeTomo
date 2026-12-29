@@ -111,6 +111,17 @@ def _science(d: Record) -> str:
             f"Runtime {d['runtime']['installation']} / {d['runtime']['device']}"
         )
         lines.append(f"Settings {_value(d['effective'])}")
+        if cost := d.get("storage"):
+            lines.append(
+                f"Eligible series, estimated bytes on project filesystem  "
+                f"shared {cost['shared_bytes']}  new assets {cost['retained_asset_bytes']}  "
+                f"editable copies {cost['browsing_asset_bytes']}  scratch {cost['peak_scratch_bytes']}"
+            )
+            lines.append(
+                f"Peak growth {cost['peak_growth_bytes']}  reserve {cost['reserve_bytes']}  "
+                f"shortfall {cost['shortfall_bytes']}"
+            )
+            lines.append(cost["alternative"])
         for m in d["members"]:
             state = "eligible" if m["eligible"] else "blocked"
             lines.append(f"{m['series']}  {m['status']}  {state}")
@@ -137,6 +148,7 @@ def _science(d: Record) -> str:
             f"{metric['name']} ({metric['method']})  {metric['left']} → {metric['right']} {metric['unit']}"
         )
     lines.extend(d.get("warnings", []))
+    lines.extend(d.get("folder_warnings", []))
     return "\n".join(lines)
 
 

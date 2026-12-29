@@ -3,10 +3,10 @@
 import hashlib
 import os
 import platform
+import select
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,6 +89,8 @@ class Execution:
     gpu: "Lease | None" = None
     device_evidence: list[Record] = field(default_factory=list)
     expected: dict[str, "str | GeneratedStack"] = field(default_factory=dict)
+    work_fd: int | None = None
+    next_audit: float = 0.0
 
     def bind_stack(self, path: Path, stack: "GeneratedStack") -> None:
         self.expected[path.relative_to(self.directory).as_posix()] = stack
@@ -109,6 +111,12 @@ class Execution:
         )
 
     def append(self, data: bytes) -> None:
+        if self.work_fd is not None:
+            from .job_budget import LOG
+
+            require(
+                len(self.captured) + len(data) <= LOG, f"job log exceeds {LOG} bytes"
+            )
         self.captured.extend(data)
         path = self.directory / "run.log"
         require(regular(path), "unsafe log")
@@ -145,9 +153,21 @@ class Execution:
     def check(self) -> None:
         if time.monotonic() > self.deadline:
             raise ValueError("execution timeout")
+        self.check_capacity()
         with transaction(self.root) as db:
             state = one(db, "SELECT state FROM attempts WHERE id=?", self.attempt)[0]
             require(state == "running", "cancelled or superseded attempt")
+
+    def check_capacity(self, *, final: bool = False) -> None:
+        if self.work_fd is None:
+            return
+        from .job_budget import monitor
+
+        now = time.monotonic()
+        audit = final or now >= self.next_audit
+        monitor(self.directory, self.plan["work_budget"], audit=audit)
+        if audit:
+            self.next_audit = now + 1.0
 
     def _preflight(self) -> None:
         # Previously seen files and new worker inputs must all still exist.
@@ -178,16 +198,21 @@ class Execution:
         self.check_log()
         self.append((f"\nAttempt {self.attempt}\n$ " + encode(argv) + "\n").encode())
         start = len(self.captured)
-        # The child never writes the visible log. Drain its private descriptor
-        # without changing the writer's offset. Keep the authoritative bytes.
-        with tempfile.TemporaryFile() as stream:
-            cursor = 0
+        # The child cannot write or seek in the visible log. Pipe backpressure
+        # bounds outstanding text even when a native tool writes unexpectedly fast.
+        reader, writer = os.pipe()
+        with (
+            os.fdopen(reader, "rb", buffering=0) as incoming,
+            os.fdopen(writer, "wb") as stream,
+        ):
+            os.set_blocking(reader, False)
 
             def drain() -> None:
-                nonlocal cursor
-                while data := os.pread(stream.fileno(), 65536, cursor):
+                for _ in range(16):
+                    data = incoming.read(65536)
+                    if not data:
+                        return
                     self.append(data)
-                    cursor += len(data)
 
             require(
                 ("gpu" in self.plan) == (self.gpu is not None),
@@ -196,6 +221,11 @@ class Execution:
             env = {**diagnostics.environment(), "HOME": str(self.directory)}
             capture = None
             descriptors: tuple[int, ...] = (self.lease,)
+            if self.work_fd is not None:
+                descriptors = (*descriptors, self.work_fd)
+                env["WEDGE_SPACE_FD"] = str(self.work_fd)
+                env["WEDGE_SPACE_FLOOR"] = str(self.plan["work_budget"]["reserve"])
+                env["WEDGE_SPACE_LIMIT"] = str(self.plan["work_budget"]["growth"])
             if self.gpu is not None:
                 from . import gpu_run, profiles
 
@@ -231,16 +261,19 @@ class Execution:
                 )
             try:
                 next_check = time.monotonic()
+                next_sample = next_check + 0.01
                 while proc.poll() is None:
-                    try:
-                        proc.wait(timeout=0.01 if capture else 0.1)
-                    except subprocess.TimeoutExpired:
-                        if capture:
-                            capture.sample()
-                        if time.monotonic() >= next_check:
-                            drain()
-                            self.check()
-                            next_check = time.monotonic() + 0.09
+                    if select.select([reader], [], [], 0.01 if capture else 0.1)[0]:
+                        drain()
+                    if proc.poll() is not None:
+                        break
+                    now = time.monotonic()
+                    if capture and now >= next_sample:
+                        capture.sample()
+                        next_sample = now + 0.01
+                    if now >= next_check:
+                        self.check()
+                        next_check = now + 0.09
             except BaseException:
                 if proc.poll() is None:
                     process_guard.request_stop(self.directory)

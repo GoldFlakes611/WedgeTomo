@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, catalog, checks, links, profiles, snapshot
+from . import __version__, catalog, checks, job_budget, links, profiles, snapshot
 from . import science as s
 from .execution import Execution, Payload, Product
 from .geometry import require
@@ -16,18 +16,32 @@ from .requests import POSTCHECKS, Gather, Process, receipt
 from .storage import Record, encode, transaction
 
 
-def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
+def plan(
+    db: sqlite3.Connection, c: Recipe, inherited: Record, *, launch: bool = False
+) -> Record:
     commands: list[list[str]] = []
     outputs: list[list[str]] = []
     working = {"record.json"}
+    launch_info: Record = {}
     software = {"wedgetomo": __version__}
     if c.kind == "science-set":
         g = Gather.model_validate(c.parameters)
         result = {"kind": f"science-{g.purpose}", "metadata": g.model_dump(mode="json")}
+        if launch:
+            metadata_bytes = job_budget.metadata_cost(
+                db, set(c.pins.values()), native=False
+            )
+            launch_info["work_budget"] = job_budget.Cost(
+                0, 0, metadata_bytes, 512 << 20
+            ).plan()
     else:
         p = Process.model_validate(c.parameters)
         profile = profiles.get(p.profile)
         member, _ = links.load(db, p, c)
+        if launch:
+            launch_info["work_budget"] = job_budget.estimate(
+                db, profile, member, p.effective, c.pins[profile.role]
+            ).plan()
         if p.profile in profiles.GLOBAL_KEYS:
             from . import fit_native, fit_plan
 
@@ -111,6 +125,7 @@ def plan(db: sqlite3.Connection, c: Recipe, inherited: Record) -> Record:
         "commands": commands,
         "outputs": outputs,
         "working_files": sorted(working.union(*outputs)),
+        **launch_info,
         "software": software,
         "inherited": inherited,
         "product": result,

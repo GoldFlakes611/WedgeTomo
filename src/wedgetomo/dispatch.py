@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from . import catalog, checks, folders, jobs, schema
+from . import capacity, catalog, checks, folders, jobs, schema
 from .geometry import require
 from .recipes import Recipe, Resources
 from .requests import (
@@ -64,7 +64,7 @@ def freeze(
     request = Request.model_validate(request.model_dump(warnings=False))
     chosen = None if only is None else subset(only)
     with transaction(root) as db:
-        view = checks.assess(root, db, request)
+        view = checks.assess(root, db, request, selected=chosen)
         if view.receipt != expected:
             raise Refused("STALE_PREVIEW", "stale science preview, inspect again")
         selected = [m.series for m in view.members] if chosen is None else chosen
@@ -73,6 +73,12 @@ def freeze(
                 "INELIGIBLE_MEMBERS",
                 "blocked or unknown member, explicitly name only eligible series",
             )
+        capacity.check_space(
+            root,
+            view.storage.peak_growth_bytes
+            + view.storage.reserve_bytes
+            + view.storage.concurrent_reservation_bytes,
+        )
         batch = uid()
         if not enabled(db):
             for statement in TABLES:

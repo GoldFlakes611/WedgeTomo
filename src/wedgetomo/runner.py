@@ -235,6 +235,7 @@ def _commit(
     scheduler: Record | None = None,
 ) -> Record:
     ctx.check()
+    ctx.check_capacity(final=True)
     ctx.check_log()
     ctx.check_receipts()
     expected = product.hashes
@@ -370,6 +371,7 @@ def _run(
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
         reservation = None
+        work_fd = None
         if c.kind in ("metadata-import", "intake"):
             from . import capacity, transfer
 
@@ -402,6 +404,12 @@ def _run(
                     "demand": profile.demand(),
                     "evidence": "NVML and CUPTI",
                 }
+        if "work_budget" in plan:
+            from . import capacity
+
+            work_fd = stack.enter_context(
+                capacity.processing(root, **plan["work_budget"])
+            )
         with transaction(root) as db:
             require(jobs.get(db, job) == c, "job changed, inspect and retry")
             jobs.idle(db, job, ticket)
@@ -485,6 +493,7 @@ def _run(
             plan,
             time.monotonic() + c.resources.timeout_s,
             gpu=reservation,
+            work_fd=work_fd,
         )
         try:
             expected = (

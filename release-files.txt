@@ -153,6 +153,7 @@ src/wedgetomo/intake_contract.py
 src/wedgetomo/intake_pixels.py
 src/wedgetomo/intake_records.py
 src/wedgetomo/interpolation.py
+src/wedgetomo/job_budget.py
 src/wedgetomo/job_cli.py
 src/wedgetomo/job_workspace.py
 src/wedgetomo/jobs.py
@@ -294,6 +295,7 @@ tests/test_stage5_inventory.py
 tests/test_stage5_models.py
 tests/test_stage5_mrc.py
 tests/test_stage5_native.py
+tests/test_stage5_process_space.py
 tests/test_stage5_records.py
 tests/test_stage5_recovery.py
 tests/test_stage5_staging.py

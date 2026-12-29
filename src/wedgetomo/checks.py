@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, metadata, profiles, schema, snapshot
+from . import catalog, job_budget, metadata, profiles, schema, snapshot
 from .geometry import require
 from .profiles import Profile, Runtime
 from .requests import POSTCHECKS, Assessment, Finding, Preview, Request, Target, receipt
@@ -639,6 +639,7 @@ def evaluate(
     build: str | None,
     runtime: Runtime,
     parameters: Record,
+    costs: job_budget.Costs | None = None,
 ) -> Assessment:
     rid = target.pins[profile.role]
     digests = {profile.role: graph.verify(rid)}
@@ -707,6 +708,8 @@ def evaluate(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
     status = combine(x.status for x in test.findings)
+    if costs is not None and status == "fully-supported" and runtime.ready:
+        costs.add(graph.db, profile, member, parameters, rid)
     report = dict(
         series=member.series,
         pins=target.pins,
@@ -764,15 +767,32 @@ def targets(
     ]
 
 
-def assess(root: Path, db: sqlite3.Connection, request: Request) -> Preview:
+def assess(
+    root: Path,
+    db: sqlite3.Connection,
+    request: Request,
+    *,
+    selected: list[str] | None = None,
+) -> Preview:
     request = Request.model_validate(request.model_dump(warnings=False))
     profile = profiles.get(request.profile)
     runtime = profiles.runtime(profile)
     params = profile.parameters(request.parameters)
     graph = Graph(db)
     selection, inputs = targets(graph, request, profile)
+    costs = job_budget.Costs()
+    subset = set(selected) if selected is not None else None
     members = [
-        evaluate(root, graph, t, profile, request.build, runtime, params)
+        evaluate(
+            root,
+            graph,
+            t,
+            profile,
+            request.build,
+            runtime,
+            params,
+            costs if subset is None or t.series in subset else None,
+        )
         for t in inputs
     ]
     require(members, "empty science request")
@@ -796,6 +816,7 @@ def assess(root: Path, db: sqlite3.Connection, request: Request) -> Preview:
         requested=request.parameters,
         effective=params,
         resources={**profile.demand(), "timeout_s": request.timeout_s},
+        storage=costs.report(root),
         runtime=runtime,
         alternatives=list(profile.alternatives),
         members=members,

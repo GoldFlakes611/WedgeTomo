@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self, TypeVar
 
 from pydantic import Field, JsonValue, model_validator
 
-from . import profiles
+from . import job_budget, profiles
 from .bundle import parse_json
 from .geometry import require
 from .measured import Name, Record, Sha
@@ -141,6 +141,7 @@ class Preview(Record):
     requested: dict[Name, JsonValue]
     effective: dict[Name, JsonValue]
     resources: dict[str, int]
+    storage: job_budget.Space
     runtime: profiles.Runtime
     alternatives: list[Name]
     members: list[Assessment]

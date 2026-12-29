@@ -56,6 +56,10 @@ A stopped import has its own attempt. Check job status, reconcile an interrupted
 
 For renamed assets, use [explicit links and revised intake lineage](docs/stages/stage-5/transfer.md). When moving an entire project, [preview the backup and restore separately](docs/projects.md#space-and-recovery). Restore needs more space for the writable job folders. An interrupted copy can be retried to the same destination while it remains unpublished.
 
+## Before processing a transferred result
+
+Run `wedge science preview "$PROJECT" request.json` or use `services.preview` for the new local revision. Check both the eligible series and `storage.shortfall_bytes`. The [processing estimate](docs/jobs.md#science-preview-and-storage) includes the selected inputs, new products, editable copies, temporary native files and allowances for records and logs. Allow the current transfer to finish before starting a scientific job on the same filesystem. Both use the disk and memory reserves above.
+
 ## Check detector pixels offline
 
 Run the [three-frame example](docs/stages/stage-5/detectors.md#try-a-three-frame-movie) in a new directory. It checks frame order and pixel values without a native tool or project. The same guide describes real MRC, TIFF and Falcon inputs, explicit gain calibration, incomplete groups and optional count export.

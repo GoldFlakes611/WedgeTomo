@@ -75,12 +75,24 @@ def workspace(
     *,
     empty: tuple[str, ...] = (),
     required_bytes: int = 0,
+    processing: capacity.ImportBudget | None = None,
 ) -> Iterator[Path]:
-    """Writers on this filesystem are serialized across projects and retries."""
+    """Reserve before inspecting or creating private working files."""
     parent = destination.parent
     folder, proof = _owner(destination, identity)
     marker = folder / "owner"
-    with capacity.writer(parent):
+    reservation = (
+        capacity.processing(
+            parent,
+            processing.peak,
+            processing.working_bytes,
+            processing.reserve_bytes,
+            processing.memory_reserve_bytes,
+        )
+        if processing is not None
+        else capacity.writer(parent)
+    )
+    with reservation:
         if os.path.lexists(folder):
             _discard(folder, proof, names, empty)
         require(not os.path.lexists(destination), "output already exists")

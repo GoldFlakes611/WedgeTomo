@@ -48,6 +48,24 @@ A batch can report `folder_warnings` even when the managed result is complete. C
 
 Use `wedge job cancel 5` in another terminal during execution. Inspect `wedge job status 5` and `wedge job logs 5 --attempt 1`. For a crashed coordinator, run `wedge job reconcile 5` after its worker exits. The worker lease prevents duplicate execution. Then `wedge job retry 5` starts a separate attempt after a failure, cancellation or interruption. To change an immutable request, export it with `wedge job config 5`, edit the exported file, check it with `wedge job submit --config FILE --check` and submit a new job. Use `wedge job validate FILE` for syntax and settings only. See the [catalog](catalog.md) for versioned roles and cleanup rules.
 
+### Science preview and storage
+
+Use the [science request](stages/stage-4/services.md) to select exact revisions and settings. In the Stage 5 preview, `storage` follows `wedge.science-space/1`. Read the estimate in bytes for the project filesystem. It covers the eligible members. A blocked series requires a new preview after its inputs or dependencies change.
+
+| Field | How to use it |
+|---|---|
+| `shared_bytes` | Size of existing referenced assets, counting each managed path once. These bytes are already on disk. |
+| `retained_asset_bytes`, `browsing_asset_bytes` | Estimated new scientific payload and independent editable payload. Native outputs can vary. |
+| `peak_scratch_bytes` | Largest temporary workspace of a member in the serial batch, including native staging. |
+| `metadata_allowance_bytes`, `log_limit_bytes` | Allowance for records, sidecars, journals and logs, and the per-job limit on captured text. |
+| `peak_growth_bytes` | Combined additional space for managed and editable products, scratch and the allowance. |
+| `reserve_bytes`, `concurrent_reservation_bytes`, `shortfall_bytes` | Free-space floor, additional demand from other local attempts and the remaining deficit. |
+| `working_bytes`, `memory_reserve_bytes` | Largest estimated host memory demand of a member and the headroom to keep free. Check the separate hardware verdict for device requirements. |
+
+Disk availability can change independently of the scientific receipt. If there is a shortfall, free space outside the managed project, select fewer eligible series or move a verified backup to a larger disk. The application checks again at submission and reserves capacity per worker at launch. The account's active scientific jobs share a disk floor per filesystem and a host memory floor. The larger applicable reserve wins. Independent transfers require an idle destination filesystem for this account's WedgeTomo writers.
+
+Set `WEDGE_RESERVE_MIB` and `WEDGE_MEMORY_RESERVE_MIB` in the worker environment to positive integer MiB, each 1024 by default. The worker checks available space and memory during processing and before committing. Excess pressure or more than 16 MiB of captured text stops a scientific job. After a stop, check its detail and log and retry with sufficient headroom. These are application estimates and limits. Other programs can still use the disk.
+
 ```bash
 wedge job import --input ../files/aligned
 wedge job extract-volume --input 7 --index 0

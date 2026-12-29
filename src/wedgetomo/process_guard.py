@@ -5,6 +5,8 @@ import fcntl
 import json
 import os
 import re
+import resource
+import shutil
 import signal
 import stat
 import subprocess
@@ -214,6 +216,19 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
     # this attempt as idle while either supervisor or the native child lives.
     descriptors: tuple[int, ...] = (lease,)
     extra: Event = {}
+    floor = 0
+    if value := os.environ.pop("WEDGE_SPACE_FD", None):
+        fd = int(value)
+        if fd <= 2 or fd == lease or not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("unsafe storage lease descriptor")
+        descriptors = (*descriptors, fd)
+        floor = int(os.environ.pop("WEDGE_SPACE_FLOOR"))
+        limit = int(os.environ.pop("WEDGE_SPACE_LIMIT"))
+        # Constrain only this isolated supervisor and the workers it starts.
+        # Never raise a limit set by the caller.
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        if soft == resource.RLIM_INFINITY or limit < soft:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
     if value := os.environ.pop("WEDGE_GPU_FD", None):
         fd = int(value)
         if fd <= 2 or fd == lease or not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -262,12 +277,15 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
             )
             return
         now = time.monotonic()
-        if term is None and (stop.exists() or now > deadline or done):
+        short = floor + (16 << 20) - shutil.disk_usage(work).free if floor else 0
+        if term is None and (stop.exists() or now > deadline or done or short > 0):
             reason = (
                 "execution timeout"
                 if now > deadline
                 else "cancelled"
                 if stop.exists()
+                else f"insufficient disk space, short by {short} bytes including reserve"
+                if short > 0
                 else "lingering child"
             )
             signal_owned(proc, signal.SIGTERM)

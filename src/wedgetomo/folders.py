@@ -189,6 +189,7 @@ def _attempt_stage(
     budget: capacity.ImportBudget | None,
     restoring: bool,
     copies: set[str],
+    scientific: bool,
 ) -> Iterator[Path]:
     if restoring:
         # The enclosing restore has its own private, recoverable staging directory.
@@ -203,6 +204,7 @@ def _attempt_stage(
             attempt,
             _ATTEMPT_FILES | copies,
             empty=("metadata", "outputs", "reports"),
+            processing=budget if scientific else None,
         ) as stage:
             # A committed import remains available if its browsing view
             # cannot be created. Report a warning and allow reconciliation.
@@ -262,7 +264,12 @@ def _copy_attempt(
             )
         reserve = budget.reserve_bytes
     with _attempt_stage(
-        target, row["id"], budget, restore_reserve is not None, set(copies)
+        target,
+        row["id"],
+        budget,
+        restore_reserve is not None,
+        set(copies),
+        "work_owner" in plan,
     ) as stage:
         if reserve is not None:
             capacity.check_space(stage, reserve)

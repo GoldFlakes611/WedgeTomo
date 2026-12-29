@@ -147,7 +147,7 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
         if c.kind in SCIENTIFIC:
             from .processing import plan as process_plan
 
-            return process_plan(db, c, inherited)
+            return process_plan(db, c, inherited, launch=launch)
     if c.kind in MEASURED:
         from .adapters import resolve
 

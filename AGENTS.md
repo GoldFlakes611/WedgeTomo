@@ -12,14 +12,23 @@ These instructions apply throughout this repository.
 
 ## Parallel development
 
-- Choose the team size automatically within available capacity. Work solo for small or tightly coupled changes. Use two agents for medium tasks and three or four for major stages when independent work can proceed in parallel. Count the lead in these totals.
-- The lead may delegate implementation, tests and documentation to multiple agents. Agree on shared interfaces and assign each file or shared resource a clear owner before editing. Coordinate GPU jobs, disk usage and test locations.
+- The lead primarily coordinates the team. Communicate intent, delegate major features and tests to developers, answer questions, resolve dependencies, maintain shared documentation and call fresh independent verifiers. The lead may edit code directly, especially for integration, focused fixes and unblocking the team. Delegate major implementation by default even when a feature needs a single developer.
+- Choose the team size within available capacity. Work solo for small changes, use two agents for medium tasks and three or four for major stages where useful, counting the lead. Agree on shared interfaces and assign each file or shared resource a clear owner before editing. Coordinate GPU jobs, disk usage and test locations.
 - The lead keeps one assignment list covering the lead and all developers. Check active and completed work before delegating. Assign each backend investigation and each feature to exactly one owner. Specify the backend, operation, exact question or change, deliverable, permitted files, exclusions and handoff point. Give cross-backend work its own explicit boundary. Share findings instead of repeating research.
 - Before starting, each agent confirms the scope and flags overlaps. The lead resolves conflicts first. To reassign work, stop the previous assignment and transfer its findings and unfinished tasks before the new owner starts. Independent milestone reviewers still reproduce results separately.
 - Before coding, the lead gives each developer the intended behavior, explicit exclusions, approved criteria and a concrete example. The developer restates the expected outcome and how to test it. The lead confirms or corrects that understanding before implementation begins. Pause affected work and flag ambiguities or proposed deviations to the lead before proceeding.
 - Developers may edit documentation only when explicitly assigned. Report discrepancies directly to the lead. Do not create arguments for acceptance, rewrite requirements to fit the implementation or change review instructions. The lead checks code, tests and documentation against the original assignment before integration.
 - The lead integrates changes, resolves conflicts and runs the applicable checks on the combined result. If agents are unavailable, continue development locally.
 - Keep milestone review independent. Anyone who helped implement the candidate, including its tests, is ineligible to sign it off. Follow the existing review limits and stop rules across the whole team.
+
+## Markdown ownership
+
+- Treat all Markdown across the repository, including untracked and ignored evidence, as read-only for subagents by default. Creating, editing, moving or deleting a file requires an explicit assignment from the lead naming the exact path, purpose and sole writer. Apply the same rules to generated files. A general task assignment grants no Markdown permissions.
+- Only the lead may change `AGENTS.md` or `SCIENTIFIC_REVIEW_BOUNDARIES.md`, and only with Justin’s explicit authorization. Keep `initial_description.md`, past evidence and completed stage documentation unchanged. During implementation keep the stage checklist template and overnight prompt read-only.
+- The lead alone maintains the roadmap, development plans, architecture decisions (`ARCHITECTURE_DISCUSSIONS.md`), `IMPLEMENTATION_READINESS.md`, `SUMMARY.md`, `CONTRIBUTING.md`, the root README, `docs/README.md` and `docs/stages/README.md`. Preserve approved criteria unless Justin authorizes a change.
+- The lead writes review assignments, acceptance protocols and evidence indexes. Developers may produce assigned raw results and execution logs and may write explicitly assigned technical guides such as `docs/adapters.md`. They must not write validation narratives or edit review materials.
+- Each independent verifier alone writes the independent expectations and report for their assigned round. Specify the report path and any separate expectations path when dispatching the verifier. Verifiers leave implementation documentation untouched.
+- Before integration the lead checks all Markdown changes, including new and ignored files, against assignments and supporting evidence. Preserve independent findings and verdicts verbatim. Report discrepancies to the author.
 
 ## Handoff ownership
 

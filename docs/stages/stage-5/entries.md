@@ -103,6 +103,10 @@ For a local field supply `basis` equal to `bilinear`, `domain` equal to `source-
 
 ## Export and recovery
 
+A successful intake stores original pixels and companions under the new revision. Use the job’s `reports/result.json` to find the managed paths, sizes and hashes. Do not edit the files under `objects/`. The attempt folder includes the ledger and an independent writable copy of an imported volume or generated event counts. Other inputs appear by reference. Preview shows the extra copy in `storage.browsing_asset_bytes` and includes it in `storage.peak_growth_bytes`.
+
+If a job reports a folder warning after publication, the managed result remains usable. Recheck free space and reconcile the last attempt with the [job recovery command](../../../docs/jobs.md#inspect-and-recover). This can finish an interrupted browsing copy without re-importing the data. It leaves an existing attempt directory and any edits inside it alone.
+
 Export writes an independent copy of the original ledger as `intake.json` and all original files in their relative layout. If the revision has later operations, export still restores the **entry**. Export the complete job snapshot separately to retain later products, exclusions and internal histories. The original native files can contain paths or instrument metadata. Review them before sharing.
 
 The destination parent must exist and the final directory must be new. Preview reports retained and peak growth, the configurable reserve and any shortfall. Staging and publication use the same filesystem. A failed or cancelled copy is removed. After an interruption, repeat the same export to the same destination. Recovery checks the ledger identity, destination and file inventory. An unexpected file stops cleanup and identifies the path to preserve. A completed destination is never overwritten. No native computation is run during intake or export.

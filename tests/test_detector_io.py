@@ -253,6 +253,19 @@ def test_eer_counts_doses_membership_and_snapshot(project, tmp_path):
         and not member.stack
         and not member.gain
     )
+    outputs = project / result["folder"] / "attempt-001/outputs"
+    assert not (outputs / "movie.eer").exists()
+    histogram = 1024 + 2 * 4096**2 * 2
+    assert preview["storage"]["browsing_asset_bytes"] == histogram
+    assert (
+        preview["storage"]["total_asset_bytes"]
+        == filename.stat().st_size + 2 * histogram
+    )
+    assert (outputs / "counts.mrc").stat().st_size == histogram
+    assert (
+        storage.digest(outputs / "counts.mrc")
+        == member.resources()["counts.mrc"].sha256
+    )
     info = member.acquisition.readout
     assert info.nominal_e_A2 == 12.5 and info.header.total_e_pixel == 3.75
     assert [(g.start, g.stop, g.events, g.allocated_e_A2) for g in info.groups] == [

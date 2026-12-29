@@ -229,6 +229,11 @@ def create(
 
         c = checked(config)
         plan = workflow.plan(root.resolve(), c)
+        if c.kind == "intake":
+            from .capacity import ImportBudget
+
+            budget = ImportBudget(**plan["import_budget"])
+            budget.check(root, budget.asset_bytes)
         c = with_sources(c, plan)
         with transaction(root) as db:
             require(

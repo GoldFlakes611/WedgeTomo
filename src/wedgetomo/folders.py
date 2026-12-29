@@ -6,9 +6,11 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import schema
+from . import capacity, schema
 from .geometry import require
 from .storage import Record, digest, location, one, regular, sync_dir, transaction
 
@@ -132,11 +134,57 @@ def register(
     return folder
 
 
-def _copy_attempt(root: Path, db: sqlite3.Connection, job: int, number: int) -> None:
+def browsable(operation: str, role: str) -> bool:
+    """Keep input references in result.json and export original packages on demand."""
+    if operation == "intake":
+        return role in ("record.json", "intake.json", "volume.mrc", "counts.mrc")
+    return not role.startswith(("asset-", "movie-"))
+
+
+@contextmanager
+def _attempt_stage(
+    target: Path, attempt: str, budget: capacity.ImportBudget | None
+) -> Iterator[Path]:
+    if budget is not None:
+        from .entry_export import workspace
+
+        names = {
+            "metadata/snapshot.json",
+            "metadata/revision.json",
+            "metadata/record.json",
+            "commands.json",
+            "run.out",
+            "run.err",
+            "reports/result.json",
+            "outputs/intake.json",
+            "outputs/volume.mrc",
+            "outputs/counts.mrc",
+        }
+        with workspace(target, attempt, names) as stage:
+            # A committed import remains available if its browsing view
+            # cannot be created. Report a warning and allow reconciliation.
+            budget.check(stage, 0)
+            yield stage
+        return
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".building-") as tmp:
+        stage = Path(tmp)
+        yield stage
+        stage.rename(target)
+
+
+def _copy_attempt(
+    root: Path,
+    db: sqlite3.Connection,
+    job: int,
+    number: int,
+    *,
+    restoring: bool = False,
+) -> None:
     dest = ensure(root, db, job)
     row = one(
         db,
-        """SELECT a.*, l.content,r.id AS revision,r.metadata FROM attempts a
+        """SELECT a.*, j.kind AS operation,l.content,r.id AS revision,r.metadata FROM attempts a
+        JOIN jobs j ON j.id=a.job
         JOIN logs l ON l.attempt=a.id LEFT JOIN revisions r ON r.attempt=a.id
         WHERE a.job=? AND a.number=?""",
         job,
@@ -149,8 +197,10 @@ def _copy_attempt(root: Path, db: sqlite3.Connection, job: int, number: int) -> 
     )
     rev = row["revision"]
     plan = json.loads(row["snapshot"])
-    with tempfile.TemporaryDirectory(dir=dest, prefix=".building-") as tmp:
-        stage = Path(tmp)
+    budget = None
+    if "import_budget" in plan and not restoring:
+        budget = capacity.ImportBudget(**plan["import_budget"])
+    with _attempt_stage(target, row["id"], budget) as stage:
         for name in ("metadata", "outputs", "reports"):
             (stage / name).mkdir()
         (stage / "metadata" / "snapshot.json").write_text(
@@ -171,13 +221,14 @@ def _copy_attempt(root: Path, db: sqlite3.Connection, job: int, number: int) -> 
         ):
             role = item["role"]
             copy = None
-            if item["retention"] == "retained" and not role.startswith(
-                ("asset-", "movie-")
-            ):
+            if item["retention"] == "retained" and browsable(row["operation"], role):
                 copy = ("metadata/" if role == "record.json" else "outputs/") + role
                 original = location(root, item)
                 require(regular(original), "missing or unsafe result")
-                shutil.copyfile(original, stage / copy)
+                if budget is None:
+                    shutil.copyfile(original, stage / copy)
+                else:
+                    capacity.copy_file(original, stage / copy, budget.reserve_bytes)
                 require(
                     digest(stage / copy) == item["sha256"],
                     "changed result during folder export",
@@ -199,7 +250,19 @@ def _copy_attempt(root: Path, db: sqlite3.Connection, job: int, number: int) -> 
         (stage / "reports" / "result.json").write_bytes(
             _json({**report, "artifacts": artifacts})
         )
-        stage.rename(target)
+
+
+def recover_import(
+    root: Path, db: sqlite3.Connection, job: int, number: int, attempt: str
+) -> None:
+    """A crash can occur after publication while copying a visible volume."""
+    from .entry_export import finish_published
+
+    target = ensure(root, db, job) / f"attempt-{number:03}"
+    if os.path.lexists(target):
+        finish_published(target, attempt)
+    else:
+        _copy_attempt(root, db, job, number)
 
 
 def project_attempt(root: Path, result: Record) -> Record:
@@ -226,7 +289,7 @@ def rebuild(root: Path) -> None:
             for (number,) in db.execute(
                 "SELECT number FROM attempts WHERE job=? ORDER BY number", (job,)
             ):
-                _copy_attempt(root, db, job, number)
+                _copy_attempt(root, db, job, number, restoring=True)
 
 
 def discard_copy(

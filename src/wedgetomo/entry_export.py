@@ -1,4 +1,4 @@
-"""One recoverable, private staging directory per requested entry export."""
+"""Recoverable private staging for original entries and import browsing views."""
 
 import os
 from collections.abc import Iterator
@@ -11,7 +11,7 @@ from .snapshot import fingerprint
 from .storage import regular, sync_dir
 
 
-def _discard(folder: Path, proof: str, names: set[str]) -> None:
+def _discard(folder: Path, proof: str, names: set[str], empty: tuple[str, ...]) -> None:
     """Only reclaim an interrupted copy of the same original entry."""
     marker = folder / "owner"
     entry = folder / "entry"
@@ -24,6 +24,8 @@ def _discard(folder: Path, proof: str, names: set[str]) -> None:
     )
     files = {entry / name for name in names}
     directories = {p for f in files for p in f.parents if p.is_relative_to(entry)}
+    directories.update(entry / name for name in empty)
+    directories.add(entry)
     # Verify the complete inventory first. A new user file must survive recovery.
     paths = list(folder.rglob("*"))
     for path in paths:
@@ -50,17 +52,32 @@ def _discard(folder: Path, proof: str, names: set[str]) -> None:
     sync_dir(folder.parent)
 
 
+def _owner(destination: Path, identity: str) -> tuple[Path, str]:
+    key = fingerprint(destination.name)
+    folder = destination.parent / f".wedge-export-{key}.partial"
+    proof = "wedge.entry-export/1\n" + identity + "\n" + key + "\n"
+    return folder, proof
+
+
+def finish_published(destination: Path, identity: str) -> None:
+    """Only an ownership marker may remain after the directory rename."""
+    folder, proof = _owner(destination, identity)
+    if os.path.lexists(folder):
+        with capacity.writer(destination.parent):
+            _discard(folder, proof, set(), ())
+
+
 @contextmanager
-def workspace(destination: Path, identity: str, names: set[str]) -> Iterator[Path]:
+def workspace(
+    destination: Path, identity: str, names: set[str], *, empty: tuple[str, ...] = ()
+) -> Iterator[Path]:
     """Writers on this filesystem are serialized across projects and retries."""
     parent = destination.parent
-    key = fingerprint(destination.name)
-    folder = parent / f".wedge-export-{key}.partial"
+    folder, proof = _owner(destination, identity)
     marker = folder / "owner"
-    proof = "wedge.entry-export/1\n" + identity + "\n" + key + "\n"
     with capacity.writer(parent):
         if os.path.lexists(folder):
-            _discard(folder, proof, names)
+            _discard(folder, proof, names, empty)
         require(not os.path.lexists(destination), "output already exists")
         folder.mkdir(mode=0o700)
         try:
@@ -82,4 +99,4 @@ def workspace(destination: Path, identity: str, names: set[str]) -> Iterator[Pat
             stage.rename(destination)
             sync_dir(parent)
         finally:
-            _discard(folder, proof, names)
+            _discard(folder, proof, names, empty)

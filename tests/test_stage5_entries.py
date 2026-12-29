@@ -326,3 +326,169 @@ def test_missing_exposure_blocks_ctf_without_losing_view_ids(tmp_path):
         b.operation == "estimate-ctf" and "exposure" in b.reason for b in report.blocked
     )
     assert cli(path) == (0, report.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize(
+    "kind", ["movies", "views", "unaligned", "fitted", "resampled", "volume"]
+)
+def test_entry_capacity_covers_browsing_files(project, tmp_path, kind, monkeypatch):
+    from wedgetomo import projects, storage
+
+    folder = tmp_path / "evidence"
+    doc = document(folder, kind, linked=kind == "volume")
+    request = write(folder, doc)
+    monkeypatch.setenv("WEDGE_RESERVE_MIB", "64")
+    cost = intake.preview(project, request)["storage"]
+    volume = (folder / "volume.mrc").stat().st_size if kind == "volume" else 0
+    assert cost["browsing_asset_bytes"] == volume
+    assert cost["retained_asset_bytes"] == cost["asset_bytes"]
+    assert (
+        cost["peak_growth_bytes"]
+        == cost["asset_bytes"] + volume + cost["metadata_allowance_bytes"]
+    )
+    plan = intake.preview(project, request)
+    result = intake.ingest(project, request, expected=plan["receipt"])
+    assert result["state"] == "succeeded" and "folder_warning" not in result
+
+    def check(root):
+        attempt = root / result["folder"] / "attempt-001"
+        report = json.loads((attempt / "reports/result.json").read_bytes())
+        for entry in report["artifacts"]:
+            role = entry["role"]
+            original = root / entry["path"]
+            assert storage.digest(original) == entry["sha256"]
+            if role not in ("intake.json", "record.json", "volume.mrc"):
+                assert entry["copy"] is None
+                assert not (attempt / "outputs" / role).exists()
+            else:
+                delivered = attempt / entry["copy"]
+                assert not original.samefile(delivered)
+                assert storage.digest(delivered) == entry["sha256"]
+
+    check(project)
+    backup = tmp_path / "backup"
+    projects.backup(project, backup)
+    moved = tmp_path / "moved"
+    projects.restore(backup, moved)
+    check(moved)
+
+
+def test_intake_volume_space_before_registration_and_during_browse(
+    project, tmp_path, monkeypatch
+):
+    from wedgetomo import capacity, runner, storage
+
+    folder = tmp_path / "volume"
+    request = write(folder, document(folder, "volume"))
+    monkeypatch.setenv("WEDGE_RESERVE_MIB", "64")
+    preview = intake.preview(project, request)
+    total = preview["storage"]["peak_growth_bytes"]
+    reserve = 64 * capacity.MIB
+    db = storage.digest(project / storage.DB)
+    with monkeypatch.context() as patch:
+        patch.setattr(capacity, "free", lambda _: reserve + total - 1)
+        assert intake.preview(project, request)["storage"]["shortfall_bytes"] == 1
+        with pytest.raises(ValueError, match="short by 1 "):
+            intake.ingest(project, request, expected=preview["receipt"])
+    assert storage.digest(project / storage.DB) == db
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            capacity,
+            "free",
+            lambda _: (
+                reserve if list((project / "Intake").rglob("job.wtmd")) else 2**34
+            ),
+        )
+        published = intake.ingest(project, request, expected=preview["receipt"])
+    assert published["state"] == "succeeded"
+    assert "short by" in published["folder_warning"]
+    assert not list(project.rglob(".building-*"))
+    assert not list((project / "Intake").rglob("outputs/volume.mrc"))
+    original = next((project / "objects").rglob("volume.mrc"))
+    assert storage.digest(original) == storage.digest(folder / "volume.mrc")
+
+    assert runner.reconcile(project, published["job"])["state"] == "succeeded"
+    assert (
+        next((project / "Intake").rglob("outputs/volume.mrc")).read_bytes()
+        == original.read_bytes()
+    )
+
+
+@pytest.mark.parametrize("phase", ["copy", "published"])
+def test_reconcile_interrupted_browsing_copy(project, tmp_path, monkeypatch, phase):
+    import os
+    from pathlib import Path
+
+    from wedgetomo import capacity, runner, storage
+
+    folder = tmp_path / "volume"
+    request = write(folder, document(folder, "volume"))
+    job = intake.ingest(
+        project,
+        request,
+        expected=intake.preview(project, request)["receipt"],
+        save=True,
+    )["job"]
+    pid = os.fork()
+    if not pid:
+        copy = capacity.copy_file
+        rename = Path.rename
+
+        def stop(source, destination, reserve):
+            copy(source, destination, reserve)
+            if phase == "copy" and destination.name == "volume.mrc":
+                os._exit(73)
+
+        def cut(path, destination):
+            result = rename(path, destination)
+            if phase == "published" and destination.name == "attempt-001":
+                os._exit(73)
+            return result
+
+        monkeypatch.setattr(capacity, "copy_file", stop)
+        monkeypatch.setattr(Path, "rename", cut)
+        try:
+            runner.run(project, job)
+        finally:
+            os._exit(74)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 73
+    (file,) = project.rglob("job.wtmd")
+    sha = storage.digest(file)
+    assert list(project.rglob(".wedge-export-*.partial"))
+    assert runner.reconcile(project, job)["state"] == "succeeded"
+    assert not list(project.rglob(".wedge-export-*.partial"))
+    (view,) = (project / "Intake").rglob("outputs/volume.mrc")
+    assert view.read_bytes() == (folder / "volume.mrc").read_bytes()
+    view.write_bytes(b"analyst's copy")
+    assert runner.reconcile(project, job)["state"] == "succeeded"
+    assert view.read_bytes() == b"analyst's copy"
+    assert sha == storage.digest(file)
+
+
+def test_corrected_images_fit_the_whole_project_preview(project, tmp_path, monkeypatch):
+    import entry_fixtures
+
+    from wedgetomo import capacity
+
+    # Four 3 MiB views exceed the metadata allowance if a browsing copy
+    # duplicates them. Simulate available space using actual allocated blocks.
+    monkeypatch.setattr(entry_fixtures, "XY", (1024, 768))
+    monkeypatch.setenv("WEDGE_RESERVE_MIB", "64")
+    folder = tmp_path / "views"
+    request = write(folder, document(folder, "views"))
+    preview = intake.preview(project, request)
+    cost = preview["storage"]
+
+    def allocated():
+        return sum(p.stat().st_blocks * 512 for p in project.rglob("*"))
+
+    initial = allocated()
+    peak = cost["peak_growth_bytes"]
+    reserve = 64 * capacity.MIB
+    start = reserve + peak + 2 * capacity.MIB
+    monkeypatch.setattr(capacity, "free", lambda _: start - (allocated() - initial))
+    result = intake.ingest(project, request, expected=preview["receipt"])
+    assert result["state"] == "succeeded" and "folder_warning" not in result
+    assert allocated() - initial <= peak
+    assert capacity.free(project) >= reserve
+    assert len(list(project.rglob("view-*.mrc"))) == 4

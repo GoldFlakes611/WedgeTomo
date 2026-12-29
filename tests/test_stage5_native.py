@@ -37,6 +37,9 @@ def test_imod_pair_semantic_join_and_reexport(project, tmp_path):
     preview = intake.preview(project, path)
     published = intake.ingest(project, path, expected=preview["receipt"])
     assert published["state"] == "succeeded", published
+    outputs = project / published["folder"] / "attempt-001/outputs"
+    assert [p.name for p in outputs.iterdir()] == ["intake.json"]
+    assert preview["storage"]["browsing_asset_bytes"] == 0
     with storage.transaction(project, reading=True) as db:
         data = metadata.load(db, published["revision"], "setB")
     m = data.members["setB"]

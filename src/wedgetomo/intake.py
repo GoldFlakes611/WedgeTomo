@@ -16,6 +16,7 @@ from . import (
     entry_report,
     falcon,
     fields,
+    folders,
     intake_pixels,
     intake_records,
     jobs,
@@ -233,7 +234,14 @@ def _budget(data: Inputs) -> capacity.ImportBudget:
     if isinstance(item, entry.Eer):
         groups = (item.expected_frames + item.group_size - 1) // item.group_size
         sizes[HISTOGRAM] = 1024 + 2 * falcon.PIXELS * groups
-    return capacity.ImportBudget.estimate(len(data.raw), sizes, list(sizes))
+    return capacity.ImportBudget.estimate(
+        len(data.raw),
+        sizes,
+        list(sizes),
+        browsing_asset_bytes=sum(
+            size for role, size in sizes.items() if folders.browsable("intake", role)
+        ),
+    )
 
 
 def plan(c: Recipe) -> Record:

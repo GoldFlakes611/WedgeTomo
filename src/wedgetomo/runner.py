@@ -116,10 +116,14 @@ def reconcile(root: Path, job: int) -> Record:
     with transaction(root) as db:
         row = one(
             db,
-            "SELECT id,state,snapshot FROM attempts WHERE job=? ORDER BY number DESC LIMIT 1",
+            "SELECT id,state,snapshot,number FROM attempts WHERE job=? ORDER BY number DESC LIMIT 1",
             job,
         )
         if row["state"] not in ("running", "cancelling"):
+            if "import_budget" in json.loads(row["snapshot"]):
+                from .folders import recover_import
+
+                recover_import(root, db, job, row["number"], row["id"])
             return {"id": row["id"], "state": row["state"]}
         attempt = row["id"]
         from .schema import scheduled_attempt

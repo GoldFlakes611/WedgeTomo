@@ -54,10 +54,16 @@ class ImportBudget:
     reserve_bytes: int
     working_bytes: int
     memory_reserve_bytes: int
+    browsing_asset_bytes: int = 0
 
     @classmethod
     def estimate(
-        cls, metadata_bytes: int, files: dict[str, int], references: list[str]
+        cls,
+        metadata_bytes: int,
+        files: dict[str, int],
+        references: list[str],
+        *,
+        browsing_asset_bytes: int = 0,
     ) -> "ImportBudget":
         total = sum(files.values())
         # Allow room for the new snapshot, DB, rollback journal, plan, log,
@@ -70,11 +76,14 @@ class ImportBudget:
             _limit("WEDGE_RESERVE_MIB", 1024),
             128 * MIB + 8 * metadata_bytes,
             _limit("WEDGE_MEMORY_RESERVE_MIB", 1024),
+            browsing_asset_bytes,
         )
 
     @property
     def peak(self) -> int:
-        return self.asset_bytes + self.metadata_allowance_bytes
+        return (
+            self.asset_bytes + self.browsing_asset_bytes + self.metadata_allowance_bytes
+        )
 
     def report(self, root: Path) -> Record:
         available = free(root)
@@ -85,18 +94,19 @@ class ImportBudget:
             "peak_growth_bytes": self.peak,
             "peak_staged_asset_bytes": self.asset_bytes,
             "retained_asset_bytes": self.asset_bytes,
+            "total_asset_bytes": self.asset_bytes + self.browsing_asset_bytes,
             "shortfall_bytes": max(0, self.peak + self.reserve_bytes - available),
             "estimate": True,
             "alternative": "Omit --assets for metadata-only inspection. Missing pixels block use.",
         }
 
     def check(self, root: Path, remaining: int) -> None:
-        short = (
-            self.reserve_bytes + self.metadata_allowance_bytes + remaining - free(root)
-        )
-        require(
-            short <= 0,
-            f"insufficient disk space at {root}, short by {short} bytes including reserve",
+        check_space(
+            root,
+            self.reserve_bytes
+            + self.browsing_asset_bytes
+            + self.metadata_allowance_bytes
+            + remaining,
         )
         self.check_memory()
 
@@ -107,6 +117,33 @@ class ImportBudget:
             and pressure < 1,
             "insufficient import memory headroom or excessive memory pressure",
         )
+
+
+def check_space(directory: Path, required: int) -> None:
+    short = required - free(directory)
+    require(
+        short <= 0,
+        f"insufficient disk space at {directory}, short by {short} bytes including reserve",
+    )
+
+
+def copy_file(source: Path, destination: Path, reserve_bytes: int) -> None:
+    """Protect the reserve during an independent, writable file copy."""
+    with source.open("rb") as inp, destination.open("xb") as out:
+        remaining = os.fstat(inp.fileno()).st_size
+        since_check = CHECK_BYTES
+        while chunk := inp.read(CHUNK):
+            require(len(chunk) <= remaining, "file grew during copy")
+            if since_check >= CHECK_BYTES:
+                check_space(destination.parent, reserve_bytes + remaining)
+                since_check = 0
+            out.write(chunk)
+            remaining -= len(chunk)
+            since_check += len(chunk)
+        require(remaining == 0, "short file during copy")
+        out.flush()
+        os.fsync(out.fileno())
+    check_space(destination.parent, reserve_bytes)
 
 
 @contextmanager

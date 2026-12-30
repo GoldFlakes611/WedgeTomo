@@ -83,6 +83,29 @@ def retire(directory: Path, plan: Record) -> None:
     transfer._owned(directory, plan["work_owner"]["work"])
     names = set(plan["working_files"])
     aretomo = ARETOMO_AUXILIARY <= names
+    # The provisioned Warp queue assigns filenames at execution, as do the
+    # delegated aligners. Only these operation-specific subtrees belong to
+    # this attempt. Never follow links or remove other top-level work.
+    private: set[str] = set()
+    if "warp-run.json" in names:
+        key = plan.get("gpu", {}).get("profile")
+        if key == "warp.tilt-ctf":
+            private = {"seeds", "tilt"}
+        elif key in ("warp.film", "warp.export"):
+            private = {"movies", "prior", "proc"}
+        elif key in (
+            "warp.stack",
+            "warp.level",
+            "warp.aretomo3",
+            "warp.etomo-patches",
+            "warp.etomo-fiducials",
+            "warp.tomogram",
+        ):
+            private = {"data", "proc", "prior"}
+            if key == "warp.aretomo3":
+                private.add("aretomo")
+            if key in ("warp.etomo-patches", "warp.etomo-fiducials"):
+                private.add("etomo")
     folders = {p for name in names for p in Path(name).parents}
     roots = {name.split("/")[0] for name in names if "/" in name}
     if "out" in roots:
@@ -115,6 +138,18 @@ def retire(directory: Path, plan: Record) -> None:
         for path in folder.iterdir():
             rel = path.relative_to(directory)
             name = rel.as_posix()
+            if rel.parts[0] in private:
+                if regular(path):
+                    transfer._remove(path)
+                else:
+                    require(
+                        path.is_dir() and not path.is_symlink(),
+                        f"preserve unexpected Warp item {str(path)!r}",
+                    )
+                    visit(path)
+                    if not any(path.iterdir()):
+                        transfer._remove(path, empty_directory=True)
+                continue
             if aretomo and _owned_log(path, rel, names):
                 folders.add(rel)
                 prefix = path.name.removesuffix("_Log")

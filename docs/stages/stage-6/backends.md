@@ -4,6 +4,8 @@ Use `wedge science catalog` offline to read the native option inventory. Use `we
 
 For AreTomo3, follow [the fitting and reuse guide](aretomo.md) to compare global and local alignment, inspect rejected views and reconstruct from the same saved fit.
 
+The [Warp guide](warp.md) covers motion, dose, optical fitting, alignment wrappers and reconstruction. Its worked example sends one Warp-prepared stack to IMOD and AreTomo3 independently. See the [profile table](matrix.md) for input roles, products and hardware requirements.
+
 ## Find a command or option
 
 ```bash

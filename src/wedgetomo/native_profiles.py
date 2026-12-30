@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from . import warp_device
+
 if TYPE_CHECKING:
     from .profiles import Profile
 
@@ -22,6 +24,18 @@ AT_RECONSTRUCT = "aretomo3.reconstruct"
 AT_MOVIES = "aretomo3.movies"
 ARETOMO = (AT_FIT, AT_RECONSTRUCT, AT_MOVIES)
 TOOLS.update({key: ("AreTomo3",) for key in ARETOMO})
+WARP = warp_device.PROFILES
+ETOMO = frozenset({"warp.etomo-patches", "warp.etomo-fiducials"})
+ETOMO_DIGEST = "f444a95bc0bbfdd4bca1a619d27705ae54a7cd3e40465ac987fc53b95724dca6"
+for key in sorted(WARP):
+    verbs = tuple(
+        v for (k, _), choices in warp_device.STEPS.items() if k == key for v in choices
+    )
+    TOOLS[key] = (
+        *(() if key == "warp.tomogram" else ("create_settings",)),
+        *verbs,
+        "WarpWorker2",
+    )
 KEYS = frozenset(TOOLS)
 EXECUTABLES = {
     "point2model": "80a08d4a9bd658c3f808ed88fe6465e71bce7f2af42ed25bf8ed766fe72bf55c",
@@ -55,6 +69,21 @@ def products(key: str) -> tuple[str, str]:
 
 
 def roles(key: str) -> tuple[str, ...]:
+    if key in WARP:
+        from . import cuda_events
+
+        work = tuple(
+            name
+            for operation, step in warp_device.STEPS
+            if operation == key
+            for name in cuda_events.artifacts(key, step)
+        )
+        extra = (
+            (warp_device.delegated_trace_name(1),)
+            if key == warp_device.DELEGATED
+            else ()
+        )
+        return (*products(key), *work, *extra)
     if key in ARETOMO:
         from . import cuda_events
 
@@ -100,6 +129,94 @@ def _aretomo() -> tuple[Profile, ...]:
             "docs/stages/stage-6/aretomo.md",
             READY,
             binaries=binaries,
+            memory_mib=3072,
+            vram_mib=3072,
+            coupled=True,
+        )
+        for key, role, model, scope in definitions
+    )
+
+
+def _warp() -> tuple[Profile, ...]:
+    from .profiles import ARETOMO as at
+    from .profiles import GPU, READY, WARP_RELEASE, Profile
+    from .profiles import WARP as binaries
+
+    definitions = (
+        (
+            "warp.film",
+            "movies",
+            "warp_film_job.Film",
+            "Fit motion, CTF or both on one gain-calibrated movie. Preserve spatial shifts, frame history, averages and optical grids.",
+        ),
+        (
+            "warp.export",
+            "movies",
+            "warp_film_job.Export",
+            "Re-export the same calibrated movie using its saved warp.film motion solution. No new motion fit.",
+        ),
+        (
+            "warp.stack",
+            "series",
+            "warp_series.Stack",
+            "Stack unweighted projections at native or double pitch. Verify view order, angular partners and sampling.",
+        ),
+        (
+            "warp.level",
+            "series",
+            "warp_series.Level",
+            "Estimate X and Y inclination of a plane. Keep these angles separate from camera tilt and in-plane rotation.",
+        ),
+        (
+            "warp.etomo-patches",
+            "series",
+            "warp_series.Patches",
+            "Use Warp for stacking and metadata import. Run one pinned headless IMOD Etomo patch alignment on CPU.",
+        ),
+        (
+            "warp.etomo-fiducials",
+            "series",
+            "warp_series.Fiducials",
+            "Use Warp for stacking and metadata import. Run one pinned headless IMOD Etomo fiducial alignment on CPU.",
+        ),
+        (
+            "warp.aretomo3",
+            "series",
+            "warp_series.AreTomo",
+            "One fixed-axis AreTomo3 2.2.2 alignment through Warp. Zero kV, no CTF. The session defaults to 1 Å. Stack and alignment preserve the physical pitch.",
+        ),
+        (
+            "warp.tilt-ctf",
+            "movies",
+            "warp_tilt_ctf.Options",
+            "Seed motion-free single exposures with frame CTF estimates, then estimate a tilt-series optical model with declared hand.",
+        ),
+        (
+            "warp.tomogram",
+            "series",
+            "warp_tomogram.Options",
+            "Use the exact imported geometry, averages, optical models and prior doses. Preserve full and requested half volumes.",
+        ),
+    )
+    return tuple(
+        Profile(
+            key,
+            "native-result",
+            "WarpWorker2",
+            WARP_RELEASE,
+            GPU,
+            role,
+            model,
+            roles(key),
+            scope,
+            "docs/stages/stage-6/warp.md",
+            READY,
+            binaries=binaries + (at if key == warp_device.DELEGATED else ()),
+            wrappers=tuple(
+                "WarpTools " + verb
+                for verb in TOOLS[key]
+                if verb not in ("WarpWorker2", "create_settings")
+            ),
             memory_mib=3072,
             vram_mib=3072,
             coupled=True,
@@ -178,4 +295,5 @@ def profiles() -> tuple[Profile, ...]:
             for key, producer, role, model, scope in definitions
         )
         + _aretomo()
+        + _warp()
     )

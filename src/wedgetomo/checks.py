@@ -851,6 +851,10 @@ def assess(
         from .aretomo_jobs import explanation
 
         summary += " " + explanation(profile.key, params)
+    if profile.key in native_profiles.WARP:
+        from .warp_jobs import explanation as warp_explanation
+
+        summary += " " + warp_explanation(profile.key)
     return Preview(
         project=project,
         profile=profile.key,

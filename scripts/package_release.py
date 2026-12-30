@@ -26,6 +26,8 @@ ROOT_FILES = {
     "docs/stages/stage-6/backends.md",
     "docs/stages/stage-6/imod.md",
     "docs/stages/stage-6/matrix.md",
+    "docs/stages/stage-6/warp.md",
+    "scripts/stage6/coordination.py",
     "scripts/stage6/imod_example.py",
     "src/wedgetomo/catalogs/aretomo.json",
     "src/wedgetomo/catalogs/imod.json",

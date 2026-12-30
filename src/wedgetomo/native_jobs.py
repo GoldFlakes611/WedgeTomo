@@ -16,6 +16,7 @@ from . import (
     profiles,
     snapshot,
     storage,
+    warp_jobs,
 )
 from . import science as s
 from .execution import Execution, Product
@@ -24,22 +25,28 @@ from .recipes import Recipe
 from .requests import Process
 from .storage import Record
 
-Plan = imod_jobs.Plan | aretomo_jobs.Plan
+Plan = imod_jobs.Plan | aretomo_jobs.Plan | warp_jobs.Plan
 
 
 def plan(root: Path, m: s.Member, key: str, params: Record) -> Plan:
+    if key in native_profiles.WARP:
+        return warp_jobs.plan(root, m, key, params)
     if key in native_profiles.ARETOMO:
         return aretomo_jobs.plan(root, m, key, params)
     return imod_jobs.plan(root, m, key, params)
 
 
 def additional_files(cfg: Plan) -> set[str]:
-    return cfg.working() if isinstance(cfg, aretomo_jobs.Plan) else set()
+    return (
+        cfg.working() if isinstance(cfg, (aretomo_jobs.Plan, warp_jobs.Plan)) else set()
+    )
 
 
 def commands(
     cfg: Plan, profile: profiles.Profile
 ) -> tuple[list[list[str]], list[list[str]]]:
+    if isinstance(cfg, warp_jobs.Plan):
+        return warp_jobs.commands(cfg)
     binaries = {b.name: profiles.resolve(b) for b in reversed(profile.binaries)}
     commands_out = []
     for step in cfg.steps:
@@ -51,6 +58,8 @@ def commands(
 
 
 def _builds(profile: profiles.Profile) -> tuple[s.Build, ...]:
+    if profile.key in native_profiles.WARP:
+        return warp_jobs.builds(profile.key)
     builds = tuple(
         s.Build(name=b.name, version=profile.build, sha256=b.sha256)
         for b in profile.binaries
@@ -66,6 +75,16 @@ def _builds(profile: profiles.Profile) -> tuple[s.Build, ...]:
 
 def execution(base: s.Execution, cfg: Plan) -> s.Execution:
     profile = profiles.get(base.operation)
+    if isinstance(cfg, warp_jobs.Plan):
+        return s.Execution.model_validate(
+            {
+                **base.model_dump(),
+                "producer": profile.producer,
+                "builds": (base.builds[0], *_builds(profile)),
+                "commands": cfg.commands,
+                "wrappers": warp_jobs.wrappers(cfg.commands),
+            }
+        )
     return s.Execution.model_validate(
         {
             **base.model_dump(),
@@ -80,6 +99,9 @@ def execution(base: s.Execution, cfg: Plan) -> s.Execution:
 
 
 def verify_programs(profile: profiles.Profile, trace: s.Execution) -> None:
+    if profile.key in native_profiles.WARP:
+        warp_jobs.verify_programs(profile.key, trace)
+        return
     require(
         trace.builds[1:] == _builds(profile)
         and tuple(c.program for c in trace.commands)
@@ -95,7 +117,12 @@ def _archive(ctx: Execution, path: Path, names: set[str]) -> dict[str, str]:
         for name in sorted(names):
             ctx.check()
             fingerprint = hashlib.sha256()
-            key = aretomo_products.log_key(name)
+            key = (
+                warp_jobs.portable(name)
+                if warp_jobs.RUN in names
+                else aretomo_products.log_key(name)
+            )
+            require(key not in contents, "ambiguous native archive path")
             with (ctx.directory / name).open("rb") as f, bundle.open(key, "w") as out:
                 while block := f.read(4 << 20):
                     ctx.check()
@@ -127,6 +154,9 @@ def execute(
     cfg = plan(ctx.root, m, p.profile, p.effective)
     trace = execution(base, cfg)
     verify_programs(profile, trace)
+    if isinstance(cfg, warp_jobs.Plan):
+        result, products = warp_jobs.run(ctx, cfg)
+        return _publish(ctx, c, m, data, trace, profile, result, products, cfg.inputs)
     directory = ctx.directory
     if isinstance(cfg, aretomo_jobs.Plan):
         cfg.stage(ctx, m)
@@ -154,8 +184,6 @@ def execute(
         names.add(step.log)
         names.update(step.outputs)
     ctx.check()
-    role, archive = native_profiles.products(profile.key)
-    files = {name: directory / name for name in native_profiles.roles(profile.key)}
     report: native_results.Report
     if isinstance(cfg, aretomo_jobs.Plan):
         logs = aretomo_products.extras(ctx, cfg, names)
@@ -167,7 +195,25 @@ def execute(
         if cfg.solution is not None:
             parent = native_profiles.products("imod.beadtrack")[0]
             inputs[parent] = m.resources()[parent].sha256
+    return _publish(ctx, c, m, data, trace, profile, report, names, inputs)
+
+
+def _publish(
+    ctx: Execution,
+    c: Recipe,
+    m: s.Member,
+    data: snapshot.Snapshot,
+    trace: s.Execution,
+    profile: profiles.Profile,
+    report: native_results.Report,
+    names: set[str],
+    inputs: dict[str, str],
+) -> Product:
+    role, archive = native_profiles.products(profile.key)
+    files = {name: ctx.directory / name for name in native_profiles.roles(profile.key)}
     contents = _archive(ctx, files[archive], names)
+    if isinstance(report, warp_jobs.Result):
+        report.check(contents)
     archive_hash = storage.digest(files[archive])
     sections = [v.id for v in sorted(m.views, key=lambda t: t.section)]
     _, processed = native_results.participation(report, sections)

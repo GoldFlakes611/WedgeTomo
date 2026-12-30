@@ -18,6 +18,7 @@ from . import (
     science,
     snapshot,
     storage,
+    warp_jobs,
 )
 from .geometry import require
 from .measured import Name, Record, Sha
@@ -26,6 +27,7 @@ Report = Annotated[
     imod_beads.Report
     | imod_beads.Application
     | imod_optics.Report
+    | warp_jobs.Result
     | aretomo_products.Report,
     Field(discriminator="format"),
 ]
@@ -33,6 +35,10 @@ Report = Annotated[
 
 def participation(report: Report, sections: list[str]) -> tuple[str, list[str]]:
     """Resolve engine numbering to explicit source section identifiers."""
+    if isinstance(report, warp_jobs.Result):
+        ids_in_run = set(report.view_ids)
+        require(ids_in_run <= set(sections), "unknown Warp view identity")
+        return report.operation, [v for v in sections if v in ids_in_run]
     if isinstance(report, aretomo_products.Report):
         geometry = report.geometry
         ids = geometry.model.inputs.sections
@@ -162,6 +168,10 @@ def read(
         aretomo_products.validate_archive_map(report.report, report.contents)
         if audit:
             aretomo_products.audit_device(root, m, report.report)
+    if isinstance(report.report, warp_jobs.Result):
+        report.report.check(report.contents)
+        if audit:
+            warp_jobs.audit(root, m, report.report)
     if audit:
         with snapshot.open_asset(root, files[archive]) as stream:
             digest = hashlib.sha256()

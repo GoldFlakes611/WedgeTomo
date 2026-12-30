@@ -303,6 +303,10 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         from .aretomo_jobs import CORRECTION_NOTE
 
         summary += " Correction requested. " + CORRECTION_NOTE
+    if request["profile"] in native_profiles.WARP:
+        from .warp_jobs import explanation
+
+        summary += " " + explanation(request["profile"])
     result = Result(
         batch=batch,
         profile=body["request"]["profile"],

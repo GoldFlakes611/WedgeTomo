@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import heapq
 import os
 import stat
 from bisect import bisect_right
@@ -12,7 +13,7 @@ from pathlib import Path
 from struct import Struct
 from typing import BinaryIO
 
-from . import device
+from . import device, warp_device
 from .geometry import require
 from .storage import Record, regular
 from .tilt_layout import EDGE, FAST, FILTER
@@ -22,6 +23,11 @@ REPORT = "gpu.json"
 
 
 def artifacts(profile: str, step: int) -> tuple[str, str]:
+    if (profile, step) in warp_device.STEPS:
+        stem = profile.replace(".", "-")
+        if profile == "warp.tilt-ctf":
+            stem += "-frames" if step == 1 else "-series"
+        return f"{stem}-{REPORT}", f"{stem}-{TRACE}"
     if profile == "imod.tilt-gpu" and step == 1:
         return REPORT, TRACE
     if profile == "warp.reconstruct" and step == 1:
@@ -411,6 +417,40 @@ def tilt(details: Record, height: int) -> None:
         "missing direct CUDA filtering or backprojection evidence",
     )
     details.update(backprojection_calls=bp, filter_calls=filters)
+
+
+def joint_reservation(primary: Evidence, child: Evidence) -> None:
+    """Charge simultaneous worker and child allocations to the same lease."""
+    require(
+        (
+            primary.attempt,
+            primary.uuid,
+            primary.low_ns,
+            primary.high_ns,
+            primary.vram_mib,
+        )
+        == (child.attempt, child.uuid, child.low_ns, child.high_ns, child.vram_mib)
+        and primary.worker.pid == child.worker.parent
+        and primary.worker.session == child.worker.session
+        and primary.last <= child.first,
+        "delegated CUDA work outside its Warp operation",
+    )
+    require(
+        _joint_peak(primary.memory, child.memory) <= primary.vram_mib * device.MIB,
+        "exceeded shared VRAM reservation",
+    )
+
+
+def _joint_peak(
+    worker: list[tuple[int, int, int]], child: list[tuple[int, int, int]]
+) -> int:
+    peak = live = 0
+    # Both streams are already sorted and balanced by Evidence._account.
+    # Allocate before releasing at equal timestamps, as for a single stream.
+    for _, operation, size in heapq.merge(worker, child):
+        live += size if operation == 1 else -size
+        peak = max(peak, live)
+    return peak
 
 
 def archive(

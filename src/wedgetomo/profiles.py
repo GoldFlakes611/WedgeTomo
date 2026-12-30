@@ -29,7 +29,7 @@ TILT_KEYS = frozenset({"imod.tilt", "imod.tilt-gpu"})
 WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
 GLOBAL_KEYS = frozenset({"imod.patch", "aretomo3.global"})
 TILT_SERIES = frozenset({"warp.import", "warp.reconstruct"})
-WARP_GPU = WARP_KEYS | {"warp.reconstruct"}
+WARP_GPU = WARP_KEYS | {"warp.reconstruct", *native_profiles.WARP}
 LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global", *native_profiles.ARETOMO}
 UNKNOWN = "unverified"
 NO = "unsupported"
@@ -460,7 +460,7 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
             _identity(name, root / "lib" / name, sha)
             for name, sha in WARP_LIBRARIES.items()
         )
-    if profile.key == "aretomo3.global" or profile.key in native_profiles.ARETOMO:
+    if profile.key in ("aretomo3.global", "warp.aretomo3", *native_profiles.ARETOMO):
         files.append(
             _identity("invoked-AreTomo3", home / "at/AreTomo3", ARETOMO[1].sha256)
         )
@@ -512,6 +512,28 @@ def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
+    if profile.key in native_profiles.ETOMO:
+        from . import warp_etomo_env
+
+        value = None
+        state: Literal["missing", "different-build", "verified", "unusable"] = "missing"
+        try:
+            runtime_flags = warp_etomo_env.discover(os.environ)
+            state = "unusable"
+            # Ordered closure includes the headless Java runtime, IMOD
+            # templates and scripts, libraries and delegated programs.
+            paths = warp_etomo_env.dependencies(runtime_flags)
+            value = hashlib.sha256("".join(h for _, h in paths).encode()).hexdigest()
+            state = (
+                "verified"
+                if value == native_profiles.ETOMO_DIGEST
+                else "different-build"
+            )
+        except (ValueError, OSError):
+            pass
+        files.append(
+            FileIdentity(name="Etomo-5.1.12-runtime", sha256=value, state=state)
+        )
     if profile.key in native_profiles.IMOD:
         configured_dir = os.environ.get("IMOD_DIR")
         for name in native_profiles.TOOLS[profile.key]:
@@ -1011,6 +1033,28 @@ def discover(key: str | None = None) -> Document:
     }
 
 
+def _matrix_producer(profile: Profile) -> str:
+    worker = f"{profile.producer} {profile.build}"
+    if profile.key not in native_profiles.WARP:
+        return " → ".join((*profile.wrappers, worker))
+
+    # A frame job chooses one manager command. Tilt CTF runs two separate
+    # queues. Name the delegated fitter in addition to the measured worker.
+    from .warp_device import DELEGATED, STEPS
+
+    stages = [
+        f"WarpTools {' or '.join(choices)} → {worker}"
+        for (key, _), choices in STEPS.items()
+        if key == profile.key
+    ]
+    route = ", then ".join(stages)
+    if profile.key in native_profiles.ETOMO:
+        route += f" → IMOD Etomo {IMOD_RELEASE} (CPU)"
+    elif profile.key == DELEGATED:
+        route += f" → AreTomo3 {get(native_profiles.AT_FIT).build} (CUDA)"
+    return route
+
+
 def matrix() -> str:
     rows = [
         "# Stage 6 operation profiles",
@@ -1021,7 +1065,7 @@ def matrix() -> str:
         "|---|---|---|---|---|---|---|",
     ]
     for p in REGISTRY.values():
-        producer = " → ".join((*p.wrappers, p.producer)) + " " + p.build
+        producer = _matrix_producer(p)
         products = ", ".join(p.products) or "none"
         if p.coupled:
             products += " (coupled)"

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from . import cuda_events, device, gpu_lease, process_guard, profiles
+from . import cuda_events, device, gpu_lease, process_guard, profiles, warp_device
 from .geometry import require
 from .storage import Record, atomic, digest, encode
 
@@ -37,6 +37,7 @@ class Capture:
         self.leader: int | None = None
         self.supervisor: cuda_events.Worker | None = None
         self.paired = profile.key in profiles.WARP_GPU
+        self.delegates = profile.key == warp_device.DELEGATED
         self.driver = device.driver_device()
         self.free_disk = 0
         self.before: device.Usage
@@ -62,20 +63,26 @@ class Capture:
         launcher = profiles.resolve(self.profile.binaries[0])
         cuda_events.artifacts(self.profile.key, self.step)
         if self.paired:
-            from . import warp_driver
-
             worker = profiles.resolve(profiles.WARP[2])
+            new_actor = self.profile.key in warp_device.PROFILES
+            actor = Path(__file__).with_name(
+                "warp_actor.py" if new_actor else "warp_driver.py"
+            )
+            expected = [
+                sys.executable,
+                "-I",
+                str(actor.resolve()),
+                str(launcher),
+                str(worker),
+            ]
             require(
                 launcher
                 and worker
-                and argv[:5]
-                == [
-                    sys.executable,
-                    "-I",
-                    str(Path(warp_driver.__file__).resolve()),
-                    str(launcher),
-                    str(worker),
-                ],
+                and (
+                    argv == [*expected, "warp-run.json"]
+                    if new_actor
+                    else argv[:5] == expected
+                ),
                 "unexpected Warp supervisor or worker",
             )
         else:
@@ -97,7 +104,7 @@ class Capture:
                 )
             ),
         )
-        return {
+        env = {
             "HOME": pwd.getpwuid(os.geteuid()).pw_dir,
             "TMPDIR": str(self.work),
             "CUDA_VISIBLE_DEVICES": self.lease.board.uuid,
@@ -107,6 +114,11 @@ class Capture:
             "WEDGE_TRACE_DIR": str(self.folder),
             "WEDGE_GPU_FD": str(self.lease.fd),
         }
+        if self.profile.key in warp_device.PROFILES:
+            # process_guard consumes WEDGE_GPU_FD and passes the open lease
+            # to its actor. Forward that same descriptor only to WarpWorker2.
+            env["WEDGE_WARP_GPU_FD"] = str(self.lease.fd)
+        return env
 
     def sample(self) -> None:
         usage = self.lease.monitor.sample()
@@ -117,42 +129,51 @@ class Capture:
             for event in process_guard.records(self.work):
                 if event["event"] == "owned" and event["step"] == self.step:
                     self.leader = int(event["leader"])
-        target = self.leader
+        targets = {self.leader} if self.leader else set()
         if self.paired:
-            # WarpWorker2 is the only GPU child of the queue supervisor.
-            # Its CUPTI stream supplies a PID for a separate live /proc check.
-            traces = list(self.folder.glob("*.cuda"))
-            require(len(traces) <= 1, "multiple native Warp workers")
-            target = int(traces[0].stem) if traces else None
+            # The queue supervisor does not use CUDA. Discover each native PID
+            # from its own stream and confirm it independently while live.
+            targets = {int(path.stem) for path in self.folder.glob("*.cuda")}
+            limit = 2 if self.delegates else 1
+            require(len(targets) <= limit, "unexpected number of native Warp workers")
             if self.leader and self.supervisor is None:
                 try:
                     self.supervisor = cuda_events.identity(self.leader)[0]
                 except (FileNotFoundError, ProcessLookupError):
                     pass
-        require(
-            not usage.processes
-            or set(usage.processes) == {target}
-            or (self.paired and target is None and len(usage.processes) == 1),
-            "conflicting GPU process observations",
-        )
-        row["driver_pid"] = None
-        if target:
+            # NVML can see a context before its first CUPTI buffer is written.
+            # finish() requires every PID ever observed to have its own proof.
+            require(
+                len(targets.union(usage.processes)) <= limit,
+                "conflicting GPU process observations",
+            )
+        else:
+            require(
+                set(usage.processes) <= targets, "conflicting GPU process observations"
+            )
+        row.update(driver_pid=None, compute_rss_bytes=0)
+        if self.delegates:
+            row.update(delegated_driver_pid=None, delegated_compute_rss_bytes=0)
+        for target in targets:
             try:
                 active = cuda_events.driver_process(target, self.driver)
             except (FileNotFoundError, ProcessLookupError):
                 active = None
-            if active:
-                worker, rss = active
-                require(
-                    self.workers.setdefault(target, worker) == worker
-                    and (
-                        not self.paired
-                        or worker.session == worker.parent == self.leader
-                    ),
-                    "GPU PID or process session changed",
-                )
-                row["driver_pid"] = target
-        row["compute_rss_bytes"] = rss
+            if not active:
+                continue
+            worker, resident = active
+            child = self.paired and worker.parent != self.leader
+            prefix = "delegated_" if child else ""
+            require(
+                self.workers.setdefault(target, worker) == worker
+                and (not self.paired or worker.session == self.leader)
+                and (not child or self.delegates and worker.parent in targets)
+                and row[prefix + "driver_pid"] is None,
+                "GPU PID or process session changed",
+            )
+            row[prefix + "driver_pid"] = target
+            row[prefix + "compute_rss_bytes"] = resident
+            rss += resident
         self.samples.append(row)
         self.rss = max(self.rss, rss)
         with (self.folder / "samples").open("a", encoding="ascii") as f:
@@ -167,12 +188,69 @@ class Capture:
             "GPU worker exceeded host memory reservation",
         )
         require(
-            all(
-                x is None or x <= self.lease.vram_mib * device.MIB
-                for x in usage.processes.values()
-            ),
+            sum(x for x in usage.processes.values() if x is not None)
+            <= self.lease.vram_mib * device.MIB,
             "GPU worker exceeded VRAM reservation",
         )
+
+    def _archive(
+        self,
+        worker: cuda_events.Worker,
+        parent: int,
+        binary_item: profiles.Binary,
+        trace_name: str,
+        start: int,
+        end: int,
+        *,
+        delegated: bool = False,
+    ) -> tuple[Record, cuda_events.Evidence]:
+        binary = profiles.resolve(binary_item)
+        require(binary and digest(binary) == binary_item.sha256, "GPU worker changed")
+        assert binary
+        stat = binary.stat()
+        require(
+            (worker.session, worker.parent, worker.file_device, worker.inode)
+            == (self.leader, parent, stat.st_dev, stat.st_ino),
+            "wrong native worker or supervisor",
+        )
+        evidence = cuda_events.Evidence(
+            self.work.name,
+            self.lease.board.uuid,
+            worker,
+            start,
+            end,
+            self.lease.vram_mib,
+        )
+        pid = worker.pid
+        target = self.work / trace_name
+        measurements = cuda_events.archive(
+            self.folder / f"{pid}.cuda", target, evidence
+        )
+        prefix = "delegated_" if delegated else ""
+        in_use = sum(
+            row[prefix + "driver_pid"] == pid
+            and evidence.allocated_bytes(row["time_ns"]) > 0
+            for row in self.samples
+        )
+        require(in_use > 0, "no worker observation during active CUDA allocation")
+        table_count = sum(str(pid) in row["processes"] for row in self.samples)
+        memory = [
+            r["processes"][str(pid)]
+            for r in self.samples
+            if r["processes"].get(str(pid)) is not None
+        ]
+        return dict(
+            native_worker=asdict(worker),
+            live_samples_during_allocation=in_use,
+            nvml_worker_samples=table_count,
+            nvml_worker_state="observed" if table_count else "omitted",
+            process_nvml_peak_bytes=max(memory, default=None),
+            worker_peak_rss_bytes=max(
+                r[prefix + "compute_rss_bytes"] for r in self.samples
+            ),
+            trace_sha256=digest(target),
+            cuda=measurements,
+        ), evidence
 
     def finish(self, guardian: int, leader: int) -> Record:
         self.elapsed = time.monotonic() - self.started
@@ -197,13 +275,21 @@ class Capture:
         observed = {int(p) for r in self.samples for p in r["processes"]}
         _, trace_name = cuda_events.artifacts(self.profile.key, self.step)
         require(
-            len(self.workers) == 1
+            len(self.workers) == (2 if self.delegates else 1)
+            and set(self.folder.glob("*.cuda"))
+            == {self.folder / f"{pid}.cuda" for pid in self.workers}
             and observed <= self.workers.keys()
             and self.leader == leader
             and self.rss > 0,
             "missing or conflicting GPU process observations",
         )
-        worker = next(iter(self.workers.values()))
+        primary = [
+            w
+            for w in self.workers.values()
+            if w.parent == (leader if self.paired else guardian)
+        ]
+        require(len(primary) == 1, "expected a single direct GPU worker")
+        worker = primary[0]
         extra: Record = {}
         if self.paired:
             supervisor = self.supervisor
@@ -224,48 +310,36 @@ class Capture:
             extra["supervisor"] = asdict(supervisor)
         else:
             require(worker.pid == leader, "unexpected native leader")
-        item = self.profile.binaries[-1]
-        binary = profiles.resolve(item)
-        require(
-            binary and digest(binary) == item.sha256,
-            "GPU worker changed",
-        )
-        assert binary
-        stat = binary.stat()
-        require(
-            (worker.session, worker.parent, worker.file_device, worker.inode)
-            == (leader, leader if self.paired else guardian, stat.st_dev, stat.st_ino),
-            "wrong native worker or supervisor",
-        )
-        pid = worker.pid
-        trace = self.folder / f"{pid}.cuda"
-        require(
-            list(self.folder.glob("*.cuda")) == [trace], "unexpected CUDA worker count"
-        )
-        evidence = cuda_events.Evidence(
-            self.work.name,
-            self.lease.board.uuid,
+        item = profiles.WARP[2] if self.paired else self.profile.binaries[-1]
+        main, evidence = self._archive(
             worker,
-            owned["time_ns"],
+            leader if self.paired else guardian,
+            item,
+            trace_name,
+            stamp,
             end["time_ns"],
-            self.lease.vram_mib,
         )
-        measurements = cuda_events.archive(trace, self.work / trace_name, evidence)
-        in_use = sum(
-            row["driver_pid"] == pid and evidence.allocated_bytes(row["time_ns"]) > 0
-            for row in self.samples
-        )
-        require(in_use > 0, "no worker observation during active CUDA allocation")
+        if self.delegates:
+            child = next(w for w in self.workers.values() if w.pid != worker.pid)
+            require(
+                child.pid not in (leader, guardian)
+                and child.start_ticks >= worker.start_ticks,
+                "unexpected delegated worker lifetime",
+            )
+            extra["delegated"], nested = self._archive(
+                child,
+                worker.pid,
+                profiles.ARETOMO[1],
+                warp_device.delegated_trace_name(self.step),
+                stamp,
+                end["time_ns"],
+                delegated=True,
+            )
+            cuda_events.joint_reservation(evidence, nested)
         require(
             os.path.samestat(self.driver, device.driver_device()),
             "GPU character device changed",
         )
-        table_count = sum(str(pid) in row["processes"] for row in self.samples)
-        memory = [
-            r["processes"][str(pid)]
-            for r in self.samples
-            if r["processes"].get(str(pid)) is not None
-        ]
         return dict(
             format="wedge.gpu/1",
             profile=self.profile.key,
@@ -273,16 +347,12 @@ class Capture:
             step=self.step,
             board=self.lease.board.record(),
             reservation=self.profile.demand(),
-            native_worker=asdict(worker),
-            live_samples_during_allocation=in_use,
             driver_device=dict(
                 name="dxg",
                 major=os.major(self.driver.st_rdev),
                 minor=os.minor(self.driver.st_rdev),
                 inode=self.driver.st_ino,
             ),
-            nvml_worker_samples=table_count,
-            nvml_worker_state="observed" if table_count else "omitted",
             before=self.before.record(),
             free_disk_bytes=self.free_disk,
             capture_start_ns=self.begin_ns,
@@ -292,12 +362,9 @@ class Capture:
             native_events=list(step.values()),
             samples=self.samples,
             board_peak_bytes=max(r["board_bytes"] for r in self.samples),
-            process_nvml_peak_bytes=max(memory) if memory else None,
-            worker_peak_rss_bytes=self.rss,
             min_available_host_bytes=min(
                 r["available_host_bytes"] for r in self.samples
             ),
-            trace_sha256=digest(self.work / trace_name),
-            cuda=measurements,
+            **main,
             **extra,
         )

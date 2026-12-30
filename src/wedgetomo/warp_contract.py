@@ -63,15 +63,29 @@ def roles(tasks: tuple[Run, ...]) -> dict[str, tuple[str, str]]:
     return expected
 
 
+def _detector_roles(m: s.Member) -> dict[str, tuple[str, str]]:
+    """Separate detector corrections from the new native report companions.
+
+    Only a complete set of registered native products is accounted for
+    separately. Unexpected warp-* files still fail the correction check.
+    """
+    from . import native_results
+
+    actual: dict[str, tuple[str, str]] = {
+        a.role: (a.kind, a.branch) for a in m.assets if a.role.startswith("warp-")
+    }
+    if actual:
+        for name in native_results.stored(m):
+            actual.pop(name, None)
+    return actual
+
+
 def ledger(m: s.Member) -> tuple[s.Treatment, ...]:
     motion = stored(m, MOTION)
     optics = stored(m, CTF)
     expected = roles((*motion, *optics))
-    actual = {
-        a.role: (a.kind, a.branch) for a in m.assets if a.role.startswith("warp-")
-    }
     require(
-        expected == actual,
+        expected == _detector_roles(m),
         "missing or unexpected Warp source, branch or native evidence",
     )
     history: tuple[s.Treatment, ...] = ()
@@ -349,9 +363,7 @@ def check(
     exe = (*p.upstream, p.execution)[0]
     for m in data.members.values():
         files = m.resources()
-        if exe.operation not in profiles.WARP_KEYS and not any(
-            n.startswith("warp-") for n in files
-        ):
+        if exe.operation not in profiles.WARP_KEYS and not _detector_roles(m):
             continue
         require("intake.json" in files, "missing Warp detector intake ledger")
         corrections = ledger(m)

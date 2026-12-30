@@ -201,7 +201,7 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         and execution.adapter == profiles.ADAPTER
         and execution.verdict == "fully-supported"
         and execution.producer == profile.producer
-        and not execution.wrappers
+        and (operation in native_profiles.WARP or not execution.wrappers)
         and execution.builds[0].name == "wedgetomo"
         and execution.builds[0].sha256
         and tuple(map(snapshot.canonical, execution.requested))

@@ -67,8 +67,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | 6A | PASS | 2/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
 | 6B | PASS | 1/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
 | 6C | PASS | 1/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
-| 6D | In progress | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
-| 6E | Planned | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
+| 6D | PASS | 1/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
+| 6E | In progress | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
 | 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
 
 ### 6A rounds
@@ -83,3 +83,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### 6C rounds
 
 1. Started 2026-12-30 01:21 UTC, fbaceaa, six_c_first. [AreTomo3 native delivery, geometry, CTF, reconstruction, recovery and transfer](../../../evidence/stage-6/6C/assignment1.md). [Evidence](../../../evidence/stage-6/6C/README.md). [Independent report](../../../evidence/stage-6/6C/round-1/review.md). **PASS**, signed at 01:41 UTC. Verified 50 stable settings, actual device work, native and saved fits, corrected results, reload and targeted retry. Native optical and detector failures remain in scope limits.
+
+### 6D rounds
+
+1. Started 2026-12-30 03:39 UTC, 6b666d8, six_d_first. [Warp native delivery, motion, optics, refinement, reconstruction, wrapper traces, direct coordination and reliability](../../../evidence/stage-6/6D/assignment1.md). [Evidence](../../../evidence/stage-6/6D/README.md). [Independent report](../../../evidence/stage-6/6D/round-1/review.md). **PASS**, signed at 04:03 UTC. The reviewer verified all 359 stable settings, regenerated the direct coordination example and checked both wrapper families, motion, optical fields, reconstruction and recovery. Limits on calibration, sampling and hardware remain in the guide.

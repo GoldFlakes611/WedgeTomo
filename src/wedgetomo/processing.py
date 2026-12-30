@@ -60,6 +60,7 @@ def plan(
             commands, outputs = native_jobs.commands(run_plan, profile)
             working.update((*profile.products, *run_plan.sources, *run_plan.controls))
             working.update(step.log for step in run_plan.steps)
+            working.update(native_jobs.additional_files(run_plan))
             software.update({b.name: profile.build for b in profile.binaries})
         elif p.profile in profiles.GLOBAL_KEYS:
             from . import fit_native, fit_plan

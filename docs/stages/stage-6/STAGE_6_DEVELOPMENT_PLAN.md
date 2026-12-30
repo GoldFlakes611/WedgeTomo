@@ -78,4 +78,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 ### 6B rounds
 
-1. Started 2026-12-29 22:05 UTC, 799796d, six_b_first. [IMOD parameter delivery, tracking, local models, optics, recovery and reconstruction](../../../evidence/stage-6/6B/assignment1.md). [Evidence](../../../evidence/stage-6/6B/README.md) and [independent report](../../../evidence/stage-6/6B/round-1/review.md). **PASS**. All 707 stable fields delivered. Both measured full-bandwidth and narrower-taper GPU discrepancies retained. Only the reduced-bandwidth preparation passed.
+1. Started 2026-12-29 22:05 UTC, 799796d, six_b_first. [IMOD parameter delivery, tracking, local models, optics, recovery and reconstruction](../../../evidence/stage-6/6B/assignment1.md). [Evidence](../../../evidence/stage-6/6B/README.md) and [independent report](../../../evidence/stage-6/6B/round-1/review.md). **PASS**. Final sign-off at 22:26:54 UTC. All 707 stable fields delivered. Both measured full-bandwidth and narrower-taper GPU discrepancies retained. Only the reduced-bandwidth preparation passed.

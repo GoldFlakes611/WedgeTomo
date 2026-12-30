@@ -1,4 +1,4 @@
-"""Rebuild the AreTomo3 option catalogue from the read-only H0 and H5 controls.
+"""Rebuild the AreTomo3 catalogue from H0, H5 and the 2.2.2 reader sources.
 
 Run from the checkout with Python 3.11 or later. The default checks the installed
 data source. Use --write after reviewing new evidence. The worker is never run.
@@ -20,9 +20,18 @@ GEOMETRY = "docs/stages/stage-4/geometry.md:59"
 BASELINE = "docs/stages/stage-4/baseline.md:15-16"
 PACKAGE = "AreTomo3"
 VERSION = "2.2.2"
+SOURCE = "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/"
+RELEASE = "https://github.com/czimaginginstitute/AreTomo3/releases/tag/v2.2.2"
+PARSER = SOURCE + "MaUtil/CParseArgs.cpp#L25-L104"
+TOMO = SOURCE + "AreTomo/CAreTomoMain.cpp"
+PARAMETERS = {
+    "CInput.cpp#L149-L234": "InPrefix InSuffix InSkips TmpDir LogDir OutDir PixSize kV Cs FmDose SplitSum Gpu Serial Cmd Resume",
+    "CMcInput.cpp#L159-L248": "Gain Dark DefectFile EerSampling McPatch McIter McTol McBin FmInt Group FmRef RotGain FlipGain InvGain Mag InFmMotion TiffOrder",
+    "CAtInput.cpp#L212-L311": "TotalDose TiltAxis AlignZ VolZ ExtZ AtBin TiltCor ReconRange AmpContrast ExtPhase FlipVol FlipInt Sart Wbp AtPatch OutXF Align CropVol OutImod DarkTol IntpCor CorrCTF",
+}
 
 SWITCH = [0, 1]
-STACK_EXCEPTIONS = {"kV", "McPatch", "DarkTol", "LogDir"}
+STACK_EXCEPTIONS = {"McPatch", "DarkTol", "LogDir"}
 
 
 def checked(path: Path, digest: str) -> str:
@@ -93,6 +102,9 @@ def catalogue() -> list[dict[str, Any]]:
         if name in rows:
             raise ValueError(f"Duplicate option {name}")
         evidence = [*citations.get(name, []), *refs]
+        for source, keys in PARAMETERS.items():
+            if name in keys.split():
+                evidence.append(SOURCE + source)
         support = (
             "Inventory entry. Verify the effective setting against 2.2.2 before use."
         )
@@ -111,22 +123,24 @@ def catalogue() -> list[dict[str, Any]]:
         }[coverage]
         if coverage == "undocumented":
             support = "Unapproved. Behavioral effect and stability are uncertain."
-        if name in STACK_EXCEPTIONS:
-            limits += (
-                " Justin approved this undocumented exception only for the existing "
-                "2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C."
-            )
-            support = "No extension to another mode, build or wrapper."
+        if name == "CorrCTF":
+            support = "Optional 2.2.2 correction. WedgeTomo project jobs default to off. The undocumented filter strength cannot be set separately."
+        if name in STACK_EXCEPTIONS or name == "kV":
+            if name in STACK_EXCEPTIONS:
+                limits += " The undocumented exception applies only to the existing 2.2.2 aretomo3.global stack comparison."
+            support = "The 6C stack comparison grants no approval for another mode, build or wrapper."
             strategy = "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C."
             evidence.append(
                 "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
             )
         if coverage == "excluded":
-            support = "Excluded from executable scientific parameters. " + limits
-        if "motion" in role.split() and name != "Cmd":
-            support += (
-                " No native TIFF qualification due to the libtiff version warning."
+            support = (
+                "Duplicate H0 entry. Typed drafts normalize this spelling and reject duplicate settings."
+                if name in ("Kv", "gain")
+                else "Excluded from executable scientific parameters. " + limits
             )
+        if "motion" in role.split() and name != "Cmd":
+            support += " Movie use needs separate detector evidence, including the libtiff version warning."
             evidence.append(BASELINE)
         rows[name] = {
             "package": PACKAGE,
@@ -174,17 +188,18 @@ def catalogue() -> list[dict[str, Any]]:
         0,
         "Select the entry point in the coupled pipeline.",
         "0 starts from movies. 1 fits a stack and reconstructs. 2 uses prior alignment for correction and reconstruction. "
-        "Only the 2.2.0 manual lists 3 for CTF re-estimation and 4 for a 180° axis change and reconstruction. Both require separate 2.2.2 controls.",
+        "The 2.2.0 manual and 2.2.2 source also specify 3 for CTF re-estimation and 4 for a 180° axis change and reconstruction. All reuse modes need verified prior files.",
         choices=[0, 1, 2, 3, 4],
         role="motion assembly estimation alignment reconstruction",
         needs=(
             "0 needs series MDOC and movies",
-            "1 needs full, ODD, EVN and TLT partners",
+            "The verified matched-pair profile needs full, ODD, EVN and TLT partners",
             "2 also needs matching ALN and any applied CTF inputs",
             "3 and 4 require previous processing",
         ),
         overrides=(
-            "Cmd 1 refits even with earlier alignment available",
+            "Cmd 1 refits even with earlier alignment available or Align 0",
+            "Cmd 3 and 4 infer OutImod from previous products",
             "Resume applies to Cmd 0 only in help",
         ),
         products=(
@@ -194,7 +209,13 @@ def catalogue() -> list[dict[str, Any]]:
             "Reconstructed MRC volumes in 0/1/2 and manual mode 4",
         ),
         test="Check order, dark exclusions and native model reload. H5 Cmd 2 had 0.0149974 relative peak change from rounded alignment. Keep this distinct from an in-memory result.",
-        refs=(f"{ECHO}:180-185", "AreTomo3/at-manual.txt:273-305", BASELINE),
+        refs=(
+            f"{ECHO}:180-185",
+            "AreTomo3/at-manual.txt:273-305",
+            BASELINE,
+            TOMO + "#L59-L262",
+            SOURCE + "CProcessThread.cpp#L166-L189",
+        ),
     )
     add(
         "InPrefix",
@@ -262,12 +283,15 @@ def catalogue() -> list[dict[str, Any]]:
         "path",
         None,
         "Observed diagnostic directory argument.",
-        "Neither manual nor help names this argument. Cmd 2 echoed log/ but auxiliary CSV files appeared under OutDir. No reliable redirect or default established.",
+        "Neither manual nor help names this argument. Cmd 2 echoed log/ and 6C echoed / on omission. Auxiliary CSV files appeared under OutDir. An echo alone cannot establish the log destination.",
         role="quality",
         units="directory",
         products=("Native auxiliary CSV logs",),
         coverage="undocumented",
-        refs=(f"{ECHO}:183",),
+        refs=(
+            f"{ECHO}:183",
+            "evidence/stage-6/6C/at-runs/implicit1/native/stdout.log:7",
+        ),
         test="Check actual paths on a disposable run with and without the switch.",
     )
     add(
@@ -275,12 +299,16 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         0,
         "Choose a single file, batch discovery or live polling.",
-        "0 selects a literal file, 1 scans a batch, greater values set the manual’s wait interval. Absent from 2.2.2 help.",
+        "0 selects a literal file, 1 scans a batch, greater values set the manual’s wait interval. Supply explicitly. Omission after an explicit SplitSum can change file discovery.",
         role="input resource",
         units="mode or s",
         minimum=0,
         needs=("InPrefix",),
-        overrides=("0 ignores InSuffix",),
+        overrides=(
+            "0 ignores InSuffix and InSkips",
+            "Serial takes precedence over a value copied from explicit SplitSum",
+        ),
+        refs=(SOURCE + "DataUtil/CStackFolder.cpp#L90-L128",),
         test="Count files and verify termination. Keep live acquisition outside the fixed-input workflow.",
     )
     add(
@@ -331,25 +359,35 @@ def catalogue() -> list[dict[str, Any]]:
     add(
         "kV",
         "int",
-        300,
+        0,
         "Set accelerating voltage for native optics and dose operations.",
-        "Positive physical voltage per help. H0’s 0 is an undocumented stack-only CTF bypass. Retain the acquisition voltage separately.",
+        "Help advertises 300 kV. The 2.2.2 worker reports 0 on omission, disabling estimation as documented in the release notes. Supply physical voltage explicitly. Wedge reserves explicit 0 for the existing aretomo3.global stack comparison. Keep acquisition voltage separately. Kv is the manual synonym.",
         units="kV",
         minimum=0,
         role="estimation dose",
         needs=("PixSize",),
         overrides=("CorrCTF 0 can still allow CTF estimation at 300 kV",),
         test="Verify spectra, emitted optics and distinct acquisition voltage.",
-        refs=(BASELINE,),
+        refs=(
+            BASELINE,
+            RELEASE,
+            PARSER,
+            SOURCE + "CInput.cpp#L48-L59",
+            "evidence/stage-6/6C/at-runs/implicit1/native/stdout.log:9",
+            "evidence/stage-6/6C/at-runs/implicit1/native/out/AreTomo3_Session.json",
+            SOURCE + "AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",
+        ),
     )
     add(
         "Cs",
         "float",
         2.7,
         "Set the microscope spherical aberration coefficient.",
-        "The 2.2.0 manual gives the default. Use the calibrated value for this acquisition.",
+        "The 2.2.0 manual gives 2.7. Require a positive calibrated value. Zero suppresses estimation in the 2.2.2 source and is outside supported settings.",
         role="estimation",
         units="mm",
+        minimum=0,
+        refs=(SOURCE + "AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",),
         needs=("PixSize", "kV"),
         test="Compare per-view CTF fits.",
     )
@@ -362,9 +400,15 @@ def catalogue() -> list[dict[str, Any]]:
         units="e⁻/Å² per raw frame",
         minimum=0,
         role="dose motion",
-        overrides=("Supersedes the MDOC-derived dose in the movie path",),
+        overrides=(
+            "Positive values times the raw readout count supersede the movie dose in MDOC",
+        ),
         conflicts=("Accumulated or rendered-frame dose in this field",),
-        refs=("AreTomo3/at-manual.txt:381-391",),
+        refs=(
+            "AreTomo3/at-manual.txt:381-391",
+            SOURCE + "MotionCor/EerUtil/CLoadEerMain.cpp#L54-L66",
+            SOURCE + "MotionCor/TiffUtil/CLoadTiffMain.cpp#L55-L70",
+        ),
         test="Check frame count, integrated dose and acquisition order including excluded views.",
     )
     add(
@@ -372,24 +416,36 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         1,
         "Save parity products alongside the full result.",
-        "1 requests odd and even outputs. 0 suppresses their publication. Stack inputs still require genuine matching half stacks.",
+        "1 requests odd and even outputs. 0 suppresses their publication. The matched-pair profile requires genuine matching half stacks. Even with 0 the worker may process all three series.",
         role="assembly reconstruction",
         choices=SWITCH,
+        overrides=(
+            "Explicit SplitSum sets Serial to the same value unless Serial is supplied",
+        ),
         products=("Full stack or volume", "Optional _ODD and _EVN partners"),
         test="Check partner identities even with output splitting disabled.",
-        refs=("AreTomo3/at-manual.txt:397-407",),
+        refs=(
+            "AreTomo3/at-manual.txt:397-407",
+            SOURCE + "DataUtil/CAsyncSaveVol.cpp#L82-L96",
+            TOMO + "#L751-L763",
+        ),
     )
     add(
         "Gain",
         "path",
         None,
         "Apply a gain reference to movie frames.",
-        "Omitted in the control. Help lists MRC, TIFF and .gain. The lower-case -gain example does not prove alias support.",
+        "Help lists MRC, TIFF and .gain. Typed gain resolves to Gain. The worker can skip a missing or unsuitable reference. Verify the actual gain load and orientation.",
         role="motion calibration",
         units="path",
         needs=("Cmd 0", "Matching gain grid and orientation"),
         conflicts=("Previously gain-corrected pixels",),
-        refs=("AreTomo3/at-manual.txt:174",),
+        refs=(
+            "AreTomo3/at-manual.txt:174",
+            PARSER,
+            SOURCE + "MotionCor/CMotionCorMain.cpp#L75-L87",
+            SOURCE + "MotionCor/TiffUtil/CLoadTiffImage.cpp#L71-L106",
+        ),
         test="Compare asymmetric gain pixels and signal normalization.",
     )
     add(
@@ -466,9 +522,14 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         1,
         "Choose EER render sampling.",
-        "The 2.2.0 manual pairs physical and 2× sampling with matching McBin. Absent from 2.2.2 help.",
+        "The 2.2.0 manual pairs physical and 2× sampling with matching McBin. The 2.2.2 source uses 4096-wide indexing for super-resolution. Verify final pitch after McBin and any magnification adjustment.",
         units="samples per physical pixel axis",
         choices=[1, 2],
+        refs=(
+            SOURCE + "MotionCor/EerUtil/CDecodeEerFrame.cpp#L110-L145",
+            SOURCE + "MotionCor/EerUtil/CDecodeEerFrame.cpp#L208-L214",
+            SOURCE + "CMcInput.cpp#L263-L273",
+        ),
         role="motion",
         needs=("Cmd 0", "EER movies", "McBin consistent with the output pitch"),
         test="Check quadrant addresses, integrated counts and partial frame groups.",
@@ -478,11 +539,12 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         10,
         "Integrate raw frames before motion estimation.",
-        "Positive group size. The 2.2.0 manual gives 15. The Cmd 2 parameter echo shows 10 with no movie processing. Confirm in Cmd 0 and set explicitly.",
+        "Positive group size. The 2.2.0 manual gives 15. The Cmd 2 echo and 2.2.2 source give 10. Set explicitly. The source merges residual readouts into the last group. Seven raw frames with FmInt 2 give 2, 2, 3.",
         role="motion dose",
         units="raw frames",
         minimum=1,
         needs=("Cmd 0",),
+        refs=(SOURCE + "MotionCor/DataUtil/CFmIntParam.cpp#L106-L128",),
         test="Check every event including a partial last group. Refuse loss.",
     )
     add(
@@ -490,13 +552,17 @@ def catalogue() -> list[dict[str, Any]]:
         "int_list",
         [1, 3],
         "Group rendered frames for global and local motion fits.",
-        "Two positive sizes. Require at least three groups for each fit. The 2.2.0 manual gives 1 4. Cmd 2 echoes 1 3. Confirm in Cmd 0.",
+        "Two positive window sizes within the rendered frame count. The 2.2.0 manual gives 1 4. Cmd 2 echoes 1 3. Tagged code uses a sliding window per rendered frame and clamps its start at both ends.",
         role="motion",
         units="rendered frames per group",
         minimum=1,
         arity=2,
         needs=("Cmd 0", "FmInt and movie length"),
-        refs=("AreTomo3/at-manual.txt:481-485",),
+        refs=(
+            "AreTomo3/at-manual.txt:481-485",
+            SOURCE + "MotionCor/DataUtil/CFmGroupParam.cpp#L81-L108",
+            SOURCE + "MotionCor/Align/CAlignStack.cpp#L79-L95",
+        ),
         test="Compare global and local motion interpolated to the rendered frames.",
     )
     add(
@@ -504,7 +570,7 @@ def catalogue() -> list[dict[str, Any]]:
         "int_list",
         [1, 1],
         "Set the movie motion grid in X and Y.",
-        "Two positive counts. Help gives 1 1 for global motion. The old stack-only recipe supplies three zeros. The third field is undocumented.",
+        "Two positive counts. Help gives 1 1 for global motion, echoed as 0 0. For local motion both counts exceed one. The old stack-only recipe supplies three zeros. The third field is undocumented.",
         role="motion",
         units="patches",
         arity=2,
@@ -552,11 +618,20 @@ def catalogue() -> list[dict[str, Any]]:
         "FmRef",
         "int",
         -1,
-        "Choose the reference frame for movie alignment.",
-        "One-based input index. Help defaults to the central frame. The Cmd 2 echo uses -1. Confirm that sentinel before exposing it.",
+        "Choose the full-frame reference before patch motion correction.",
+        "One-based rendered frame. The Cmd 2 echo uses −1, selecting floor(n/2) as a zero-based index. The reader clamps oversized indices. Tagged code computes the index in full-frame mode but applies it only before patch correction. The local residuals use a separate reference.",
         role="motion",
-        units="raw frame index",
-        needs=("Cmd 0",),
+        units="rendered frame index",
+        refs=(
+            SOURCE + "MotionCor/Align/CAlignParam.cpp#L59-L83",
+            SOURCE + "MotionCor/Align/CFullAlign.cpp#L76-L146",
+            SOURCE + "MotionCor/Align/CPatchAlign.cpp#L51-L67",
+            SOURCE + "MotionCor/DataUtil/CStackShift.cpp#L88-L97",
+            SOURCE + "MotionCor/DataUtil/CPatchShifts.cpp#L248-L270",
+        ),
+        needs=("Cmd 0", "Movies with both McPatch counts greater than one"),
+        overrides=("The global shift CSV always subtracts the first frame",),
+        test="Check the corrected origin and signed shifts independently. A reference-frame request alone does not establish the origin.",
         coverage="advanced",
     )
     add(
@@ -575,9 +650,10 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         None,
         "Observed TIFF order field in the parameter echo.",
-        "The worker prints 1 on stack reload. Argument acceptance, orientation and movie default are unknown. The TIFF dependency warns about versioning.",
+        "Initialized to 1 in the source, also printed on stack reload. Undocumented. The EER loader can change disk read order while retaining indices. Verify actual event order and TIFF orientation separately.",
         role="motion input",
         coverage="undocumented",
+        refs=(SOURCE + "MotionCor/EerUtil/CLoadEerFrames.cpp#L62-L75",),
         test="Check the actual decoded raster orientation independently.",
     )
     add(
@@ -585,12 +661,17 @@ def catalogue() -> list[dict[str, Any]]:
         "float_list",
         None,
         "Set the axis angle from image Y and optional refinement mode.",
-        "Omission requests full search. The manual gives 0 for ±10°, positive for ±3° and negative for fixed. Compare fitted axes even when supplied.",
+        "One angle with optional mode. The worker starts a full coarse search when the angle is zero. For a supplied nonzero angle a negative mode suppresses refinement. Check the fitted axis even for a fixed request.",
         units="degrees, mode",
         role="alignment",
         needs=("Tilt series",),
         overrides=("Check for a 180° change after defocus-hand estimation",),
-        refs=(BASELINE, "AreTomo3/at-manual.txt:361-371"),
+        refs=(
+            BASELINE,
+            "AreTomo3/at-manual.txt:361-371",
+            TOMO + "#L346-L355",
+            TOMO + "#L394-L454",
+        ),
         test="Compare asymmetric projections and verify fixed versus refined axes.",
     )
     add(
@@ -598,11 +679,12 @@ def catalogue() -> list[dict[str, Any]]:
         "float_list",
         [0.0],
         "Control tilt-offset measurement and application.",
-        "First value −1 disables, 0 measures for alignment, 1 applies to reconstruction per help. An optional second value is a supplied offset. Verify the zero-offset case.",
+        "Help gives modes −1, 0 and 1 with an optional offset. Tagged code tests the first field against zero and applies the fitted alpha offset for nonzero values. No use of the second field was found beyond parsing and recording.",
         units="mode, degrees",
         role="alignment",
         needs=("Tilt angles",),
-        overrides=("Supplied offset suppresses measurement per help",),
+        overrides=("Do not infer that the supplied offset prevents estimation",),
+        refs=(TOMO + "#L377-L388", TOMO + "#L570-L582"),
         test="Compare AlphaOffset, nominal angles, output angles and signed depths.",
     )
     add(
@@ -610,11 +692,13 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         1,
         "Request fitting or use already aligned projections.",
-        "Help assigns 0 to skip fitting. Require direct evidence of reuse before relying on it. H0 Cmd 1 always fits.",
+        "Help assigns 0 to skip fitting. The 2.2.2 full path still calls the fitter. Use Cmd 2 with matching prior data for a reuse test.",
         choices=SWITCH,
         role="alignment",
         needs=("Verified pixel alignment history for 0",),
         conflicts=("Double alignment",),
+        overrides=("Cmd 0 and 1 dispatch the full fit even if Align 0 is parsed",),
+        refs=(TOMO + "#L59-L108",),
         test="Check for new transforms and changed projection images.",
     )
     add(
@@ -622,11 +706,12 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         None,
         "Set axial depth for alignment.",
-        "Nonnegative. Help gives 256. The manual describes automatic estimation if omitted or zero. H0 explicitly supplies 128.",
+        "Nonnegative. Help gives 256. The 2.2.2 source initializes zero and derives alignment thickness when omitted or zero. H0 explicitly supplies 128.",
         role="alignment",
         units="input px",
         minimum=0,
         needs=("Alignment enabled",),
+        refs=(TOMO + "#L543-L567",),
         test="Check fitted thickness against the requested and estimated depths.",
     )
     add(
@@ -634,7 +719,7 @@ def catalogue() -> list[dict[str, Any]]:
         "int_list",
         None,
         "Choose an X/Y grid for local tilt-series alignment.",
-        "Two positive counts enable local fits per the 2.2.0 manual. Explicit 0 0 gave global-only H0. No 2.2.2 help entry or confirmed omission default.",
+        "Two positive counts or 0 0 for a global fit. The 2.2.2 source initializes both counts to zero and requires at least four patches for local alignment. H0 explicitly used 0 0.",
         role="alignment",
         units="patches",
         arity=2,
@@ -646,40 +731,57 @@ def catalogue() -> list[dict[str, Any]]:
             "Coupled volume",
         ),
         test="Check every local row, signed off-axis coordinates, rejected patches and the reloaded displacement field.",
-        refs=("AreTomo3/at-manual.txt:455-463",),
+        overrides=(
+            "The target selector may swap grid counts to match stack aspect ratio",
+        ),
+        refs=(
+            "AreTomo3/at-manual.txt:455-463",
+            SOURCE + "CAtInput.cpp#L314-L325",
+            SOURCE + "AreTomo/PatchAlign/CPatchTargets.cpp#L64-L89",
+        ),
     )
     add(
         "DarkTol",
         "float",
         0.7,
         "Reject dark images before fitting.",
-        "Help gives the open interval (0,1). The historical explicit 0 disabled rejection. Treat that endpoint as undocumented.",
+        "Help gives the open interval (0,1). A ratio at zero can still be rejected with the undocumented zero threshold. Verify all accepted and rejected identities.",
         units="fraction",
         minimum=0,
         maximum=1,
         role="alignment selection",
         products=("DarkFrame records", "Surviving view identities"),
         test="Verify excluded sections and remaining half stacks against acquisition order.",
-        refs=("AreTomo3/at-manual.txt:431-436",),
+        refs=(
+            "AreTomo3/at-manual.txt:431-436",
+            SOURCE + "AreTomo/MrcUtil/CRemoveDarkFrames.cpp#L52-L94",
+        ),
     )
     add(
         "ReconRange",
         "float_list",
         [-90.0, 90.0],
-        "Restrict the tilts contributing to the reconstruction.",
-        "Minimum then maximum. Cmd 2 echoes −90 and 90. Verify boundary inclusion and distinguish rejection during fitting.",
+        "Specify a tilt interval for iterative SART updates.",
+        "Minimum then maximum. Cmd 2 echoes −90 and 90. Tagged code uses the nearest tilt indices for SART updates. Initial SART backprojection and WBP start with all retained projections. Do not infer a view exclusion from this setting.",
         units="degrees",
         arity=2,
-        role="reconstruction selection",
+        role="reconstruction SART updates",
         needs=("Known tilt and section order",),
-        test="Compare used and excluded view identities at both endpoints.",
+        refs=(
+            TOMO + "#L817-L877",
+            SOURCE + "AreTomo/Recon/CTomoBase.cpp#L41-L62",
+            SOURCE + "AreTomo/Recon/CTomoSart.cpp#L60-L88",
+            SOURCE + "AreTomo/Recon/CTomoWbp.cpp#L34-L62",
+        ),
+        overrides=("No WBP consumer in the tagged source",),
+        test="Perturb a projection beyond the requested interval on the same ALN. Compare SART and WBP separately.",
     )
     add(
         "AmpContrast",
         "float",
         0.07,
         "Set amplitude contrast for CTF estimation.",
-        "Physical fraction. Require a physically valid phase contrast component.",
+        "Physical fraction from 0 inclusive to 1 exclusive at native precision.",
         units="fraction",
         minimum=0,
         maximum=1,
@@ -692,7 +794,7 @@ def catalogue() -> list[dict[str, Any]]:
         "float_list",
         None,
         "Provide a phase-plate shift estimate and search range.",
-        "Two angles, with nonnegative range. H0 supplied 0 0. No omission default established.",
+        "Two angles, with nonnegative range. H0 supplied 0 0. Tagged code initializes both fields to zero.",
         units="degrees",
         arity=2,
         role="estimation",
@@ -705,28 +807,43 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         1,
         "Enable local CTF correction of tilt images.",
-        "The help documents a single switch. Cmd 2 echoed an additional undocumented 15. Do not infer its meaning or expose it.",
+        "Native default 1. When correction runs, the implicit low-pass setting 15 attenuates fine detail. Attenuation depends on tilt and spatial frequency. Only the documented single switch value is accepted.",
         choices=SWITCH,
         role="correction reconstruction",
         needs=("Valid per-view optics and defocus hand for 1",),
         overrides=(
             "0 disables correction but can leave estimation active",
-            "Manual second AtBin output omits correction",
+            "Cmd 3 does not correct. Omitted kV disables correction even with prior CTF results.",
+            "Correction precedes the primary full volume and any saved EVN and ODD volumes. Additional AtBin outputs use the full series before correction.",
         ),
         test="Check corrected pixels, CTF metadata and correction order separately for each output.",
-        refs=(BASELINE, "AreTomo3/at-manual.txt:317-321"),
+        refs=(
+            BASELINE,
+            "AreTomo3/at-manual.txt:317-321",
+            SOURCE + "CInput.cpp#L51-L55",
+            SOURCE + "CAtInput.cpp#L77-L78",
+            TOMO + "#L118-L129",
+            TOMO + "#L584-L601",
+            TOMO + "#L750-L798",
+            SOURCE + "AreTomo/FindCtf/CCorrCtfMain.cpp#L29-L58",
+            SOURCE + "AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",
+            SOURCE + "AreTomo/FindCtf/GCorrCTF2D.cu#L76-L96",
+            SOURCE + "AreTomo/FindCtf/GCorrCTF2D.cu#L213-L247",
+            SOURCE + "DataUtil/CAsyncSaveVol.cpp#L84-L100",
+        ),
     )
     add(
         "IntpCor",
         "int",
         0,
         "Request compensation for interpolation loss.",
-        "Help claims default 1. Cmd 2 echoed 0. Check actual filtering before claiming an effect.",
+        "Help claims default 1. Cmd 2 echoed 0. The correction setup is commented out in the tagged source. A parser echo cannot establish filtering.",
         choices=SWITCH,
         role="correction",
         needs=("Interpolated projections",),
         coverage="advanced",
         products=("Resampled projections",),
+        refs=(SOURCE + "AreTomo/Correct/CCorrTomoStack.cpp#L134-L151",),
         test="Compare frequency response with the switch on and off.",
     )
     add(
@@ -734,10 +851,14 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         None,
         "Set the unbinned depth for reconstruction.",
-        "Positive depth is divided by AtBin. Help gives 0 as the default for alignment only. The manual describes automatic thickness if omitted or −1. H0 used 128.",
+        "Help gives 0 for alignment only. Tagged code initializes −1 for estimated thickness, divides by AtBin and enforces an even primary depth of at least 100. A zero request can still reconstruct. H0 used 128.",
         units="input px",
         minimum=-1,
-        overrides=("−1 uses estimated thickness plus ExtZ",),
+        overrides=(
+            "−1 uses estimated thickness plus ExtZ",
+            "Primary reconstruction clamps depth to at least 100 after binning",
+        ),
+        refs=(TOMO + "#L735-L809",),
         test="Verify actual volume dimensions and any coupled outputs.",
     )
     add(
@@ -756,24 +877,24 @@ def catalogue() -> list[dict[str, Any]]:
         "float_list",
         [1.0],
         "Set Fourier binning relative to the input tilt stack.",
-        "Positive first factor and optional extra factors, with zero disabling extra outputs. Help documents two values. The 2.2.0 manual and Cmd 2 echo show space for three.",
+        "One to three factors of at least 1. Zero disables an extra output. Help describes two values. The 2.2.0 manual and Cmd 2 echo show three. Tagged code skips extras at 16 slices or fewer.",
         units="factors",
         minimum=0,
         needs=("Calibrated input stack",),
         overrides=(
-            "Manual second volume uses uncorrected WBP",
-            "Manual third volume uses SART",
+            "The second volume uses WBP before CTF correction",
+            "The third volume uses SART before CTF correction",
         ),
         products=("Primary volume", "Optional _2ND_Vol and _3RD_Vol products"),
         test="Check each output’s dimensions, pitch, algorithm and correction history.",
-        refs=("AreTomo3/at-manual.txt:317-321",),
+        refs=("AreTomo3/at-manual.txt:317-321", TOMO + "#L771-L809"),
     )
     add(
         "Wbp",
         "int",
         None,
         "Select weighted backprojection in place of SART.",
-        "1 enables WBP. H0 explicitly supplies 1. The omission default needs a pinned native control.",
+        "1 enables WBP. H0 explicitly supplies 1. The 2.2.2 source initializes 0 for primary SART.",
         choices=SWITCH,
         overrides=("1 bypasses the primary SART reconstruction",),
         test="Confirm the algorithm, spectral response and device activity for each volume.",
@@ -796,8 +917,9 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         0,
         "Choose the order of slices in the native volume.",
-        "0 gives XZ sections. Nonzero rotates around X for XY sections. H0 supplied 1.",
+        "0 gives XZ sections. Nonzero gives XY sections. The 2.2.2 source treats 1 differently from other nonzero values. H0 supplied 1. Verify handedness before interpretation.",
         units="mode",
+        refs=(TOMO + "#L901-L910",),
         test="Verify axis order, signs and handedness at held-out landmarks.",
     )
     add(
@@ -805,7 +927,7 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         0,
         "Invert contrast in the reconstructed map.",
-        "Zero leaves intensity unchanged. Nonzero flips contrast.",
+        "Help requests a sign change for nonzero values. Tagged source reads and echoes FlipInt without an identified inversion step. Verify actual contrast.",
         units="mode",
         test="Check sign, offset and intensity statistics.",
     )
@@ -814,7 +936,7 @@ def catalogue() -> list[dict[str, Any]]:
         "int_list",
         None,
         "Observed volume crop field.",
-        "Cmd 2 prints two zeros. No documented syntax, units, crop centre or omission behavior.",
+        "Cmd 2 prints two zeros. Tagged code initializes and reads two fields. No documented units, crop centre or supported behavior.",
         units="unknown",
         coverage="undocumented",
         test="Check the lattice origin and size before interpreting any cropped output.",
@@ -824,7 +946,7 @@ def catalogue() -> list[dict[str, Any]]:
         "int",
         0,
         "Request an IMOD-format transform file.",
-        "Nonzero requests XF per help. Verify actual output independently of OutImod.",
+        "Nonzero requests XF per help. Tagged source reads and echoes OutXF without an identified effect separate from OutImod. Check the actual export.",
         role="geometry",
         units="mode",
         products=("XF transforms",),
@@ -863,17 +985,17 @@ def catalogue() -> list[dict[str, Any]]:
         (
             "Kv",
             "int",
-            "Case variant in the older manual only. The pinned help and commands spell this kV.",
+            "Documented synonym for kV. The 2.2.2 parser compares tags without case sensitivity. Typed settings normalize Kv to kV.",
         ),
         (
             "TotalDose",
             "float",
-            "Disabled by the manual. The zero field in Cmd 2 does not establish a working option. Use FmDose for raw-frame dose.",
+            "Disabled by the manual. Parsed and echoed without an identified dose consumer. Use FmDose for raw-frame dose.",
         ),
         (
             "gain",
             "path",
-            "The older example uses lowercase. Only Gain has a help entry.",
+            "Documented synonym for Gain. The 2.2.2 parser compares tags without case sensitivity. Typed settings normalize gain to Gain.",
         ),
         ("help", "flag", "Double-dash informational switch for native usage."),
         (
@@ -895,7 +1017,8 @@ def catalogue() -> list[dict[str, Any]]:
             units={"Kv": "kV", "TotalDose": "e⁻/Å²", "Patch": "patches"}.get(
                 name, "path" if kind == "path" else "dimensionless"
             ),
-            refs=tuple(
+            refs=((PARSER,) if name in ("Kv", "gain") else ())
+            + tuple(
                 f"AreTomo3/at-manual.txt:{line}"
                 for line in {"gain": [174], "help": [158], "version": [152]}.get(
                     name, []

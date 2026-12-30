@@ -14,11 +14,13 @@
     "summary": "Request fitting or use already aligned projections.",
     "units": "dimensionless",
     "coverage": "common",
-    "limits": "Help assigns 0 to skip fitting. Require direct evidence of reuse before relying on it. H0 Cmd 1 always fits.",
+    "limits": "Help assigns 0 to skip fitting. The 2.2.2 full path still calls the fitter. Use Cmd 2 with matching prior data for a reuse test.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check for new transforms and changed projection images.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:254",
       "evidence/stage-5/H5/atRead1-aretomo.log:107",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L59-L108",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1151",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -28,7 +30,9 @@
     "exclusions": [
       "Double alignment"
     ],
-    "overrides": [],
+    "overrides": [
+      "Cmd 0 and 1 dispatch the full fit even if Align 0 is parsed"
+    ],
     "resources": [
       "NVIDIA CUDA device",
       "Private staging and output space"
@@ -59,7 +63,7 @@
     "summary": "Set axial depth for alignment.",
     "units": "input px",
     "coverage": "common",
-    "limits": "Nonnegative. Help gives 256. The manual describes automatic estimation if omitted or zero. H0 explicitly supplies 128.",
+    "limits": "Nonnegative. Help gives 256. The 2.2.2 source initializes zero and derives alignment thickness when omitted or zero. H0 explicitly supplies 128.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check fitted thickness against the requested and estimated depths.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:165",
@@ -69,6 +73,8 @@
       "AreTomo3/at-manual.txt:356",
       "AreTomo3/at-manual.txt:498",
       "evidence/stage-5/H5/atRead1-aretomo.log:92",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L543-L567",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1172",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -104,12 +110,13 @@
     "summary": "Set amplitude contrast for CTF estimation.",
     "units": "fraction",
     "coverage": "common",
-    "limits": "Physical fraction. Require a physically valid phase contrast component.",
+    "limits": "Physical fraction from 0 inclusive to 1 exclusive at native precision.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check fitted defocus and phase.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:211",
       "AreTomo3/at-manual.txt:536",
       "evidence/stage-5/H5/atRead1-aretomo.log:99",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1138",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -147,7 +154,7 @@
     "summary": "Set Fourier binning relative to the input tilt stack.",
     "units": "factors",
     "coverage": "common",
-    "limits": "Positive first factor and optional extra factors, with zero disabling extra outputs. Help documents two values. The 2.2.0 manual and Cmd 2 echo show space for three.",
+    "limits": "One to three factors of at least 1. Zero disables an extra output. Help describes two values. The 2.2.0 manual and Cmd 2 echo show three. Tagged code skips extras at 16 slices or fewer.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check each output’s dimensions, pitch, algorithm and correction history.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:186",
@@ -166,6 +173,8 @@
       "AreTomo3/at-manual.txt:505",
       "evidence/stage-5/H5/atRead1-aretomo.log:95",
       "AreTomo3/at-manual.txt:317-321",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L771-L809",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1164",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -174,8 +183,8 @@
     ],
     "exclusions": [],
     "overrides": [
-      "Manual second volume uses uncorrected WBP",
-      "Manual third volume uses SART"
+      "The second volume uses WBP before CTF correction",
+      "The third volume uses SART before CTF correction"
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -203,7 +212,7 @@
     "summary": "Choose an X/Y grid for local tilt-series alignment.",
     "units": "patches",
     "coverage": "common",
-    "limits": "Two positive counts enable local fits per the 2.2.0 manual. Explicit 0 0 gave global-only H0. No 2.2.2 help entry or confirmed omission default.",
+    "limits": "Two positive counts or 0 0 for a global fit. The 2.2.2 source initializes both counts to zero and requires at least four patches for local alignment. H0 explicitly used 0 0.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check every local row, signed off-axis coordinates, rejected patches and the reloaded displacement field.",
     "evidence": [
       "AreTomo3/at-manual.txt:177",
@@ -216,6 +225,9 @@
       "AreTomo3/at-manual.txt:504",
       "evidence/stage-5/H5/atRead1-aretomo.log:105",
       "AreTomo3/at-manual.txt:455-463",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L314-L325",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/PatchAlign/CPatchTargets.cpp#L64-L89",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1159",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -223,7 +235,9 @@
       "Global tilt-series alignment"
     ],
     "exclusions": [],
-    "overrides": [],
+    "overrides": [
+      "The target selector may swap grid counts to match stack aspect ratio"
+    ],
     "resources": [
       "NVIDIA CUDA device",
       "Private staging and output space"
@@ -256,7 +270,7 @@
     "summary": "Select the entry point in the coupled pipeline.",
     "units": "dimensionless",
     "coverage": "common",
-    "limits": "0 starts from movies. 1 fits a stack and reconstructs. 2 uses prior alignment for correction and reconstruction. Only the 2.2.0 manual lists 3 for CTF re-estimation and 4 for a 180° axis change and reconstruction. Both require separate 2.2.2 controls.",
+    "limits": "0 starts from movies. 1 fits a stack and reconstructs. 2 uses prior alignment for correction and reconstruction. The 2.2.0 manual and 2.2.2 source also specify 3 for CTF re-estimation and 4 for a 180° axis change and reconstruction. All reuse modes need verified prior files.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check order, dark exclusions and native model reload. H5 Cmd 2 had 0.0149974 relative peak change from rounded alignment. Keep this distinct from an in-memory result.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:56",
@@ -282,18 +296,22 @@
       "evidence/stage-5/H5/atRead1-aretomo.log:180-185",
       "AreTomo3/at-manual.txt:273-305",
       "docs/stages/stage-4/baseline.md:15-16",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L59-L262",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CProcessThread.cpp#L166-L189",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1116",
       "docs/stages/stage-4/geometry.md:59"
     ],
     "dependencies": [
       "0 needs series MDOC and movies",
-      "1 needs full, ODD, EVN and TLT partners",
+      "The verified matched-pair profile needs full, ODD, EVN and TLT partners",
       "2 also needs matching ALN and any applied CTF inputs",
       "3 and 4 require previous processing"
     ],
     "exclusions": [],
     "overrides": [
-      "Cmd 1 refits even with earlier alignment available",
+      "Cmd 1 refits even with earlier alignment available or Align 0",
+      "Cmd 3 and 4 infer OutImod from previous products",
       "Resume applies to Cmd 0 only in help"
     ],
     "resources": [
@@ -331,7 +349,7 @@
     "summary": "Enable local CTF correction of tilt images.",
     "units": "dimensionless",
     "coverage": "common",
-    "limits": "The help documents a single switch. Cmd 2 echoed an additional undocumented 15. Do not infer its meaning or expose it.",
+    "limits": "Native default 1. When correction runs, the implicit low-pass setting 15 attenuates fine detail. Attenuation depends on tilt and spatial frequency. Only the documented single switch value is accepted.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check corrected pixels, CTF metadata and correction order separately for each output.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:264",
@@ -342,6 +360,17 @@
       "evidence/stage-5/H5/atRead1-aretomo.log:112",
       "docs/stages/stage-4/baseline.md:15-16",
       "AreTomo3/at-manual.txt:317-321",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L51-L55",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L77-L78",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L118-L129",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L584-L601",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L750-L798",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/CCorrCtfMain.cpp#L29-L58",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/GCorrCTF2D.cu#L76-L96",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/GCorrCTF2D.cu#L213-L247",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/DataUtil/CAsyncSaveVol.cpp#L84-L100",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1168",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -351,7 +380,8 @@
     "exclusions": [],
     "overrides": [
       "0 disables correction but can leave estimation active",
-      "Manual second AtBin output omits correction"
+      "Cmd 3 does not correct. Omitted kV disables correction even with prior CTF results.",
+      "Correction precedes the primary full volume and any saved EVN and ODD volumes. Additional AtBin outputs use the full series before correction."
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -360,7 +390,7 @@
     "products": [
       "Corrected projections and reconstructed volume"
     ],
-    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "support": "Optional 2.2.2 correction. WedgeTomo project jobs default to off. The undocumented filter strength cannot be set separately.",
     "choices": [
       0,
       1
@@ -381,10 +411,11 @@
     "summary": "Observed volume crop field.",
     "units": "unknown",
     "coverage": "undocumented",
-    "limits": "Cmd 2 prints two zeros. No documented syntax, units, crop centre or omission behavior.",
+    "limits": "Cmd 2 prints two zeros. Tagged code initializes and reads two fields. No documented units, crop centre or supported behavior.",
     "checks": "Investigate in isolation. Require Justin’s approval before support. Check the lattice origin and size before interpreting any cropped output.",
     "evidence": [
-      "evidence/stage-5/H5/atRead1-aretomo.log:108"
+      "evidence/stage-5/H5/atRead1-aretomo.log:108",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [],
     "exclusions": [],
@@ -413,7 +444,7 @@
     "summary": "Set the microscope spherical aberration coefficient.",
     "units": "mm",
     "coverage": "common",
-    "limits": "The 2.2.0 manual gives the default. Use the calibrated value for this acquisition.",
+    "limits": "The 2.2.0 manual gives 2.7. Require a positive calibrated value. Zero suppresses estimation in the 2.2.2 source and is outside supported settings.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare per-view CTF fits.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:38",
@@ -421,6 +452,8 @@
       "AreTomo3/at-manual.txt:310",
       "AreTomo3/at-manual.txt:535",
       "evidence/stage-5/H5/atRead1-aretomo.log:58",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1136",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -438,7 +471,8 @@
       "Per-view CTF table",
       "IMOD defocus table"
     ],
-    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only."
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only.",
+    "minimum": 0
   },
   {
     "package": "AreTomo3",
@@ -461,6 +495,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:88",
       "evidence/stage-5/H5/atRead1-aretomo.log:70",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -479,7 +514,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning."
   },
   {
     "package": "AreTomo3",
@@ -497,13 +532,15 @@
     "summary": "Reject dark images before fitting.",
     "units": "fraction",
     "coverage": "common",
-    "limits": "Help gives the open interval (0,1). The historical explicit 0 disabled rejection. Treat that endpoint as undocumented. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "limits": "Help gives the open interval (0,1). A ratio at zero can still be rejected with the undocumented zero threshold. Verify all accepted and rejected identities. The undocumented exception applies only to the existing 2.2.2 aretomo3.global stack comparison.",
     "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Verify excluded sections and remaining half stacks against acquisition order.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:235",
       "AreTomo3/at-manual.txt:513",
       "evidence/stage-5/H5/atRead1-aretomo.log:110",
       "AreTomo3/at-manual.txt:431-436",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/MrcUtil/CRemoveDarkFrames.cpp#L52-L94",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1162",
       "docs/stages/stage-4/geometry.md:59",
       "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
@@ -519,7 +556,7 @@
       "DarkFrame records",
       "Surviving view identities"
     ],
-    "support": "No extension to another mode, build or wrapper.",
+    "support": "The 6C stack comparison grants no approval for another mode, build or wrapper.",
     "minimum": 0,
     "maximum": 1
   },
@@ -545,6 +582,7 @@
       "AreTomo3/AreTomo3.txt:75",
       "AreTomo3/at-manual.txt:486",
       "evidence/stage-5/H5/atRead1-aretomo.log:71",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -560,7 +598,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning."
   },
   {
     "package": "AreTomo3",
@@ -577,7 +615,7 @@
     "summary": "Choose EER render sampling.",
     "units": "samples per physical pixel axis",
     "coverage": "common",
-    "limits": "The 2.2.0 manual pairs physical and 2× sampling with matching McBin. Absent from 2.2.2 help.",
+    "limits": "The 2.2.0 manual pairs physical and 2× sampling with matching McBin. The 2.2.2 source uses 4096-wide indexing for super-resolution. Verify final pitch after McBin and any magnification adjustment.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check quadrant addresses, integrated counts and partial frame groups.",
     "evidence": [
       "AreTomo3/at-manual.txt:176",
@@ -586,6 +624,10 @@
       "AreTomo3/at-manual.txt:489",
       "AreTomo3/at-manual.txt:490",
       "evidence/stage-5/H5/atRead1-aretomo.log:72",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/EerUtil/CDecodeEerFrame.cpp#L110-L145",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/EerUtil/CDecodeEerFrame.cpp#L208-L214",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L263-L273",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -603,7 +645,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Absent from the 2.2.2 help table. Requires a native control. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Absent from the 2.2.2 help table. Requires a native control. Movie use needs separate detector evidence, including the libtiff version warning.",
     "choices": [
       1,
       2
@@ -624,12 +666,13 @@
     "summary": "Provide a phase-plate shift estimate and search range.",
     "units": "degrees",
     "coverage": "advanced",
-    "limits": "Two angles, with nonnegative range. H0 supplied 0 0. No omission default established.",
+    "limits": "Two angles, with nonnegative range. H0 supplied 0 0. Tagged code initializes both fields to zero.",
     "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check the phase convention against the fitted CTF output.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:214",
       "AreTomo3/at-manual.txt:537",
       "evidence/stage-5/H5/atRead1-aretomo.log:100",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1140",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -670,7 +713,8 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:174",
       "AreTomo3/at-manual.txt:360",
-      "evidence/stage-5/H5/atRead1-aretomo.log:94"
+      "evidence/stage-5/H5/atRead1-aretomo.log:94",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [
       "VolZ −1"
@@ -708,6 +752,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:132",
       "evidence/stage-5/H5/atRead1-aretomo.log:81",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -724,7 +769,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "choices": [
       0,
       1,
@@ -746,11 +791,12 @@
     "summary": "Invert contrast in the reconstructed map.",
     "units": "mode",
     "coverage": "common",
-    "limits": "Zero leaves intensity unchanged. Nonzero flips contrast.",
+    "limits": "Help requests a sign change for nonzero values. Tagged source reads and echoes FlipInt without an identified inversion step. Verify actual contrast.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check sign, offset and intensity statistics.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:223",
-      "evidence/stage-5/H5/atRead1-aretomo.log:102"
+      "evidence/stage-5/H5/atRead1-aretomo.log:102",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [],
     "exclusions": [],
@@ -779,7 +825,7 @@
     "summary": "Choose the order of slices in the native volume.",
     "units": "mode",
     "coverage": "common",
-    "limits": "0 gives XZ sections. Nonzero rotates around X for XY sections. H0 supplied 1.",
+    "limits": "0 gives XZ sections. Nonzero gives XY sections. The 2.2.2 source treats 1 differently from other nonzero values. H0 supplied 1. Verify handedness before interpretation.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Verify axis order, signs and handedness at held-out landmarks.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:219",
@@ -793,6 +839,8 @@
       "AreTomo3/at-manual.txt:353",
       "AreTomo3/at-manual.txt:509",
       "evidence/stage-5/H5/atRead1-aretomo.log:101",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L901-L910",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1176",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -834,6 +882,9 @@
       "AreTomo3/at-manual.txt:610",
       "evidence/stage-5/H5/atRead1-aretomo.log:59",
       "AreTomo3/at-manual.txt:381-391",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/EerUtil/CLoadEerMain.cpp#L54-L66",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/TiffUtil/CLoadTiffMain.cpp#L55-L70",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1143",
       "docs/stages/stage-4/geometry.md:59",
       "docs/stages/stage-4/baseline.md:15-16"
@@ -843,7 +894,7 @@
       "Accumulated or rendered-frame dose in this field"
     ],
     "overrides": [
-      "Supersedes the MDOC-derived dose in the movie path"
+      "Positive values times the raw readout count supersede the movie dose in MDOC"
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -852,7 +903,7 @@
     "products": [
       "Exposure record and dose-dependent images"
     ],
-    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Observed in the H0 Cmd 1 global fit and coupled WBP recipe only. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 0
   },
   {
@@ -871,7 +922,7 @@
     "summary": "Integrate raw frames before motion estimation.",
     "units": "raw frames",
     "coverage": "common",
-    "limits": "Positive group size. The 2.2.0 manual gives 15. The Cmd 2 parameter echo shows 10 with no movie processing. Confirm in Cmd 0 and set explicitly.",
+    "limits": "Positive group size. The 2.2.0 manual gives 15. The Cmd 2 echo and 2.2.2 source give 10. Set explicitly. The source merges residual readouts into the last group. Seven raw frames with FmInt 2 give 2, 2, 3.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check every event including a partial last group. Refuse loss.",
     "evidence": [
       "AreTomo3/at-manual.txt:147",
@@ -880,6 +931,8 @@
       "AreTomo3/at-manual.txt:197",
       "AreTomo3/at-manual.txt:203",
       "evidence/stage-5/H5/atRead1-aretomo.log:77",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/DataUtil/CFmIntParam.cpp#L106-L128",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -895,7 +948,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Absent from the 2.2.2 help table. Requires a native control. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Absent from the 2.2.2 help table. Requires a native control. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 1
   },
   {
@@ -942,21 +995,30 @@
     ],
     "kind": "int",
     "default": -1,
-    "summary": "Choose the reference frame for movie alignment.",
-    "units": "raw frame index",
+    "summary": "Choose the full-frame reference before patch motion correction.",
+    "units": "rendered frame index",
     "coverage": "advanced",
-    "limits": "One-based input index. Help defaults to the central frame. The Cmd 2 echo uses -1. Confirm that sentinel before exposing it.",
-    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile.",
+    "limits": "One-based rendered frame. The Cmd 2 echo uses −1, selecting floor(n/2) as a zero-based index. The reader clamps oversized indices. Tagged code computes the index in full-frame mode but applies it only before patch correction. The local residuals use a separate reference.",
+    "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check the corrected origin and signed shifts independently. A reference-frame request alone does not establish the origin.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:118",
       "evidence/stage-5/H5/atRead1-aretomo.log:79",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/Align/CAlignParam.cpp#L59-L83",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/Align/CFullAlign.cpp#L76-L146",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/Align/CPatchAlign.cpp#L51-L67",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/DataUtil/CStackShift.cpp#L88-L97",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/DataUtil/CPatchShifts.cpp#L248-L270",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
-      "Cmd 0"
+      "Cmd 0",
+      "Movies with both McPatch counts greater than one"
     ],
     "exclusions": [],
-    "overrides": [],
+    "overrides": [
+      "The global shift CSV always subtracts the first frame"
+    ],
     "resources": [
       "NVIDIA CUDA device",
       "Private staging and output space"
@@ -965,7 +1027,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning."
   },
   {
     "package": "AreTomo3",
@@ -983,7 +1045,7 @@
     "summary": "Apply a gain reference to movie frames.",
     "units": "path",
     "coverage": "common",
-    "limits": "Omitted in the control. Help lists MRC, TIFF and .gain. The lower-case -gain example does not prove alias support.",
+    "limits": "Help lists MRC, TIFF and .gain. Typed gain resolves to Gain. The worker can skip a missing or unsuitable reference. Verify the actual gain load and orientation.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare asymmetric gain pixels and signal normalization.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:83",
@@ -991,6 +1053,10 @@
       "AreTomo3/at-manual.txt:488",
       "evidence/stage-5/H5/atRead1-aretomo.log:69",
       "AreTomo3/at-manual.txt:174",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MaUtil/CParseArgs.cpp#L25-L104",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/CMotionCorMain.cpp#L75-L87",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/TiffUtil/CLoadTiffImage.cpp#L71-L106",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1009,7 +1075,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning."
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning."
   },
   {
     "package": "AreTomo3",
@@ -1043,6 +1109,7 @@
       "evidence/stage-5/H5/atRead1-aretomo.log:64",
       "AreTomo3/at-manual.txt:71-81",
       "evidence/stage-4/G6/resumed/at5.log:6-10",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1122",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -1079,7 +1146,7 @@
     "summary": "Group rendered frames for global and local motion fits.",
     "units": "rendered frames per group",
     "coverage": "common",
-    "limits": "Two positive sizes. Require at least three groups for each fit. The 2.2.0 manual gives 1 4. Cmd 2 echoes 1 3. Confirm in Cmd 0.",
+    "limits": "Two positive window sizes within the rendered frame count. The 2.2.0 manual gives 1 4. Cmd 2 echoes 1 3. Tagged code uses a sliding window per rendered frame and clamps its start at both ends.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare global and local motion interpolated to the rendered frames.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:110",
@@ -1088,6 +1155,9 @@
       "AreTomo3/at-manual.txt:478",
       "evidence/stage-5/H5/atRead1-aretomo.log:78",
       "AreTomo3/at-manual.txt:481-485",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/DataUtil/CFmGroupParam.cpp#L81-L108",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/Align/CAlignStack.cpp#L79-L95",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1104,7 +1174,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 1,
     "arity": 2
   },
@@ -1128,6 +1198,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:153",
       "evidence/stage-5/H5/atRead1-aretomo.log:84",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1143,7 +1214,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "choices": [
       0,
       1
@@ -1214,6 +1285,7 @@
       "evidence/stage-5/H5/atRead1-aretomo.log:50",
       "AreTomo3/at-manual.txt:137-143",
       "AreTomo3/at-manual.txt:332-336",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1124",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -1260,7 +1332,8 @@
       "AreTomo3/at-manual.txt:304",
       "AreTomo3/at-manual.txt:325",
       "evidence/stage-5/H5/atRead1-aretomo.log:52",
-      "AreTomo3/AreTomo3.txt:23-24"
+      "AreTomo3/AreTomo3.txt:23-24",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234"
     ],
     "dependencies": [
       "Batch or live mode"
@@ -1305,7 +1378,8 @@
       "AreTomo3/at-manual.txt:349",
       "evidence/stage-5/H5/atRead1-aretomo.log:51",
       "AreTomo3/AreTomo3.txt:18-21",
-      "AreTomo3/at-manual.txt:323-324"
+      "AreTomo3/at-manual.txt:323-324",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234"
     ],
     "dependencies": [
       "Batch or live mode"
@@ -1338,11 +1412,13 @@
     "summary": "Request compensation for interpolation loss.",
     "units": "dimensionless",
     "coverage": "advanced",
-    "limits": "Help claims default 1. Cmd 2 echoed 0. Check actual filtering before claiming an effect.",
+    "limits": "Help claims default 1. Cmd 2 echoed 0. The correction setup is commented out in the tagged source. A parser echo cannot establish filtering.",
     "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Compare frequency response with the switch on and off.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:259",
-      "evidence/stage-5/H5/atRead1-aretomo.log:111"
+      "evidence/stage-5/H5/atRead1-aretomo.log:111",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/Correct/CCorrTomoStack.cpp#L134-L151",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [
       "Interpolated projections"
@@ -1383,6 +1459,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:138",
       "evidence/stage-5/H5/atRead1-aretomo.log:82",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1399,7 +1476,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "choices": [
       0,
       1
@@ -1420,11 +1497,12 @@
     "summary": "Historical or unconfirmed spelling.",
     "units": "kV",
     "coverage": "excluded",
-    "limits": "Case variant in the older manual only. The pinned help and commands spell this kV.",
+    "limits": "Documented synonym for kV. The 2.2.2 parser compares tags without case sensitivity. Typed settings normalize Kv to kV.",
     "checks": "Keep out of scientific recipes.",
     "evidence": [
       "AreTomo3/at-manual.txt:291",
-      "AreTomo3/at-manual.txt:534"
+      "AreTomo3/at-manual.txt:534",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MaUtil/CParseArgs.cpp#L25-L104"
     ],
     "dependencies": [],
     "exclusions": [],
@@ -1435,7 +1513,7 @@
     "products": [
       "No applicable output"
     ],
-    "support": "Excluded from executable scientific parameters. Case variant in the older manual only. The pinned help and commands spell this kV."
+    "support": "Duplicate H0 entry. Typed drafts normalize this spelling and reject duplicate settings."
   },
   {
     "package": "AreTomo3",
@@ -1452,11 +1530,13 @@
     "summary": "Observed diagnostic directory argument.",
     "units": "directory",
     "coverage": "undocumented",
-    "limits": "Neither manual nor help names this argument. Cmd 2 echoed log/ but auxiliary CSV files appeared under OutDir. No reliable redirect or default established. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "limits": "Neither manual nor help names this argument. Cmd 2 echoed log/ and 6C echoed / on omission. Auxiliary CSV files appeared under OutDir. An echo alone cannot establish the log destination. The undocumented exception applies only to the existing 2.2.2 aretomo3.global stack comparison.",
     "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Check actual paths on a disposable run with and without the switch.",
     "evidence": [
       "evidence/stage-5/H5/atRead1-aretomo.log:55",
       "evidence/stage-5/H5/atRead1-aretomo.log:183",
+      "evidence/stage-6/6C/at-runs/implicit1/native/stdout.log:7",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1130",
       "docs/stages/stage-4/geometry.md:59",
       "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
@@ -1471,7 +1551,7 @@
     "products": [
       "Native auxiliary CSV logs"
     ],
-    "support": "No extension to another mode, build or wrapper."
+    "support": "The 6C stack comparison grants no approval for another mode, build or wrapper."
   },
   {
     "package": "AreTomo3",
@@ -1498,6 +1578,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:144",
       "evidence/stage-5/H5/atRead1-aretomo.log:83",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1513,7 +1594,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "arity": 3
   },
   {
@@ -1544,6 +1625,7 @@
       "AreTomo3/at-manual.txt:490",
       "AreTomo3/at-manual.txt:530",
       "evidence/stage-5/H5/atRead1-aretomo.log:76",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1560,7 +1642,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 0
   },
   {
@@ -1583,6 +1665,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:99",
       "evidence/stage-5/H5/atRead1-aretomo.log:74",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1598,7 +1681,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 1
   },
   {
@@ -1619,7 +1702,7 @@
     "summary": "Set the movie motion grid in X and Y.",
     "units": "patches",
     "coverage": "common",
-    "limits": "Two positive counts. Help gives 1 1 for global motion. The old stack-only recipe supplies three zeros. The third field is undocumented. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "limits": "Two positive counts. Help gives 1 1 for global motion, echoed as 0 0. For local motion both counts exceed one. The old stack-only recipe supplies three zeros. The third field is undocumented. The undocumented exception applies only to the existing 2.2.2 aretomo3.global stack comparison.",
     "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Check local residuals, interpolated shifts and corrected averages.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:94",
@@ -1627,6 +1710,7 @@
       "AreTomo3/at-manual.txt:209",
       "AreTomo3/at-manual.txt:495",
       "evidence/stage-5/H5/atRead1-aretomo.log:73",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "evidence/stage-5/H0/geometry-index.json:1145",
       "docs/stages/stage-4/geometry.md:59",
       "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison",
@@ -1645,7 +1729,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "No extension to another mode, build or wrapper. No native TIFF qualification due to the libtiff version warning.",
+    "support": "The 6C stack comparison grants no approval for another mode, build or wrapper. Movie use needs separate detector evidence, including the libtiff version warning.",
     "arity": 2,
     "minimum": 1
   },
@@ -1669,6 +1753,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:103",
       "evidence/stage-5/H5/atRead1-aretomo.log:75",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -1684,7 +1769,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "minimum": 0
   },
   {
@@ -1717,6 +1802,7 @@
       "AreTomo3/at-manual.txt:351",
       "evidence/stage-5/H5/atRead1-aretomo.log:53",
       "AreTomo3/at-manual.txt:282-284",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1126",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -1760,6 +1846,7 @@
       "AreTomo3/at-manual.txt:512",
       "AreTomo3/at-manual.txt:520",
       "evidence/stage-5/H5/atRead1-aretomo.log:109",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1166",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -1798,11 +1885,12 @@
     "summary": "Request an IMOD-format transform file.",
     "units": "mode",
     "coverage": "advanced",
-    "limits": "Nonzero requests XF per help. Verify actual output independently of OutImod.",
+    "limits": "Nonzero requests XF per help. Tagged source reads and echoes OutXF without an identified effect separate from OutImod. Check the actual export.",
     "checks": "Check typed delivery to the worker. Include in a representative boundary, interaction and replay profile. Check stack partner and signed coordinate mapping.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:240",
-      "evidence/stage-5/H5/atRead1-aretomo.log:106"
+      "evidence/stage-5/H5/atRead1-aretomo.log:106",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [],
     "exclusions": [],
@@ -1877,6 +1965,7 @@
       "AreTomo3/at-manual.txt:352",
       "AreTomo3/at-manual.txt:529",
       "evidence/stage-5/H5/atRead1-aretomo.log:56",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1132",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -1906,27 +1995,35 @@
     "aliases": [],
     "roles": [
       "reconstruction",
-      "selection"
+      "SART",
+      "updates"
     ],
     "kind": "float_list",
     "default": [
       -90.0,
       90.0
     ],
-    "summary": "Restrict the tilts contributing to the reconstruction.",
+    "summary": "Specify a tilt interval for iterative SART updates.",
     "units": "degrees",
     "coverage": "common",
-    "limits": "Minimum then maximum. Cmd 2 echoes −90 and 90. Verify boundary inclusion and distinguish rejection during fitting.",
-    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare used and excluded view identities at both endpoints.",
+    "limits": "Minimum then maximum. Cmd 2 echoes −90 and 90. Tagged code uses the nearest tilt indices for SART updates. Initial SART backprojection and WBP start with all retained projections. Do not infer a view exclusion from this setting.",
+    "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Perturb a projection beyond the requested interval on the same ALN. Compare SART and WBP separately.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:205",
-      "evidence/stage-5/H5/atRead1-aretomo.log:98"
+      "evidence/stage-5/H5/atRead1-aretomo.log:98",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L817-L877",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/Recon/CTomoBase.cpp#L41-L62",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/Recon/CTomoSart.cpp#L60-L88",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/Recon/CTomoWbp.cpp#L34-L62",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [
       "Known tilt and section order"
     ],
     "exclusions": [],
-    "overrides": [],
+    "overrides": [
+      "No WBP consumer in the tagged source"
+    ],
     "resources": [
       "NVIDIA CUDA device",
       "Private staging and output space"
@@ -1958,6 +2055,7 @@
       "AreTomo3/AreTomo3.txt:65",
       "AreTomo3/at-manual.txt:249",
       "evidence/stage-5/H5/atRead1-aretomo.log:62",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1120",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2003,6 +2101,7 @@
     "evidence": [
       "AreTomo3/AreTomo3.txt:125",
       "evidence/stage-5/H5/atRead1-aretomo.log:80",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [
@@ -2019,7 +2118,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. No native TIFF qualification due to the libtiff version warning.",
+    "support": "Inventory entry. Verify the effective setting against 2.2.2 before use. Movie use needs separate detector evidence, including the libtiff version warning.",
     "choices": [
       0,
       1,
@@ -2051,7 +2150,8 @@
       "AreTomo3/AreTomo3.txt:226",
       "AreTomo3/at-manual.txt:277",
       "AreTomo3/at-manual.txt:522",
-      "evidence/stage-5/H5/atRead1-aretomo.log:103"
+      "evidence/stage-5/H5/atRead1-aretomo.log:103",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [
       "SART reconstruction"
@@ -2087,7 +2187,7 @@
     "summary": "Choose a single file, batch discovery or live polling.",
     "units": "mode or s",
     "coverage": "common",
-    "limits": "0 selects a literal file, 1 scans a batch, greater values set the manual’s wait interval. Absent from 2.2.2 help.",
+    "limits": "0 selects a literal file, 1 scans a batch, greater values set the manual’s wait interval. Supply explicitly. Omission after an explicit SplitSum can change file discovery.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Count files and verify termination. Keep live acquisition outside the fixed-input workflow.",
     "evidence": [
       "AreTomo3/at-manual.txt:179",
@@ -2103,6 +2203,8 @@
       "AreTomo3/at-manual.txt:330",
       "AreTomo3/at-manual.txt:344",
       "evidence/stage-5/H5/atRead1-aretomo.log:60",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/DataUtil/CStackFolder.cpp#L90-L128",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1118",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2111,7 +2213,8 @@
     ],
     "exclusions": [],
     "overrides": [
-      "0 ignores InSuffix"
+      "0 ignores InSuffix and InSkips",
+      "Serial takes precedence over a value copied from explicit SplitSum"
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -2139,7 +2242,7 @@
     "summary": "Save parity products alongside the full result.",
     "units": "dimensionless",
     "coverage": "common",
-    "limits": "1 requests odd and even outputs. 0 suppresses their publication. Stack inputs still require genuine matching half stacks.",
+    "limits": "1 requests odd and even outputs. 0 suppresses their publication. The matched-pair profile requires genuine matching half stacks. Even with 0 the worker may process all three series.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Check partner identities even with output splitting disabled.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:44",
@@ -2147,12 +2250,17 @@
       "AreTomo3/at-manual.txt:380",
       "evidence/stage-5/H5/atRead1-aretomo.log:63",
       "AreTomo3/at-manual.txt:397-407",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/DataUtil/CAsyncSaveVol.cpp#L82-L96",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L751-L763",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1149",
       "docs/stages/stage-4/geometry.md:59"
     ],
     "dependencies": [],
     "exclusions": [],
-    "overrides": [],
+    "overrides": [
+      "Explicit SplitSum sets Serial to the same value unless Serial is supplied"
+    ],
     "resources": [
       "NVIDIA CUDA device",
       "Private staging and output space"
@@ -2183,10 +2291,12 @@
     "summary": "Observed TIFF order field in the parameter echo.",
     "units": "dimensionless",
     "coverage": "undocumented",
-    "limits": "The worker prints 1 on stack reload. Argument acceptance, orientation and movie default are unknown. The TIFF dependency warns about versioning.",
+    "limits": "Initialized to 1 in the source, also printed on stack reload. Undocumented. The EER loader can change disk read order while retaining indices. Verify actual event order and TIFF orientation separately.",
     "checks": "Investigate in isolation. Require Justin’s approval before support. Check the actual decoded raster orientation independently.",
     "evidence": [
       "evidence/stage-5/H5/atRead1-aretomo.log:85",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MotionCor/EerUtil/CLoadEerFrames.cpp#L62-L75",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CMcInput.cpp#L159-L248",
       "docs/stages/stage-4/baseline.md:15-16"
     ],
     "dependencies": [],
@@ -2200,7 +2310,7 @@
       "Corrected full and optional parity sums",
       "Tilt stack"
     ],
-    "support": "Unapproved. Behavioral effect and stability are uncertain. No native TIFF qualification due to the libtiff version warning."
+    "support": "Unapproved. Behavioral effect and stability are uncertain. Movie use needs separate detector evidence, including the libtiff version warning."
   },
   {
     "package": "AreTomo3",
@@ -2217,7 +2327,7 @@
     "summary": "Set the axis angle from image Y and optional refinement mode.",
     "units": "degrees, mode",
     "coverage": "common",
-    "limits": "Omission requests full search. The manual gives 0 for ±10°, positive for ±3° and negative for fixed. Compare fitted axes even when supplied.",
+    "limits": "One angle with optional mode. The worker starts a full coarse search when the angle is zero. For a supplied nonzero angle a negative mode suppresses refinement. Check the fitted axis even for a fixed request.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare asymmetric projections and verify fixed versus refined axes.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:157",
@@ -2225,6 +2335,9 @@
       "evidence/stage-5/H5/atRead1-aretomo.log:96",
       "docs/stages/stage-4/baseline.md:15-16",
       "AreTomo3/at-manual.txt:361-371",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L346-L355",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L394-L454",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1153",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2263,7 +2376,7 @@
     "summary": "Control tilt-offset measurement and application.",
     "units": "mode, degrees",
     "coverage": "common",
-    "limits": "First value −1 disables, 0 measures for alignment, 1 applies to reconstruction per help. An optional second value is a supplied offset. Verify the zero-offset case.",
+    "limits": "Help gives modes −1, 0 and 1 with an optional offset. Tagged code tests the first field against zero and applies the fitted alpha offset for nonzero values. No use of the second field was found beyond parsing and recording.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Compare AlphaOffset, nominal angles, output angles and signed depths.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:194",
@@ -2275,6 +2388,9 @@
       "AreTomo3/at-manual.txt:439",
       "AreTomo3/at-manual.txt:516",
       "evidence/stage-5/H5/atRead1-aretomo.log:97",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L377-L388",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L570-L582",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1156",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2283,7 +2399,7 @@
     ],
     "exclusions": [],
     "overrides": [
-      "Supplied offset suppresses measurement per help"
+      "Do not infer that the supplied offset prevents estimation"
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -2318,6 +2434,7 @@
       "AreTomo3/at-manual.txt:328",
       "AreTomo3/at-manual.txt:354",
       "evidence/stage-5/H5/atRead1-aretomo.log:54",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1128",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2350,11 +2467,12 @@
     "summary": "Historical or unconfirmed spelling.",
     "units": "e⁻/Å²",
     "coverage": "excluded",
-    "limits": "Disabled by the manual. The zero field in Cmd 2 does not establish a working option. Use FmDose for raw-frame dose.",
+    "limits": "Disabled by the manual. Parsed and echoed without an identified dose consumer. Use FmDose for raw-frame dose.",
     "checks": "Keep out of scientific recipes.",
     "evidence": [
       "AreTomo3/at-manual.txt:386",
-      "evidence/stage-5/H5/atRead1-aretomo.log:91"
+      "evidence/stage-5/H5/atRead1-aretomo.log:91",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311"
     ],
     "dependencies": [],
     "exclusions": [],
@@ -2365,7 +2483,7 @@
     "products": [
       "No applicable output"
     ],
-    "support": "Excluded from executable scientific parameters. Disabled by the manual. The zero field in Cmd 2 does not establish a working option. Use FmDose for raw-frame dose."
+    "support": "Excluded from executable scientific parameters. Disabled by the manual. Parsed and echoed without an identified dose consumer. Use FmDose for raw-frame dose."
   },
   {
     "package": "AreTomo3",
@@ -2382,7 +2500,7 @@
     "summary": "Set the unbinned depth for reconstruction.",
     "units": "input px",
     "coverage": "common",
-    "limits": "Positive depth is divided by AtBin. Help gives 0 as the default for alignment only. The manual describes automatic thickness if omitted or −1. H0 used 128.",
+    "limits": "Help gives 0 for alignment only. Tagged code initializes −1 for estimated thickness, divides by AtBin and enforces an even primary depth of at least 100. A zero request can still reconstruct. H0 used 128.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Verify actual volume dimensions and any coupled outputs.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:168",
@@ -2396,13 +2514,16 @@
       "AreTomo3/at-manual.txt:358",
       "AreTomo3/at-manual.txt:500",
       "evidence/stage-5/H5/atRead1-aretomo.log:93",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/CAreTomoMain.cpp#L735-L809",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1174",
       "docs/stages/stage-4/geometry.md:59"
     ],
     "dependencies": [],
     "exclusions": [],
     "overrides": [
-      "−1 uses estimated thickness plus ExtZ"
+      "−1 uses estimated thickness plus ExtZ",
+      "Primary reconstruction clamps depth to at least 100 after binning"
     ],
     "resources": [
       "NVIDIA CUDA device",
@@ -2429,7 +2550,7 @@
     "summary": "Select weighted backprojection in place of SART.",
     "units": "dimensionless",
     "coverage": "common",
-    "limits": "1 enables WBP. H0 explicitly supplies 1. The omission default needs a pinned native control.",
+    "limits": "1 enables WBP. H0 explicitly supplies 1. The 2.2.2 source initializes 0 for primary SART.",
     "checks": "Compare native and adapted values, coupled outputs and device trace, test bounds and interactions, then reload. Confirm the algorithm, spectral response and device activity for each volume.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:231",
@@ -2443,6 +2564,7 @@
       "AreTomo3/at-manual.txt:352",
       "AreTomo3/at-manual.txt:521",
       "evidence/stage-5/H5/atRead1-aretomo.log:104",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CAtInput.cpp#L212-L311",
       "evidence/stage-5/H0/geometry-index.json:1170",
       "docs/stages/stage-4/geometry.md:59"
     ],
@@ -2479,9 +2601,10 @@
     "summary": "Historical or unconfirmed spelling.",
     "units": "path",
     "coverage": "excluded",
-    "limits": "The older example uses lowercase. Only Gain has a help entry.",
+    "limits": "Documented synonym for Gain. The 2.2.2 parser compares tags without case sensitivity. Typed settings normalize gain to Gain.",
     "checks": "Keep out of scientific recipes.",
     "evidence": [
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MaUtil/CParseArgs.cpp#L25-L104",
       "AreTomo3/at-manual.txt:174"
     ],
     "dependencies": [],
@@ -2493,7 +2616,7 @@
     "products": [
       "No applicable output"
     ],
-    "support": "Excluded from executable scientific parameters. The older example uses lowercase. Only Gain has a help entry."
+    "support": "Duplicate H0 entry. Typed drafts normalize this spelling and reject duplicate settings."
   },
   {
     "package": "AreTomo3",
@@ -2538,17 +2661,24 @@
       "dose"
     ],
     "kind": "int",
-    "default": 300,
+    "default": 0,
     "summary": "Set accelerating voltage for native optics and dose operations.",
     "units": "kV",
     "coverage": "common",
-    "limits": "Positive physical voltage per help. H0’s 0 is an undocumented stack-only CTF bypass. Retain the acquisition voltage separately. Justin approved this undocumented exception only for the existing 2.2.2 aretomo3.global stack-only comparison, subject to direct verification at 6C.",
+    "limits": "Help advertises 300 kV. The 2.2.2 worker reports 0 on omission, disabling estimation as documented in the release notes. Supply physical voltage explicitly. Wedge reserves explicit 0 for the existing aretomo3.global stack comparison. Keep acquisition voltage separately. Kv is the manual synonym.",
     "checks": "Verify actual worker behavior, exclusions, optical bypass, logs and coupled output on the pinned stack at 6C. Verify spectra, emitted optics and distinct acquisition voltage.",
     "evidence": [
       "AreTomo3/AreTomo3.txt:34",
       "AreTomo3/at-manual.txt:310",
       "evidence/stage-5/H5/atRead1-aretomo.log:57",
       "docs/stages/stage-4/baseline.md:15-16",
+      "https://github.com/czimaginginstitute/AreTomo3/releases/tag/v2.2.2",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/MaUtil/CParseArgs.cpp#L25-L104",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L48-L59",
+      "evidence/stage-6/6C/at-runs/implicit1/native/stdout.log:9",
+      "evidence/stage-6/6C/at-runs/implicit1/native/out/AreTomo3_Session.json",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/AreTomo/FindCtf/CFindCtfMain.cpp#L32-L49",
+      "https://github.com/czimaginginstitute/AreTomo3/blob/2e2ad1e6f74c4c7fecd7a4fd7b5046232b5e0243/CInput.cpp#L149-L234",
       "evidence/stage-5/H0/geometry-index.json:1134",
       "docs/stages/stage-4/geometry.md:59",
       "docs/design/ARCHITECTURE_DISCUSSIONS.md#6a--retain-the-aretomo3-stack-control-as-a-separate-comparison"
@@ -2568,7 +2698,7 @@
       "Per-view CTF table",
       "IMOD defocus table"
     ],
-    "support": "No extension to another mode, build or wrapper.",
+    "support": "The 6C stack comparison grants no approval for another mode, build or wrapper.",
     "minimum": 0
   },
   {

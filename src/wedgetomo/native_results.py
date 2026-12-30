@@ -10,6 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from . import (
+    aretomo_products,
     imod_beads,
     imod_optics,
     metadata,
@@ -22,13 +23,28 @@ from .geometry import require
 from .measured import Name, Record, Sha
 
 Report = Annotated[
-    imod_beads.Report | imod_beads.Application | imod_optics.Report,
+    imod_beads.Report
+    | imod_beads.Application
+    | imod_optics.Report
+    | aretomo_products.Report,
     Field(discriminator="format"),
 ]
 
 
 def participation(report: Report, sections: list[str]) -> tuple[str, list[str]]:
     """Resolve engine numbering to explicit source section identifiers."""
+    if isinstance(report, aretomo_products.Report):
+        geometry = report.geometry
+        ids = geometry.model.inputs.sections
+        require(
+            all(
+                v.source_section < len(sections) and sections[v.source_section] == v.id
+                for v in ids
+            ),
+            "native section identities disagree with the original detector",
+        )
+        selected = {ids[i - 1].id for i in geometry.selection_secs}
+        return report.operation, [name for name in sections if name in selected]
     if isinstance(report, imod_optics.Report):
         op = "imod." + report.operation
         if report.operation == "alignframes":
@@ -97,12 +113,11 @@ def stored(m: science.Member) -> dict[str, tuple[str, str]]:
     roles: dict[str, tuple[str, str]] = {}
     for key in native_profiles.KEYS:
         report, archive = native_profiles.products(key)
-        if report in table or archive in table:
-            require(
-                report in table and archive in table, "missing native report or archive"
-            )
+        expected = set(native_profiles.roles(key))
+        if expected.intersection(table):
+            require(expected.issubset(table), "missing native report or archive")
             roles[report] = ("metadata", "unknown")
-            roles[archive] = ("native", "unknown")
+            roles.update({name: ("native", "unknown") for name in expected - {report}})
     return roles
 
 
@@ -143,6 +158,10 @@ def read(
         and set(report.excluded) | set(report.included) == set(report.sections),
         "native result has different section identities",
     )
+    if isinstance(report.report, aretomo_products.Report):
+        aretomo_products.validate_archive_map(report.report, report.contents)
+        if audit:
+            aretomo_products.audit_device(root, m, report.report)
     if audit:
         with snapshot.open_asset(root, files[archive]) as stream:
             digest = hashlib.sha256()

@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from . import capacity, catalog, checks, folders, jobs, schema
+from . import capacity, catalog, checks, folders, jobs, native_profiles, schema
 from .geometry import require
 from .recipes import Recipe, Resources
 from .requests import (
@@ -295,6 +295,14 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
     else:
         state = "failed"
     previous = checks.latest(db, batch, "results")
+    summary = f"{success} of {len(tasks)} succeeded. {len(body['omitted'])} omitted by explicit request."
+    request = body["request"]
+    if request["profile"] in native_profiles.ARETOMO and request["parameters"].get(
+        "correct_ctf"
+    ):
+        from .aretomo_jobs import CORRECTION_NOTE
+
+        summary += " Correction requested. " + CORRECTION_NOTE
     result = Result(
         batch=batch,
         profile=body["request"]["profile"],
@@ -306,7 +314,7 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         previous_publication=previous,
         publication=None,
         publication_pending=state in ("partial", "succeeded"),
-        summary=f"{success} of {len(tasks)} succeeded. {len(body['omitted'])} omitted by explicit request.",
+        summary=summary,
     )
     if previous and result.publication_pending:
         frozen = Gather.model_validate(catalog.history(db, previous)["metadata"])

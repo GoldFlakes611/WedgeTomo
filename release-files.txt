@@ -37,6 +37,7 @@ docs/stages/stage-5/mixed-entry.md
 docs/stages/stage-5/models.md
 docs/stages/stage-5/qualification.md
 docs/stages/stage-5/transfer.md
+docs/stages/stage-6/aretomo.md
 docs/stages/stage-6/backends.md
 docs/stages/stage-6/imod.md
 docs/stages/stage-6/matrix.md
@@ -102,6 +103,11 @@ src/wedgetomo/adapter_io.py
 src/wedgetomo/adapters.py
 src/wedgetomo/alignment.py
 src/wedgetomo/applied_geometry.py
+src/wedgetomo/aretomo_fit.py
+src/wedgetomo/aretomo_jobs.py
+src/wedgetomo/aretomo_optics.py
+src/wedgetomo/aretomo_options.py
+src/wedgetomo/aretomo_products.py
 src/wedgetomo/asset_links.py
 src/wedgetomo/authority.py
 src/wedgetomo/backend_catalog.py
@@ -271,6 +277,10 @@ tests/science_fixtures.py
 tests/scientific.txt
 tests/sensor_fixtures.py
 tests/test_adapters.py
+tests/test_aretomo_fit.py
+tests/test_aretomo_jobs.py
+tests/test_aretomo_optics.py
+tests/test_aretomo_options.py
 tests/test_backend_catalog.py
 tests/test_backend_command.py
 tests/test_backend_recipe.py

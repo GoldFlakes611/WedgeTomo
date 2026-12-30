@@ -22,6 +22,7 @@ ROOT_FILES = {
     "STAGE_3_UBUNTU_QUICKSTART.md",
     "STAGE_4_UBUNTU_QUICKSTART.md",
     "STAGE_5_UBUNTU_QUICKSTART.md",
+    "docs/stages/stage-6/aretomo.md",
     "docs/stages/stage-6/backends.md",
     "docs/stages/stage-6/imod.md",
     "docs/stages/stage-6/matrix.md",

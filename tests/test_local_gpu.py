@@ -194,6 +194,30 @@ def read(text):
     return result
 
 
+def test_kernel_duration_distinguishes_clock_inversion_from_window_overrun():
+    # L1T1 first attempt, in nanoseconds. Both timestamps were in the window.
+    elapsed = cuda_events._kernel_duration_ns
+    low, high = 1798592347865346708, 1798592670642481637
+    with pytest.raises(ValueError, match="-1416 ns"):
+        elapsed(1798592428555953322, 1798592428555951906, low, high)
+    with pytest.raises(ValueError, match="duration"):
+        elapsed(low, low, low, high)
+    for start, stop in ((low - 1, low), (high, high + 1)):
+        with pytest.raises(ValueError, match="outside supervised time window"):
+            elapsed(start, stop, low, high)
+    assert elapsed(low, high, low, high) == high - low
+
+
+def test_compact_kernel_log_preserves_order_names_and_uint64_times():
+    log = cuda_events.KernelLog()
+    frames = [(2**63 + i, 2**63 + i + 1, f"sample{i % 7}") for i in range(127)]
+    for frame in reversed(frames):
+        log.append(*frame)
+    assert len(log) == len(frames)
+    assert list(log) == frames[::-1]
+    assert list(log) == frames[::-1]  # replay after the first traversal
+
+
 def test_operation_specific_trace():
     result = read(HEADER + EVENTS)
     assert result["device_allocation_peak_bytes"] == 8192

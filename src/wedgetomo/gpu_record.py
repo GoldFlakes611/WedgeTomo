@@ -9,7 +9,7 @@ from typing import BinaryIO, Literal
 
 from pydantic import Field, NonNegativeInt, PositiveInt
 
-from . import cuda_events, device, profiles, snapshot
+from . import cuda_events, device, native_profiles, profiles, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -69,6 +69,9 @@ class Report(Schema):
         "warp.motion",
         "warp.ctf",
         "aretomo3.global",
+        "aretomo3.fit",
+        "aretomo3.reconstruct",
+        "aretomo3.movies",
         "warp.reconstruct",
     ]
     attempt: s.Identity
@@ -226,12 +229,13 @@ class Summary(Schema):
     elapsed_s: float = Field(gt=0, le=3600)
     board_peak_bytes: int = Field(gt=0, le=device.QUALIFIED[2])
     nvml_worker_state: Literal["observed", "omitted"]
-    kernel_count: int = Field(gt=0, le=1000000)
+    kernel_count: int = Field(gt=0, le=8_000_000)
     device_allocation_peak_bytes: PositiveInt
 
     def limits(self, operation: str, timeout_s: int) -> None:
         require(
             device.UUID.fullmatch(self.uuid)
+            and (operation in native_profiles.ARETOMO or self.kernel_count <= 1_000_000)
             and self.elapsed_s <= timeout_s
             and self.device_allocation_peak_bytes
             <= profiles.get(operation).vram_mib * device.MIB,
@@ -320,6 +324,10 @@ def verify(
         cuda_events.warp_tomogram(events, height)
     elif profile == "aretomo3.global":
         cuda_events.aretomo(events, height)
+    elif profile in native_profiles.ARETOMO:
+        from . import aretomo_products
+
+        aretomo_products.device(events, profile, height)
     else:
         cuda_events.tilt(events, height)
     require(

@@ -131,7 +131,11 @@ def estimate(
         retained = stack + 2 * volume
         if key == "relion.cpu":
             scratch = max(3 * (1 << 30), volume + n * (1024 + 4 * pixels))
-    elif key in native_profiles.KEYS:
+    elif key in native_profiles.ARETOMO:
+        from . import aretomo_jobs
+
+        retained, scratch = aretomo_jobs.space(m, key, params)
+    elif key in native_profiles.IMOD:
         # The backend sees private inputs. Keep only its distinct products
         # and compact report. Originals stay in their existing asset roles.
         selected_sources = {m.stack}

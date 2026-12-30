@@ -120,20 +120,9 @@ def _interactions(
                 and not values.get("skip_wiener", False),
             )
     if package == "AreTomo3":
-        for key in ("DarkTol", "kV"):
-            if key in values:
-                require(
-                    values[key] > 0,
-                    f"{key} zero reserved for the pinned stack comparison",
-                )
-        if "DarkTol" in values:
-            require(values["DarkTol"] < 1, "DarkTol must be below one")
-        if "ReconRange" in values:
-            lo, hi = values["ReconRange"]
-            require(lo <= hi, "reversed reconstruction range")
-        if values.get("Cmd") == 1:
-            derived["input"] = "tilt series"
-            derived["ctf_estimation_disabled_by_CorrCTF"] = False
+        from . import aretomo_options
+
+        return aretomo_options.check(tool, values)
     if package == "IMOD" and tool == "tilt":
         if "SLICE" in values:
             rows = values["SLICE"]
@@ -176,6 +165,10 @@ def validate(settings: Settings) -> Draft:
     values: dict[str, JsonValue] = {}
     notes = {}
     for key, value in settings.parameters.items():
+        # Keep H0 duplicate spellings visible in discovery. Resolve only the
+        # documented alternates here, before checking for conflicting values.
+        if settings.package == "AreTomo3":
+            key = {"Kv": "kV", "gain": "Gain"}.get(key, key)
         matches = [o for o in options.values() if key == o.option or key in o.aliases]
         require(len(matches) == 1, f"unknown or ambiguous option {key}")
         row = matches[0]

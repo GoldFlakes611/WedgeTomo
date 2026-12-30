@@ -17,8 +17,9 @@ ARETOMO_AUXILIARY = {
     "tmp/scene_Thick.mrc",
     "tmp/scene_Thick_CC.csv",
 }
-# AreTomo3 uses a space, a backtick or a single non-UTF-8 byte as a log
-# prefix. Discover it on disk so the saved attempt plan stays valid UTF-8.
+# For MRC input the 2.2.2 logging code uses an unset MDOC stem. Multiple
+# non-UTF-8 bytes are possible. Discover the directory and remove only
+# native CSV files with the identical prefix in this private attempt.
 _ARETOMO_LOG = re.compile(rb"out/[ `\x80-\xff]_Log")
 # A Warp worker ID and tick are assigned by the program, after planning.
 _QUEUE = re.compile(
@@ -26,6 +27,25 @@ _QUEUE = re.compile(
     r"(?:logs/local-[0-9]+-gpu0\.exit|heartbeat/tick-[0-9]{12}|"
     r"running/local-[0-9]+-gpu0/(?:hostname|hb-[0-9]{12}))"
 )
+
+
+def _owned_log(path: Path, rel: Path, names: set[str]) -> bool:
+    if rel.parent != Path("out") or not rel.name.endswith("_Log"):
+        return False
+    if "input/movie.mdoc" in names:
+        return rel.name == "movie_Log"
+    if _ARETOMO_LOG.fullmatch(os.fsencode(rel)):
+        return True
+    if "input/scene.mrc" not in names or path.is_symlink() or not path.is_dir():
+        return False
+    # MRC jobs create an empty motion log before the alignment log. A
+    # neighboring folder with a similar suffix is not sufficient evidence.
+    prefix = rel.name.removesuffix("_Log")
+    motion = path / (prefix + "_MC_GL.csv")
+    if regular(motion) and motion.stat().st_size == 0:
+        return True
+    # A retry after unlinking the motion file or after a failed rmdir.
+    return not prefix.isprintable() or not prefix
 
 
 def prepare(root: Path, directory: Path) -> Record:
@@ -95,10 +115,18 @@ def retire(directory: Path, plan: Record) -> None:
         for path in folder.iterdir():
             rel = path.relative_to(directory)
             name = rel.as_posix()
-            if aretomo and _ARETOMO_LOG.fullmatch(os.fsencode(name)):
+            if aretomo and _owned_log(path, rel, names):
                 folders.add(rel)
-                prefix = path.name[0]
-                names.update(f"{name}/{prefix}_{kind}_GL.csv" for kind in ("AT", "MC"))
+                prefix = path.name.removesuffix("_Log")
+                names.update(
+                    f"{name}/{prefix}_{kind}_{table}.csv"
+                    for kind, table in (
+                        ("AT", "GL"),
+                        ("AT", "LT"),
+                        ("MC", "GL"),
+                        ("MC", "LO"),
+                    )
+                )
             worker = _QUEUE.fullmatch(name)
             if name in names or worker and worker[1] in roots:
                 require(

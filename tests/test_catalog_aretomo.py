@@ -52,6 +52,19 @@ def test_worker_and_manual_coverage() -> None:
     assert "2.2.0" in rows["Cmd"]["limits"]
 
 
+def test_correction_discloses_the_fixed_native_filter() -> None:
+    row = entries()["CorrCTF"]
+    assert row["kind"] == "int" and row["default"] == 1
+    assert row["choices"] == [0, 1]
+    assert "project jobs default to off" in row["support"]
+    assert "implicit low-pass setting 15 attenuates fine detail" in row["limits"]
+    assert "single switch value" in row["limits"]
+    conditions = " ".join(row["overrides"])
+    assert "Cmd 3" in conditions and "Omitted kV" in conditions
+    assert "EVN and ODD" in conditions and "before correction" in conditions
+    assert any("GCorrCTF2D.cu" in source for source in row["evidence"])
+
+
 @pytest.mark.parametrize(
     ("name", "echo", "advertised"),
     [
@@ -85,7 +98,9 @@ def test_control_does_not_promote_unverified_behavior() -> None:
     assert "Unapproved" in rows["CropVol"]["support"]
     assert "Unapproved" in rows["TiffOrder"]["support"]
     assert rows["McPatch"]["arity"] == 2
-    assert rows["kV"]["default"] == 300
+    assert rows["kV"]["default"] == 0
+    assert "300 kV" in rows["kV"]["limits"]
+    assert any("implicit1/" in source for source in rows["kV"]["evidence"])
     assert rows["DarkTol"]["default"] == pytest.approx(0.7)
     assert rows["CorrCTF"]["choices"] == [0, 1]
     assert not rows["Cmd"]["aliases"]

@@ -6,8 +6,10 @@ import os
 import stat
 from bisect import bisect_right
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from struct import Struct
 from typing import BinaryIO
 
 from . import device
@@ -26,6 +28,12 @@ def artifacts(profile: str, step: int) -> tuple[str, str]:
         return "ts-gpu.json", "ts-kernels.cuda.gz"
     if profile == "aretomo3.global" and step == 1:
         return "aretomo-gpu.json", "aretomo-kernels.cuda.gz"
+    if (
+        profile in {"aretomo3.fit", "aretomo3.movies", "aretomo3.reconstruct"}
+        and step == 1
+    ):
+        prefix = profile.replace(".", "-")
+        return f"{prefix}-{REPORT}", f"{prefix}-{TRACE}"
     modes = {
         ("warp.motion", 1): "motion",
         ("warp.motion", 2): "dose",
@@ -182,6 +190,48 @@ def _observe(pid: int, driver: os.stat_result) -> tuple[Worker, int] | None:
     return None
 
 
+def _kernel_duration_ns(start: int, stop: int, low: int, high: int) -> int:
+    if stop <= start:
+        raise ValueError(
+            f"invalid CUDA kernel duration ({stop - start} ns). "
+            "A complete device trace is required. Retry the job."
+        )
+    if start < low or stop > high:
+        raise ValueError("kernel outside supervised time window")
+    return stop - start
+
+
+class KernelLog:
+    """Store two nanosecond timestamps and an index into a bounded symbol table.
+
+    A single AreTomo3 optical fit can issue millions of short kernels. Keep
+    all launches, including repeated names and out-of-order activity buffers,
+    without retaining Python strings and tuples for each one.
+    """
+
+    _row = Struct("=QQH")
+
+    def __init__(self) -> None:
+        self._events = bytearray()
+        self._index: dict[str, int] = {}
+        self._names: list[str] = []
+
+    def append(self, start: int, stop: int, symbol: str) -> None:
+        code = self._index.setdefault(symbol, len(self._names))
+        if code == len(self._names):
+            require(code < 8192, "too many distinct CUDA kernels")
+            self._names.append(symbol)
+        require(len(self) < 8_000_000, "too many CUDA kernel events")
+        self._events.extend(self._row.pack(start, stop, code))
+
+    def __len__(self) -> int:
+        return len(self._events) // self._row.size
+
+    def __iter__(self) -> Iterator[tuple[int, int, str]]:
+        for start, stop, code in self._row.iter_unpack(self._events):
+            yield start, stop, self._names[code]
+
+
 @dataclass
 class Evidence:
     attempt: str
@@ -193,7 +243,7 @@ class Evidence:
     symbols: Counter[str] = field(default_factory=Counter)
     memory: list[tuple[int, int, int]] = field(default_factory=list)
     _balances: list[int] = field(default_factory=list, init=False)
-    kernels: list[tuple[int, int, str]] = field(default_factory=list, init=False)
+    kernels: KernelLog = field(default_factory=KernelLog, init=False)
     devices: set[tuple[int, str]] = field(default_factory=set)
     first: int = 0
     last: int = 0
@@ -210,17 +260,12 @@ class Evidence:
             start, stop = int(words[2]), int(words[3])
             # The pinned CUPTI recorder emits at most 200 bytes per name.
             require(0 < len(words[4]) <= 200, "invalid CUDA kernel name length")
-            require(
-                self.low_ns <= start < stop <= self.high_ns,
-                "kernel outside supervised time window",
-            )
+            elapsed = _kernel_duration_ns(start, stop, self.low_ns, self.high_ns)
             self.symbols[words[4]] += 1
-            require(len(self.symbols) <= 8192, "too many distinct CUDA kernels")
-            require(len(self.kernels) < 1_000_000, "too many CUDA kernel events")
-            self.kernels.append((start, stop, words[4]))
+            self.kernels.append(start, stop, words[4])
             self.first = min(self.first or start, start)
             self.last = max(self.last, stop)
-            self.kernel_ns += stop - start
+            self.kernel_ns += elapsed
         elif len(words) == 6 and words[:2] == ["memory", "0"]:
             pid, t, operation, size = map(int, words[2:])
             require(

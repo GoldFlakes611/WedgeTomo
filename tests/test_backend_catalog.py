@@ -75,10 +75,12 @@ def test_command_qualified_aliases_and_applicability():
     with pytest.raises(ValueError, match="no matching"):
         catalog.discover("AreTomo3", tool="AreTomo3", option="KV")
     control = catalog.discover("AreTomo3", tool="AreTomo3", option="kV")
-    assert "undocumented" in catalog.help_text(control)
-    assert control["profiles"][0]["coupled"] is True
-    assert control["profiles"][0]["resources"]["gpus"] == 1
-    assert "native reconstruction" in control["profiles"][0]["products"]
+    assert not control["restrictions"]
+    assert "kV" in catalog.help_text(control)
+    by_name = {p["profile"]: p for p in control["profiles"]}
+    assert by_name["aretomo3.global"]["coupled"] is True
+    assert all(p["resources"]["gpus"] == 1 for p in by_name.values())
+    assert "native reconstruction" in by_name["aretomo3.global"]["products"]
 
 
 def test_draft_alias_resolution_and_implicit_overrides(tmp_path):
@@ -231,6 +233,13 @@ def test_tool_scoped_aliases_and_ordinary_defaults():
                 assert (row.tool, spelling) not in names
                 names.add((row.tool, spelling))
             if row.default is not None and row.coverage in ("common", "advanced"):
+                if package == "AreTomo3" and row.option == "kV":
+                    # 2.2.2 uses 0 on omission. Positive physical calibration
+                    # remains required in user drafts with this field present.
+                    assert row.default == 0
+                    with pytest.raises(ValueError, match="reserved"):
+                        settings.validate(draft(package, row.tool, kV=0))
+                    continue
                 value = [row.default] if row.repeatable else row.default
                 actual = settings.validate(
                     draft(package, row.tool, **{row.option: value})

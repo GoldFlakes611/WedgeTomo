@@ -16,6 +16,12 @@ TOOLS = {
     "imod.ctfphaseflip": ("ctfphaseflip",),
     "imod.mtffilter": ("mtffilter",),
 }
+IMOD = frozenset(TOOLS)
+AT_FIT = "aretomo3.fit"
+AT_RECONSTRUCT = "aretomo3.reconstruct"
+AT_MOVIES = "aretomo3.movies"
+ARETOMO = (AT_FIT, AT_RECONSTRUCT, AT_MOVIES)
+TOOLS.update({key: ("AreTomo3",) for key in ARETOMO})
 KEYS = frozenset(TOOLS)
 EXECUTABLES = {
     "point2model": "80a08d4a9bd658c3f808ed88fe6465e71bce7f2af42ed25bf8ed766fe72bf55c",
@@ -46,6 +52,60 @@ AUTODOC = {
 def products(key: str) -> tuple[str, str]:
     stem = key.replace(".", "-")
     return (stem + ".json", stem + ".zip")
+
+
+def roles(key: str) -> tuple[str, ...]:
+    if key in ARETOMO:
+        from . import cuda_events
+
+        return (*products(key), *cuda_events.artifacts(key, 1))
+    return products(key)
+
+
+def _aretomo() -> tuple[Profile, ...]:
+    from .profiles import ARETOMO as binaries
+    from .profiles import GPU, READY, Profile
+
+    definitions = (
+        (
+            AT_FIT,
+            "series",
+            "Fit",
+            "Fit global or local geometry and CTF and reconstruct. Use the original full and split Warp sums.",
+        ),
+        (
+            AT_RECONSTRUCT,
+            "series",
+            "Reconstruct",
+            "Reconstruct from the same original stacks and an exact saved ALN and CTF pair. No realignment.",
+        ),
+        (
+            AT_MOVIES,
+            "movies",
+            "Movies",
+            "Motion-correct calibrated TIFF movies, estimate CTF, fit geometry and reconstruct in one process.",
+        ),
+    )
+    return tuple(
+        Profile(
+            key,
+            "native-result",
+            "AreTomo3",
+            "2.2.2",
+            GPU,
+            role,
+            "aretomo_jobs." + model,
+            roles(key),
+            scope,
+            "docs/stages/stage-6/aretomo.md",
+            READY,
+            binaries=binaries,
+            memory_mib=3072,
+            vram_mib=3072,
+            coupled=True,
+        )
+        for key, role, model, scope in definitions
+    )
 
 
 def profiles() -> tuple[Profile, ...]:
@@ -95,22 +155,27 @@ def profiles() -> tuple[Profile, ...]:
             "Dose filtering with the original per-view exposure and prior dose in section order.",
         ),
     )
-    return tuple(
-        Profile(
-            key,
-            "native-result",
-            producer,
-            IMOD_RELEASE,
-            CPU,
-            role,
-            model,
-            products(key),
-            scope,
-            "docs/stages/stage-6/imod.md",
-            READY,
-            binaries=tuple(Binary(name=t, sha256=EXECUTABLES[t]) for t in TOOLS[key]),
-            memory_mib=1536,
-            coupled=len(TOOLS[key]) > 1,
+    return (
+        tuple(
+            Profile(
+                key,
+                "native-result",
+                producer,
+                IMOD_RELEASE,
+                CPU,
+                role,
+                model,
+                products(key),
+                scope,
+                "docs/stages/stage-6/imod.md",
+                READY,
+                binaries=tuple(
+                    Binary(name=t, sha256=EXECUTABLES[t]) for t in TOOLS[key]
+                ),
+                memory_mib=1536,
+                coupled=len(TOOLS[key]) > 1,
+            )
+            for key, producer, role, model, scope in definitions
         )
-        for key, producer, role, model, scope in definitions
+        + _aretomo()
     )

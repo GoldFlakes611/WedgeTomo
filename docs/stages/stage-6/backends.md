@@ -2,6 +2,8 @@
 
 Use `wedge science catalog` offline to read the native option inventory. Use `wedge science discover` on the processing host for executable profiles and actual build readiness. Publication still depends on the input revision, available resources, worker evidence and scientific checks. A native switch can appear in the inventory without being available for execution.
 
+For AreTomo3, follow [the fitting and reuse guide](aretomo.md) to compare global and local alignment, inspect rejected views and reconstruct from the same saved fit.
+
 ## Find a command or option
 
 ```bash

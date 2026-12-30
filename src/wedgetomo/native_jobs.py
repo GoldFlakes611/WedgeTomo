@@ -7,7 +7,10 @@ from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
 from . import (
+    aretomo_jobs,
+    aretomo_products,
     image_products,
+    imod_jobs,
     native_profiles,
     native_results,
     profiles,
@@ -17,16 +20,27 @@ from . import (
 from . import science as s
 from .execution import Execution, Product
 from .geometry import require
-from .imod_jobs import Plan
-from .imod_jobs import plan as plan
 from .recipes import Recipe
 from .requests import Process
+from .storage import Record
+
+Plan = imod_jobs.Plan | aretomo_jobs.Plan
+
+
+def plan(root: Path, m: s.Member, key: str, params: Record) -> Plan:
+    if key in native_profiles.ARETOMO:
+        return aretomo_jobs.plan(root, m, key, params)
+    return imod_jobs.plan(root, m, key, params)
+
+
+def additional_files(cfg: Plan) -> set[str]:
+    return cfg.working() if isinstance(cfg, aretomo_jobs.Plan) else set()
 
 
 def commands(
     cfg: Plan, profile: profiles.Profile
 ) -> tuple[list[list[str]], list[list[str]]]:
-    binaries = {b.name: profiles.resolve(b) for b in profile.binaries}
+    binaries = {b.name: profiles.resolve(b) for b in reversed(profile.binaries)}
     commands_out = []
     for step in cfg.steps:
         path = binaries.get(step.argv[0])
@@ -37,10 +51,17 @@ def commands(
 
 
 def _builds(profile: profiles.Profile) -> tuple[s.Build, ...]:
-    return tuple(
+    builds = tuple(
         s.Build(name=b.name, version=profile.build, sha256=b.sha256)
         for b in profile.binaries
     )
+    if profile.key in native_profiles.ARETOMO:
+        return (
+            builds[-1].model_copy(update={"launcher_sha256": builds[0].sha256}),
+            s.Build(name="wedge-trace", version="1", sha256=profiles.PROFILER),
+            s.Build(name="cupti", version="12", sha256=profiles.CUPTI),
+        )
+    return builds
 
 
 def execution(base: s.Execution, cfg: Plan) -> s.Execution:
@@ -74,7 +95,8 @@ def _archive(ctx: Execution, path: Path, names: set[str]) -> dict[str, str]:
         for name in sorted(names):
             ctx.check()
             fingerprint = hashlib.sha256()
-            with (ctx.directory / name).open("rb") as f, bundle.open(name, "w") as out:
+            key = aretomo_products.log_key(name)
+            with (ctx.directory / name).open("rb") as f, bundle.open(key, "w") as out:
                 while block := f.read(4 << 20):
                     ctx.check()
                     fingerprint.update(block)
@@ -89,7 +111,7 @@ def _archive(ctx: Execution, path: Path, names: set[str]) -> dict[str, str]:
                 ),
                 f"native file changed during archival: {name}",
             )
-            contents[name] = value
+            contents[key] = value
     return contents
 
 
@@ -106,7 +128,12 @@ def execute(
     trace = execution(base, cfg)
     verify_programs(profile, trace)
     directory = ctx.directory
+    if isinstance(cfg, aretomo_jobs.Plan):
+        cfg.stage(ctx, m)
     for name, asset in cfg.sources.items():
+        if isinstance(cfg, aretomo_jobs.Plan) and name.endswith(".tif"):
+            aretomo_jobs.private_tiff(ctx, name, asset, cfg.movies[0].frames)
+            continue
         with (
             snapshot.open_asset(ctx.root, asset) as source,
             (directory / name).open("xb") as private,
@@ -115,9 +142,11 @@ def execute(
                 ctx.check()
                 private.write(block)
         ctx.expected[name] = asset.sha256
-    for name, text in cfg.controls.items():
-        ctx.control(name, text.encode("ascii"))
-    cfg.preflight(directory)
+    if isinstance(cfg, imod_jobs.Plan):
+        for name, text in cfg.controls.items():
+            ctx.control(name, text.encode("ascii"))
+        cfg.preflight(directory)
+    text = ""
     names = set(cfg.controls)
     for step in cfg.steps:
         text = ctx.run(directory / step.stdin if step.stdin else None)
@@ -125,15 +154,21 @@ def execute(
         names.add(step.log)
         names.update(step.outputs)
     ctx.check()
-    report = cfg.read(directory)
     role, archive = native_profiles.products(profile.key)
-    files = {name: directory / name for name in (role, archive)}
+    files = {name: directory / name for name in native_profiles.roles(profile.key)}
+    report: native_results.Report
+    if isinstance(cfg, aretomo_jobs.Plan):
+        logs = aretomo_products.extras(ctx, cfg, names)
+        report = aretomo_products.read(ctx, cfg, text, logs)
+        inputs = cfg.inputs
+    else:
+        report = cfg.read(directory)
+        inputs = {v.role: v.sha256 for v in cfg.sources.values()}
+        if cfg.solution is not None:
+            parent = native_profiles.products("imod.beadtrack")[0]
+            inputs[parent] = m.resources()[parent].sha256
     contents = _archive(ctx, files[archive], names)
     archive_hash = storage.digest(files[archive])
-    inputs = {v.role: v.sha256 for v in cfg.sources.values()}
-    if cfg.solution is not None:
-        parent = native_profiles.products("imod.beadtrack")[0]
-        inputs[parent] = m.resources()[parent].sha256
     sections = [v.id for v in sorted(m.views, key=lambda t: t.section)]
     _, processed = native_results.participation(report, sections)
     record = native_results.NativeResult(
@@ -157,7 +192,7 @@ def execute(
         len(raw) <= snapshot.MAX_DOCS, "native report exceeds portable metadata limit"
     )
     ctx.control(role, raw)
-    added = (
+    added: tuple[s.Resource, ...] = (
         s.Resource(
             role=role,
             kind="metadata",
@@ -173,6 +208,16 @@ def execute(
             size=files[archive].stat().st_size,
         ),
     )
+    for extra in native_profiles.roles(profile.key)[2:]:
+        added += (
+            s.Resource(
+                role=extra,
+                kind="native",
+                path="staged/" + extra,
+                sha256=storage.digest(files[extra]),
+                size=files[extra].stat().st_size,
+            ),
+        )
     updated = s.Member.model_validate({**m.model_dump(), "assets": (*m.assets, *added)})
     return image_products.finish(
         ctx,

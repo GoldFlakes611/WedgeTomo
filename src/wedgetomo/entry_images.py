@@ -77,7 +77,7 @@ def _roles(operation: str, m: s.Member) -> set[str]:
     from . import image_steps
 
     if operation in native_profiles.KEYS:
-        return set(native_profiles.products(operation))
+        return set(native_profiles.roles(operation))
     if operation in SERIES:
         from . import ts_plan
 

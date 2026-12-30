@@ -846,6 +846,11 @@ def assess(
             [m.receipt for m in members],
         ]
     )
+    summary = f"{len(eligible)} of {len(members)} eligible for {profile.key}. Scientific verdict {verdict}."
+    if profile.key in native_profiles.ARETOMO:
+        from .aretomo_jobs import explanation
+
+        summary += " " + explanation(profile.key, params)
     return Preview(
         project=project,
         profile=profile.key,
@@ -862,7 +867,7 @@ def assess(
         status=verdict,
         eligible=eligible,
         receipt=checksum,
-        summary=f"{len(eligible)} of {len(members)} eligible for {profile.key}. Scientific verdict {verdict}.",
+        summary=summary,
     )
 
 

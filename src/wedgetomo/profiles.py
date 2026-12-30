@@ -30,7 +30,7 @@ WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
 GLOBAL_KEYS = frozenset({"imod.patch", "aretomo3.global"})
 TILT_SERIES = frozenset({"warp.import", "warp.reconstruct"})
 WARP_GPU = WARP_KEYS | {"warp.reconstruct"}
-LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global"}
+LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global", *native_profiles.ARETOMO}
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -460,7 +460,7 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
             _identity(name, root / "lib" / name, sha)
             for name, sha in WARP_LIBRARIES.items()
         )
-    if profile.key == "aretomo3.global":
+    if profile.key == "aretomo3.global" or profile.key in native_profiles.ARETOMO:
         files.append(
             _identity("invoked-AreTomo3", home / "at/AreTomo3", ARETOMO[1].sha256)
         )
@@ -512,7 +512,7 @@ def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
-    if profile.key in native_profiles.KEYS:
+    if profile.key in native_profiles.IMOD:
         configured_dir = os.environ.get("IMOD_DIR")
         for name in native_profiles.TOOLS[profile.key]:
             doc = f"{name}.adoc"

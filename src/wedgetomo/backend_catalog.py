@@ -67,7 +67,6 @@ PARTIAL = {
     ("AreTomo3", "AreTomo3", "CorrCTF"): ("undocumented", "second argument"),
     ("AreTomo3", "AreTomo3", "McPatch"): ("undocumented", "third argument"),
     ("AreTomo3", "AreTomo3", "DarkTol"): ("undocumented", "zero threshold"),
-    ("AreTomo3", "AreTomo3", "kV"): ("undocumented", "zero voltage sentinel"),
 }
 
 

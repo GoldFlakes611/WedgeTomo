@@ -2,7 +2,7 @@
 
 ## Comprehensive backend integration
 
-**In progress · H5 PASS verified** · [Checklist](STAGE_6_DELIVERABLES.md) · [Implementation prompt](STAGE_6_OVERNIGHT_PROMPT.md)
+**0.6.0 passed · 6A–6F complete** · [Checklist](STAGE_6_DELIVERABLES.md) · [Implementation prompt](STAGE_6_OVERNIGHT_PROMPT.md)
 
 [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
 
@@ -69,7 +69,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | 6C | PASS | 1/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
 | 6D | PASS | 1/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
 | 6E | PASS | 2/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
-| 6F | In progress | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
+| 6F | PASS | 1/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
 
 ### 6A rounds
 
@@ -92,3 +92,9 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 1. Started 2026-12-30 06:20 UTC, 7b0f653, six_e_first. [RELION parameter delivery, optics and geometry, motion, corrections, alignment, real-space and Fourier reconstruction, actual workers, device activity and reliability](../../../evidence/stage-6/6E/assignment1.md). [Evidence](../../../evidence/stage-6/6E/README.md) and [independent report](../../../evidence/stage-6/6E/round-1/review.md). **FAIL**. The recipe reported an explicit Fourier `lambda` penalty as a default. Native delivery and replay used the requested value. The other 6E criteria passed within their approved scope.
 2. Started 2026-12-30 06:46 UTC, 0053961, six_e_second. [Saved-recipe defaults, typed and CLI preparations, Fourier replay and applicable regressions](../../../evidence/stage-6/6E/assignment2.md). [Independent report](../../../evidence/stage-6/6E/round-2/review.md). **PASS** signed at 06:54 UTC. Eleven new replays agreed with direct RELION over 6,553,600 voxels. Both accepted spellings and omission have the correct provenance. Earlier unaffected findings stand. Qualification of the external MotionCor2 worker alone is deferred with Justin's approval.
+
+### 6F rounds
+
+1. Started 2026-12-30 08:42 UTC, 9349d2a, six_f_first. [Independent archive, settings, QC, two direct alignments, delegated recipes and release checks](../../../evidence/stage-6/6F/assignment1.md). [Candidate evidence](../../../evidence/stage-6/6F/README.md), [expectations](../../../evidence/stage-6/6F/round-1/expectations.md) and [signed review](../../../evidence/stage-6/6F/round-1/review.md). **PASS** at 09:11 UTC. The reviewer reproduced the archive, checked every setting and quality definition, independently fitted the same 31 views with both direct aligners and verified the 2,664-case union. Both previous projects passed upgrade and rollback. The approved MotionCor2 worker deferral and measured IMOD bandwidth limits remain in force.
+
+The local WedgeTomo 0.6.0 archive was delivered on 30 December 2026. SHA-256 `5f77db1c8b35d95ba6408b314f2e47ac7fdb1b21548a91bb40e7ada452b1b4be`. See the [Ubuntu quickstart](../../../STAGE_6_UBUNTU_QUICKSTART.md), [qualification limits](qualification.md) and [local completion report](STAGE_6_MORNING_REPORT.md).

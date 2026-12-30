@@ -32,7 +32,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:32",
@@ -77,7 +77,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Check section IDs after sorting, shifts, axes and per-view residuals.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:44",
@@ -120,7 +120,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:53",
@@ -162,7 +162,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:54",
@@ -178,7 +178,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Delegate per-view CTF estimation to AreTomo2.",
-    "limits": "Requires complete voltage, Cs, contrast and sampling metadata.",
+    "limits": "Requires complete voltage, Cs, contrast and sampling. With AreTomo2 1.1.2 the manager copies radians into a degree field and the 10 Å limit is a placeholder. Diagnostic only.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -204,11 +204,13 @@
     "products": [
       "Fit and CTF results"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:48",
-      "RELION/src/align_tiltseries_runner.cpp:547-561"
+      "RELION/src/align_tiltseries_runner.cpp:547-561",
+      "RELION/src/align_tiltseries_runner.cpp:896-905",
+      "RELION/src/align_tiltseries_runner.cpp:960-968"
     ]
   },
   {
@@ -244,7 +246,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:45",
@@ -293,7 +295,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:51",
@@ -338,7 +340,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:49",
@@ -379,7 +381,7 @@
       "Tomograms STAR",
       "AreTomo2 volume"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:50",
@@ -423,7 +425,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:59",
@@ -465,7 +467,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:60",
@@ -508,7 +510,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:61",
@@ -551,7 +553,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:46",
@@ -592,10 +594,11 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:47",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/align_tiltseries_runner.cpp:535-539"
     ]
   },
@@ -632,7 +635,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:31",
@@ -703,7 +706,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:30"
@@ -742,10 +745,11 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:36",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/align_tiltseries_runner.cpp:393-398"
     ],
     "minimum": 0
@@ -758,7 +762,7 @@
     "kind": "str",
     "default": null,
     "summary": "Assign external devices by rank.",
-    "limits": "Optional colon-separated rank groups. Empty leaves the device choice to the external worker.",
+    "limits": "Optional colon-separated IDs by rank. Omit to leave device choice to the external worker.",
     "units": "GPU ID groups",
     "aliases": [],
     "coverage": "common",
@@ -782,7 +786,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:55",
@@ -853,7 +857,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:26"
@@ -896,7 +900,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Check section IDs after sorting, shifts, axes and per-view residuals.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:35",
@@ -942,7 +946,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Check section IDs after sorting, shifts, axes and per-view residuals.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:39",
@@ -982,7 +986,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:27"
@@ -1019,7 +1023,7 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:29",
@@ -1099,10 +1103,11 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:40",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/align_tiltseries_runner.cpp:422"
     ],
     "minimum": 0,
@@ -1143,10 +1148,11 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:41",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/align_tiltseries_runner.cpp:402-423"
     ],
     "minimum": 0
@@ -1222,10 +1228,11 @@
       "Native fit",
       "Aligned STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/align_tiltseries_runner.cpp:28",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/align_tiltseries_runner.cpp:376-378",
       "RELION/src/align_tiltseries_runner.cpp:423",
       "RELION/src/align_tiltseries_runner.cpp:485-489"
@@ -2834,10 +2841,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:51",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:207-249",
       "RELION/src/ctffind_runner.cpp:722-730"
     ]
@@ -2874,10 +2882,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:58",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:722-730"
     ],
     "minimum": 1
@@ -2915,10 +2924,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:49",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:207-249",
       "RELION/src/ctffind_runner.cpp:722-730"
     ]
@@ -2953,10 +2963,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:63",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:590-595",
       "RELION/src/ctffind_runner.cpp:760-777"
     ],
@@ -2995,10 +3006,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:50",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:207-249",
       "RELION/src/ctffind_runner.cpp:722-730"
     ]
@@ -3035,10 +3047,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:60",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:575-588"
     ],
     "minimum": 0
@@ -3051,7 +3064,7 @@
     "kind": "float",
     "default": 100.0,
     "summary": "Set the coarsest fit resolution.",
-    "limits": "Positive. ResMin must exceed ResMax as a distance. Check the sampling limit.",
+    "limits": "Positive. ResMin must exceed ResMax as a distance. Check the sampling limit. CTFFIND 4.1.14 rejects values above 50 Å. The project profile explicitly sets 30 Å.",
     "units": "Å",
     "aliases": [],
     "coverage": "common",
@@ -3075,10 +3088,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:59",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:575-588"
     ],
     "minimum": 0
@@ -3116,10 +3130,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:52",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:207-249",
       "RELION/src/ctffind_runner.cpp:722-730"
     ]
@@ -3155,7 +3170,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:73"
@@ -3215,8 +3230,7 @@
       "Compatible CTFFIND for fitting"
     ],
     "exclusions": [
-      "use_given_ps",
-      "CTFFIND4 movie Thon rings"
+      "Positive ctfWin with use_given_ps or CTFFIND4 movie Thon rings"
     ],
     "overrides": [],
     "resources": [
@@ -3228,7 +3242,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:41",
@@ -3267,7 +3281,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:57",
@@ -3304,10 +3318,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:64",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:590-595",
       "RELION/src/ctffind_runner.cpp:760-777"
     ],
@@ -3345,10 +3360,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:62",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:590-595",
       "RELION/src/ctffind_runner.cpp:760-777"
     ],
@@ -3386,10 +3402,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:61",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:590-595",
       "RELION/src/ctffind_runner.cpp:760-777"
     ],
@@ -3425,7 +3442,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:39"
@@ -3465,7 +3482,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:72",
@@ -3504,7 +3521,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:75",
@@ -3545,10 +3562,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:45",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:579-588"
     ]
   },
@@ -3560,7 +3578,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Measure additional ice statistics.",
-    "limits": "Requires precomputed spectra.",
+    "limits": "The extra power fraction and kurtosis use fixed diagnostic-image bands. Changing ice_min or ice_max affects the separate ice-ring density only.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "advanced",
@@ -3583,11 +3601,12 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:71",
-      "RELION/src/ctffind_runner.cpp:122-123"
+      "RELION/src/ctffind_runner.cpp:122-123",
+      "RELION/src/ctffind_runner.cpp:1027-1084"
     ]
   },
   {
@@ -3621,7 +3640,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:80",
@@ -3691,7 +3710,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:34"
@@ -3705,7 +3724,7 @@
     "kind": "float",
     "default": 0.28,
     "summary": "Set the upper ice-ring frequency.",
-    "limits": "Use positive ordered reciprocal-space bounds below Nyquist.",
+    "limits": "Use positive ordered bounds covered by _avrot.txt. These limit the ice-ring density sum independently of extra_ice_stats.",
     "units": "Å⁻¹",
     "aliases": [],
     "coverage": "advanced",
@@ -3715,7 +3734,7 @@
     ],
     "dependencies": [
       "Compatible CTFFIND for fitting",
-      "extra_ice_stats"
+      "is_ctffind4"
     ],
     "exclusions": [],
     "overrides": [],
@@ -3728,10 +3747,13 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
-      "RELION/src/ctffind_runner.cpp:70"
+      "RELION/src/ctffind_runner.cpp:70",
+      "RELION/src/strings.cpp:220-236",
+      "RELION/src/ctffind_runner.cpp:816-824",
+      "RELION/src/ctffind_runner.cpp:992-1024"
     ],
     "minimum": 0
   },
@@ -3743,7 +3765,7 @@
     "kind": "float",
     "default": 0.25,
     "summary": "Set the lower ice-ring frequency.",
-    "limits": "Use positive ordered reciprocal-space bounds below Nyquist.",
+    "limits": "Use positive ordered bounds covered by _avrot.txt. These limit the ice-ring density sum independently of extra_ice_stats.",
     "units": "Å⁻¹",
     "aliases": [],
     "coverage": "advanced",
@@ -3753,7 +3775,7 @@
     ],
     "dependencies": [
       "Compatible CTFFIND for fitting",
-      "extra_ice_stats"
+      "is_ctffind4"
     ],
     "exclusions": [],
     "overrides": [],
@@ -3766,10 +3788,13 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
-      "RELION/src/ctffind_runner.cpp:69"
+      "RELION/src/ctffind_runner.cpp:69",
+      "RELION/src/strings.cpp:220-236",
+      "RELION/src/ctffind_runner.cpp:816-824",
+      "RELION/src/ctffind_runner.cpp:992-1024"
     ],
     "minimum": 0
   },
@@ -3804,7 +3829,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:67",
@@ -3842,7 +3867,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:79",
@@ -3883,10 +3908,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:44",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:159-162",
       "RELION/src/ctffind_runner.cpp:190-194",
       "RELION/src/ctffind_runner.cpp:590-595"
@@ -3923,7 +3949,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:74",
@@ -3960,7 +3986,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:36"
@@ -3974,7 +4000,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Skip existing work.",
-    "limits": "Checks previously calculated fit records. Native presence checks cannot verify the selected inputs.",
+    "limits": "Checks previously calculated fit records. Native presence checks cannot verify the selected inputs. Resuming a partial tilt series can misassign dose or search bounds. Restart from all original inputs.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "advanced",
@@ -3996,7 +4022,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:38",
@@ -4032,7 +4058,7 @@
     "products": [
       "CTF STAR"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:37"
@@ -4069,10 +4095,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:77",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:778-786"
     ]
   },
@@ -4107,10 +4134,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:76",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:778-786"
     ]
   },
@@ -4145,10 +4173,11 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:78",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/ctffind_runner.cpp:778-786"
     ]
   },
@@ -4220,7 +4249,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:81",
@@ -4264,7 +4293,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:68",
@@ -4306,7 +4335,7 @@
       "STAR metadata",
       "Fit logs"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/ctffind_runner.cpp:35",
@@ -4381,10 +4410,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:118",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:219-226",
       "RELION/src/motioncorr_runner.cpp:296-316"
     ]
@@ -4420,7 +4450,7 @@
     "products": [
       "Converted movie archive"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:111",
@@ -4459,10 +4489,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:103",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:571",
       "RELION/src/motioncorr_runner.cpp:2296-2305"
     ],
@@ -4502,10 +4533,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:102",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:136-138",
       "RELION/src/motioncorr_runner.cpp:603-604",
       "RELION/src/motioncorr_runner.cpp:1382-1388",
@@ -4546,10 +4578,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:132",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:148",
       "RELION/src/motioncorr_runner.cpp:2296-2305"
     ],
@@ -4621,7 +4654,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:110",
@@ -4660,7 +4693,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:89"
@@ -4698,10 +4731,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:147",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:956"
     ],
     "minimum": 0
@@ -4714,7 +4748,7 @@
     "kind": "float",
     "default": 1.0,
     "summary": "Set exposure per processed movie frame.",
-    "limits": "Positive for dose weighting. For EER the motion routine processes rendered groups. Convert raw-page doses accordingly.",
+    "limits": "Positive for dose weighting and the early/late motion statistic. For EER convert raw-page doses to doses per rendered group.",
     "units": "e⁻/Å² per frame",
     "aliases": [],
     "coverage": "common",
@@ -4738,10 +4772,12 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:120",
+      "RELION/src/strings.cpp:220-236",
+      "RELION/src/motioncorr_runner.cpp:955-957",
       "RELION/src/motioncorr_runner.cpp:1147-1149",
       "RELION/src/motioncorr_runner.cpp:1239",
       "RELION/src/motioncorr_runner.cpp:1845-1848"
@@ -4784,7 +4820,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:117",
@@ -4827,7 +4863,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:133",
@@ -4868,7 +4904,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. At 1148 pages, grouping 40 omits 28. Verify event counts and the final page.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:96",
@@ -4911,7 +4947,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:97",
@@ -4952,7 +4988,7 @@
     "products": [
       "Even and odd MRC sums"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Verify both outputs and disjoint parity membership.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:112",
@@ -4993,7 +5029,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:93",
@@ -5038,7 +5074,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:125",
@@ -5079,7 +5115,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:106",
@@ -5126,7 +5162,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:105",
@@ -5174,7 +5210,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:104",
@@ -5190,7 +5226,7 @@
     "kind": "str",
     "default": null,
     "summary": "Assign MotionCor2 devices by rank.",
-    "limits": "Optional colon-separated rank groups. Automatic assignment depends on compiled accelerator support and available devices.",
+    "limits": "Optional colon-separated IDs by rank. A CPU-only manager parses the string but cannot assign MotionCor2 devices.",
     "units": "GPU ID groups",
     "aliases": [],
     "coverage": "common",
@@ -5214,7 +5250,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:114",
@@ -5254,7 +5290,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:109",
@@ -5285,7 +5321,7 @@
       "use_own"
     ],
     "exclusions": [
-      "use_motioncor2"
+      "use_motioncor2 with positive grouping_for_ps"
     ],
     "overrides": [],
     "resources": [
@@ -5296,7 +5332,7 @@
     "products": [
       "Summed power spectra"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:90",
@@ -5369,7 +5405,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:83"
@@ -5408,7 +5444,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Deferred. Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Deferred. Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Deferred. Require focused controls before exposing this behavior.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:131",
@@ -5446,7 +5482,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:86"
@@ -5485,7 +5521,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:95",
@@ -5525,7 +5561,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:87",
@@ -5565,7 +5601,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:128",
@@ -5606,7 +5642,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:101",
@@ -5648,7 +5684,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:136",
@@ -5687,7 +5723,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:84"
@@ -5701,7 +5737,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Skip existing work.",
-    "limits": "Checks output images and requested spectra. Native presence checks cannot verify the selected inputs.",
+    "limits": "Checks output images and requested spectra. Native presence checks cannot verify the selected inputs. Resuming a partial tilt series can misassign dose or search bounds. Restart from all original inputs.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "advanced",
@@ -5724,7 +5760,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:88",
@@ -5806,7 +5842,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:107",
@@ -5849,7 +5885,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:108",
@@ -5929,10 +5965,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:121",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:276-283",
       "RELION/src/motioncorr_runner.cpp:517-518"
     ],
@@ -5946,7 +5983,7 @@
     "kind": "int",
     "default": 512,
     "summary": "Set the spectrum width.",
-    "limits": "Use a positive pixel count with spectral grouping enabled.",
+    "limits": "Use an even positive pixel count with spectral grouping enabled.",
     "units": "px",
     "aliases": [],
     "coverage": "advanced",
@@ -5972,7 +6009,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:91"
@@ -6011,7 +6048,7 @@
       "Unweighted _noDW.mrc",
       "Dose-weighted sum"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:127",
@@ -6052,7 +6089,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:126",
@@ -6091,7 +6128,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:85"
@@ -6105,7 +6142,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Delegate motion correction to MotionCor2.",
-    "limits": "Requires an independently installed external engine. Its device selection does not establish native RELION GPU processing.",
+    "limits": "Requires a licensed external engine and a device-enabled manager. The CPU-only manager reads the arguments but cannot initialize MotionCor2 GPU selection.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -6134,12 +6171,13 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:100",
       "RELION/src/motioncorr_runner.cpp:140-145",
       "RELION/src/motioncorr_runner.cpp:173-194",
+      "RELION/src/motioncorr_runner.cpp:228-237",
       "RELION/src/motioncorr_runner.cpp:552-644"
     ]
   },
@@ -6176,7 +6214,7 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:124",
@@ -6251,10 +6289,11 @@
       "Corrected images",
       "STAR metadata"
     ],
-    "support": "Source only. No executable for this operation in the pinned CPU installation.",
+    "support": "Requires a separate manager front end linked to the pinned RELION library. Check worker availability and supported execution profiles separately.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/motioncorr_runner.cpp:119",
+      "RELION/src/strings.cpp:220-236",
       "RELION/src/motioncorr_runner.cpp:219-226",
       "RELION/src/motioncorr_runner.cpp:296-316"
     ]
@@ -6546,7 +6585,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Apply projection CTFs before real-space backprojection.",
-    "limits": "Uses the per-view central CTF. Missing scale factors are initialised from the cosine of Y tilt.",
+    "limits": "Central CTF at each view. Below the first peak the factor is always one before scaling. A missing scale defaults to the cosine of adjusted Y tilt.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -6589,7 +6628,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Preserve frequencies up to the first CTF peak.",
-    "limits": "Passed to the Fourier CTF image sampler only.",
+    "limits": "Fourier mode only. The real-space CTF branch always preserves the first peak before scaling.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "advanced",
@@ -7307,7 +7346,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Keep CTF premultiplication without Wiener division.",
-    "limits": "This also enables CTF even if ctf is absent.",
+    "limits": "Forces real-space CTF, including the fixed first-peak behavior. Preserves per-view scale without dose filtering.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -7339,6 +7378,7 @@
       "RELION/src/jaz/tomography/programs/reconstruct_tomogram.cpp:121",
       "RELION/relion.txt:26",
       "RELION/src/jaz/tomography/programs/reconstruct_tomogram.cpp:121-122",
+      "RELION/src/jaz/tomography/programs/reconstruct_tomogram.cpp:736-781",
       "RELION/src/jaz/tomography/programs/reconstruct_tomogram.cpp:795-813"
     ]
   },
@@ -7865,7 +7905,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:22",
@@ -7881,7 +7921,7 @@
     "kind": "int",
     "default": null,
     "summary": "Choose delegated GPU indices.",
-    "limits": "Optional repeatable zero-based ordinals. Omission yields either None or an empty list depending on Typer. Require device evidence.",
+    "limits": "Repeat --gpu once per zero-based ordinal. Omission yields an empty sequence at the pinned Click boundary. Require device evidence.",
     "units": "GPU index",
     "aliases": [],
     "coverage": "common",
@@ -7904,7 +7944,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:24",
@@ -7945,7 +7985,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:20"
@@ -8023,7 +8063,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:21",
@@ -8062,7 +8102,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:19"
@@ -8102,7 +8142,7 @@
       "External ALN",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/aretomo/cli.py:23",
@@ -8140,7 +8180,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_fiducials.py:22",
@@ -8178,7 +8218,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_fiducials.py:21"
@@ -8251,7 +8291,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_fiducials.py:20"
@@ -8290,7 +8330,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_fiducials.py:23",
@@ -8328,7 +8368,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_patch_tracking.py:21"
@@ -8364,7 +8404,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_patch_tracking.py:23",
@@ -8403,7 +8443,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_patch_tracking.py:22",
@@ -8478,7 +8518,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_patch_tracking.py:20"
@@ -8517,7 +8557,7 @@
       "IMOD fit files",
       "Aligned STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/align_tilt_series/imod/cli_patch_tracking.py:24",
@@ -8695,13 +8735,15 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:33",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:130-140",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:193-201"
-    ]
+    ],
+    "minimum": 0,
+    "maximum": 1
   },
   {
     "package": "RELION",
@@ -8736,7 +8778,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Require zero prior dose for the first exposure when acquisition begins at zero.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:38",
@@ -8778,7 +8820,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload. Require zero prior dose for the first exposure when acquisition begins at zero.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:37",
@@ -8795,7 +8837,7 @@
     "kind": "flag",
     "default": false,
     "summary": "Identify already corrected images.",
-    "limits": "Selects the micrograph column and tilt-series pixel size instead of the movie column and frame count.",
+    "limits": "Selects the micrograph column and tilt-series pixel size. --no-images-are-motion-corrected selects the movie column and frame count.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -8816,7 +8858,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:36",
@@ -8832,7 +8874,7 @@
     "kind": "flag",
     "default": null,
     "summary": "Reverse the assigned defocus hand.",
-    "limits": "Omission yields rlnTomoHand +1. Enabling selects −1. Require a physical hand calibration.",
+    "limits": "Omission or --no-invert-defocus-handedness yields rlnTomoHand +1. Enabling selects −1. Require a physical hand calibration.",
     "units": "dimensionless",
     "aliases": [],
     "coverage": "common",
@@ -8853,7 +8895,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:35",
@@ -8889,7 +8931,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:27",
@@ -8926,7 +8968,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:40",
@@ -8962,13 +9004,14 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:30",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:130-140",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:193-201"
-    ]
+    ],
+    "minimum": 0
   },
   {
     "package": "RELION",
@@ -8999,7 +9042,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:29",
@@ -9036,7 +9079,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:34",
@@ -9072,7 +9115,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:28"
@@ -9119,7 +9162,7 @@
     "tool": "relion_python_tomo_import SerialEM",
     "option": "prefix",
     "kind": "str",
-    "default": null,
+    "default": "",
     "summary": "Prefix imported series names.",
     "limits": "The empty default leaves names unchanged. Verify the resulting names still match input files.",
     "units": "text",
@@ -9142,7 +9185,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Check typed delivery and include in a representative interaction, boundary and replay profile.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:39",
@@ -9178,13 +9221,14 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:32",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:130-140",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:193-201"
-    ]
+    ],
+    "minimum": 0
   },
   {
     "package": "RELION",
@@ -9215,7 +9259,7 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:26",
@@ -9252,13 +9296,14 @@
     "products": [
       "Global and per-series STAR tables"
     ],
-    "support": "Launcher present. Python dependencies and worker execution unverified.",
+    "support": "Requires the matching RELION Python environment. Command rendering checks the launcher arguments only. Verify the output STAR and every selected view.",
     "checks": "Compare native and adapted settings and products, test boundaries and interactions, then replay after reload.",
     "evidence": [
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:31",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:130-140",
       "RELION/src/tomography_python_programs/import_tilt_series/serialem.py:193-201"
-    ]
+    ],
+    "minimum": 0
   },
   {
     "package": "RELION",

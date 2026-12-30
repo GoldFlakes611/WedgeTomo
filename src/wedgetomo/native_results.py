@@ -15,6 +15,8 @@ from . import (
     imod_optics,
     metadata,
     native_profiles,
+    relion_jobs,
+    relion_profiles,
     science,
     snapshot,
     storage,
@@ -28,6 +30,7 @@ Report = Annotated[
     | imod_beads.Application
     | imod_optics.Report
     | warp_jobs.Result
+    | relion_jobs.Result
     | aretomo_products.Report,
     Field(discriminator="format"),
 ]
@@ -35,6 +38,12 @@ Report = Annotated[
 
 def participation(report: Report, sections: list[str]) -> tuple[str, list[str]]:
     """Resolve engine numbering to explicit source section identifiers."""
+    if isinstance(report, relion_jobs.Result):
+        ids_in_run = set(report.view_ids)
+        require(ids_in_run <= set(sections), "unknown RELION view identity")
+        if report.operation == relion_profiles.SERIAL:
+            require(ids_in_run == set(sections), "incomplete SerialEM chronology")
+        return report.operation, [uid for uid in sections if uid in ids_in_run]
     if isinstance(report, warp_jobs.Result):
         ids_in_run = set(report.view_ids)
         require(ids_in_run <= set(sections), "unknown Warp view identity")
@@ -101,7 +110,10 @@ class NativeResult(Record):
         require(
             self.operation == operation
             and selected == self.processed
-            and set(selected) <= set(self.included),
+            and (
+                operation == relion_profiles.SERIAL
+                or set(selected) <= set(self.included)
+            ),
             "native report differs from the operation or processed view identities",
         )
         return self
@@ -150,7 +162,7 @@ def read(
         report.operation == operation
         and report.series == m.series
         and report.engine == p.producer
-        and report.build == p.build
+        and report.build == p.producer_build
         and report.archive_sha256 == files[archive].sha256
         and all(
             name in files and files[name].sha256 == value
@@ -168,6 +180,10 @@ def read(
         aretomo_products.validate_archive_map(report.report, report.contents)
         if audit:
             aretomo_products.audit_device(root, m, report.report)
+    if isinstance(report.report, relion_jobs.Result):
+        report.report.check(report.contents)
+        if audit:
+            relion_jobs.audit_device(root, m, report.report)
     if isinstance(report.report, warp_jobs.Result):
         report.report.check(report.contents)
         if audit:

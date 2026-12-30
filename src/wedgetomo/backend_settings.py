@@ -65,7 +65,7 @@ def _one(row: Option, value: Any) -> None:
 
 
 def _interactions(
-    package: str, tool: str, values: dict[str, Any]
+    package: str, tool: str, values: dict[str, Any], options: dict[str, Option]
 ) -> dict[str, JsonValue]:
     """Resolve interactions independent of the selected files or native runtime."""
     derived: dict[str, JsonValue] = {}
@@ -73,24 +73,10 @@ def _interactions(
         from . import warp_options
 
         return warp_options.check(tool, values)
-    if package == "RELION" and tool == "reconstruct_tomogram":
-        for field in ("SNR", "bin"):
-            if field in values:
-                require(values[field] > 0, f"{field} must be positive")
-        if values.get("binned_angpix", -1) > 0:
-            derived["spacing_source"] = "binned_angpix"
-        if values.get("fourier"):
-            derived["ctf"] = True
-        else:
-            # reconstruct_tomogram.cpp 116–122, 153–156 and 783–813
-            ctf = bool(values.get("ctf") or values.get("skip_wiener"))
-            weight = not (values.get("no_weight") or values.get("pre_weight"))
-            derived.update(
-                ctf=ctf,
-                applyWeight=weight,
-                wiener_division=(weight or ctf)
-                and not values.get("skip_wiener", False),
-            )
+    if package == "RELION":
+        from . import relion_options
+
+        return relion_options.check(tool, values, options)
     if package == "AreTomo3":
         from . import aretomo_options
 
@@ -173,7 +159,7 @@ def validate(settings: Settings) -> Draft:
                 and values[other] is not False
             ):
                 raise ValueError(f"{name} excludes {other}")
-    derived = _interactions(settings.package, settings.tool, values)
+    derived = _interactions(settings.package, settings.tool, values, options)
     defaults = {
         k: o.default
         for k, o in options.items()

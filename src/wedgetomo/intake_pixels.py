@@ -106,6 +106,42 @@ def calibration(
     return pixelio.gain_map(image, xy, gain)
 
 
+def _check_split(
+    root: Path,
+    item: entry.Views,
+    index: int,
+    image: pixelio.Plane,
+    native: entry.Native,
+    sources: dict[str, s.Resource],
+) -> None:
+    """Check conservation once on input. Read only two short strips at a time."""
+    from . import native_input
+
+    files = native_input.Files(native, root, sources)
+    name = Path(item.images[index].file.path).name
+    width, height = item.xy
+    peak = max(abs(float(np.min(image))), abs(float(np.max(image))))
+    with (
+        snapshot.open_asset(root, files.resource("even/" + name)) as even,
+        snapshot.open_asset(root, files.resource("odd/" + name)) as odd,
+    ):
+        for stream in (even, odd):
+            pixelio.mrc_header(stream, item.xy, 1, item.pitch_A)
+        for y in range(0, height, 64):
+            block = image[y : y + 64].ravel()
+            offset = 1024 + y * width * 4
+            size = block.size * 4
+            total = np.frombuffer(pixelio.read_at(even, offset, size), "<f4").astype(
+                np.float64
+            )
+            total += np.frombuffer(pixelio.read_at(odd, offset, size), "<f4")
+            total -= block
+            require(
+                np.abs(total).max() <= 5.0e-7 * peak,
+                f"RELION halves do not sum to full image {name}",
+            )
+
+
 def inspect(
     root: Path, document: entry.Request, sources: dict[str, s.Resource], *, pixels: bool
 ) -> maps.Density | None:
@@ -162,6 +198,15 @@ def inspect(
                         pixelio.plane_sha256(image) == item.images[i].plane_sha256,
                         "corrected view pixel mismatch",
                     )
+                    if (
+                        document.native
+                        and document.native.profile
+                        == "relion-projections-5.1.1-e7823d2"
+                        and len(document.native.files) > 2
+                        and not item.views[i].exclusion
+                    ):
+                        _check_split(root, item, i, image, document.native, sources)
+                    del image
                 else:
                     stack = item.projections if isinstance(item, entry.Volume) else item
                     assert stack

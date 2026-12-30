@@ -30,7 +30,12 @@ WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
 GLOBAL_KEYS = frozenset({"imod.patch", "aretomo3.global"})
 TILT_SERIES = frozenset({"warp.import", "warp.reconstruct"})
 WARP_GPU = WARP_KEYS | {"warp.reconstruct", *native_profiles.WARP}
-LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global", *native_profiles.ARETOMO}
+LOCAL_GPU = WARP_GPU | {
+    "imod.tilt-gpu",
+    "aretomo3.global",
+    *native_profiles.RELION_GPU,
+    *native_profiles.ARETOMO,
+}
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -218,6 +223,12 @@ class Profile:
     vram_mib: int = 0
     coupled: bool = False
     alternatives: tuple[str, ...] = ()
+    worker_version: str | None = None
+
+    @property
+    def producer_build(self) -> str:
+        """Keep a delegated worker's release distinct from its manager catalog."""
+        return self.worker_version or self.build
 
     @property
     def options(self) -> type[Record]:
@@ -260,6 +271,7 @@ class Profile:
             "operation": self.operation,
             "producer": self.producer,
             "build": self.build,
+            **({"producer_build": self.worker_version} if self.worker_version else {}),
             "wrappers": list(self.wrappers),
             "hardware": self.hardware,
             "parameters": schema,
@@ -512,6 +524,10 @@ def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
+    if profile.key in native_profiles.RELION:
+        from . import relion_dependencies
+
+        files.extend(relion_dependencies.identities(profile.key))
     if profile.key in native_profiles.ETOMO:
         from . import warp_etomo_env
 
@@ -1034,7 +1050,7 @@ def discover(key: str | None = None) -> Document:
 
 
 def _matrix_producer(profile: Profile) -> str:
-    worker = f"{profile.producer} {profile.build}"
+    worker = f"{profile.producer} {profile.producer_build}"
     if profile.key not in native_profiles.WARP:
         return " → ".join((*profile.wrappers, worker))
 

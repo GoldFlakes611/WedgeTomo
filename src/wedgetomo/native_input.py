@@ -173,6 +173,20 @@ def bind(
     if doc.native.profile == "relion-aligned-5.1.1-e7823d2":
         _relion(m, files)
         return m
+    if doc.native.profile == "relion-projections-5.1.1-e7823d2":
+        from . import relion_geometry
+
+        return relion_geometry.bind(m, files)
+    if doc.native.profile == "relion-serialem-5.1.1-e7823d2":
+        from . import relion_import
+
+        series = doc.native.files
+        relion_import.validate(
+            m,
+            files.read(series[0].path),
+            files.read(series[1].path) if len(series) == 2 else None,
+        )
+        return m
     if doc.native.profile == "imod-xf-5.1.12":
         return _imod(m, files)
     if doc.native.profile.startswith(("imod-patch", "aretomo3-global")):

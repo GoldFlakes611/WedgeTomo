@@ -307,6 +307,10 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         from .warp_jobs import explanation
 
         summary += " " + explanation(request["profile"])
+    if request["profile"] in native_profiles.RELION:
+        from .relion_profiles import explanation as relion_explanation
+
+        summary += " " + relion_explanation(request["profile"], request["parameters"])
     result = Result(
         batch=batch,
         profile=body["request"]["profile"],

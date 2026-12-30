@@ -321,7 +321,7 @@ def intake_cli(*args, ok=True):
 
 @pytest.mark.parametrize("move_ledger", [False, True], ids=["same", "parent"])
 def test_changed_native_transform_needs_new_lineage(project, tmp_path, move_ledger):
-    from entry_fixtures import asset, write
+    from entry_fixtures import assert_intake_previews, asset, write
 
     from wedgetomo import intake, projects
 
@@ -349,7 +349,9 @@ def test_changed_native_transform_needs_new_lineage(project, tmp_path, move_ledg
     assert "--previous" in intake_cli("preview", project, file, ok=False)["error"]
     cmd = [project, file, "--previous", prior]
     preview = intake_cli("preview", *cmd)
-    assert preview == intake.preview(project, file, previous=prior)
+    assert_intake_previews(
+        project, preview, intake.preview(project, file, previous=prior)
+    )
     assert preview["previous"] == dict(
         series="setB", revision=prior, sha256=first["metadata_snapshot"]["sha256"]
     )

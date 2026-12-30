@@ -52,6 +52,7 @@ PYTHON_ROUTES = {
 
 # Sources beyond the six files indexed at H0.
 EXTRA_HASHES = {
+    "strings.cpp": "f5ef91ed44aaa3af18c4cfbdc0a33a520497f5f5338d711fc7dca795341d404c",
     "args.cpp": "fd697d4dac187c385bde2c903d16ae32923fed0a28182686fff5be473112f792",
     T: "960f5e86a457f8f7e020391710ef762986ba6a211c6c5fe41030fc03ff1d0673",
     OPT: "39f23a217b4f4fd45ecc8e8a482ea43c57fe599d3e7bef936909ecbe863b6b0c",
@@ -113,9 +114,13 @@ class Program:
 CPU = ("CPU threads", "Private scratch and output space")
 CUDA = (*CPU, "External CUDA device")
 PY_DEPS = ("RELION tomography Python environment",)
-PY_LIMIT = "Launcher present. Python dependencies and worker execution unverified."
+PY_LIMIT = (
+    "Requires the matching RELION Python environment. Command rendering checks "
+    "the launcher arguments only. Verify the output STAR and every selected view."
+)
 CPP_LIMIT = (
-    "Source only. No executable for this operation in the pinned CPU installation."
+    "Requires a separate manager front end linked to the pinned RELION library. "
+    "Check worker availability and supported execution profiles separately."
 )
 PARTICLES = "Requires particles and half maps beyond the tomogram release."
 PROGRAMS = {
@@ -276,7 +281,7 @@ def python_fields(file: str, source: str) -> dict[str, Parsed]:
         if isinstance(default, ast.Call):
             default = default.args[0]
         value = ast.literal_eval(default)
-        if value is Ellipsis or value == "":
+        if value is Ellipsis:
             value = None
         elif value is not None and kind == "float":
             value = float(value)
@@ -373,6 +378,8 @@ class Catalogue:
         p = PROGRAMS[tool]
         field = self.fields[tool][name]
         evidence = [field.reference]
+        if field.kind == "float" and tool in (CTF, ALIGN, MOTION):
+            evidence.append("RELION/src/strings.cpp:220-236")
         if tool == RECON:
             if name in self.help:
                 evidence.append(f"RELION/relion.txt:{self.help[name]}")
@@ -562,7 +569,13 @@ def shared(c: Catalogue) -> None:
             tool,
             "only_do_unfinished",
             "Skip existing work.",
-            resume + " Native presence checks cannot verify the selected inputs.",
+            resume
+            + " Native presence checks cannot verify the selected inputs."
+            + (
+                " Resuming a partial tilt series can misassign dose or search bounds. Restart from all original inputs."
+                if tool in (MOTION, CTF)
+                else ""
+            ),
             coverage="advanced",
             role="operation",
             refs=({MOTION: ":343-355", CTF: ":277-281", ALIGN: ":266-276"}[tool],),
@@ -761,7 +774,7 @@ def reconstruction(c: Catalogue) -> None:
     add(
         "ctf",
         "Apply projection CTFs before real-space backprojection.",
-        "Uses the per-view central CTF. Missing scale factors are initialised from the cosine of Y tilt.",
+        "Central CTF at each view. Below the first peak the factor is always one before scaling. A missing scale defaults to the cosine of adjusted Y tilt.",
         needs=(*real, "Matched per-view defocus, optics and hand"),
         overrides=(
             "Enables PSF correction despite no_weight unless skip_wiener is present",
@@ -772,10 +785,10 @@ def reconstruction(c: Catalogue) -> None:
     add(
         "skip_wiener",
         "Keep CTF premultiplication without Wiener division.",
-        "This also enables CTF even if ctf is absent.",
+        "Forces real-space CTF, including the fixed first-peak behavior. Preserves per-view scale without dose filtering.",
         needs=(*real, "Valid per-view optics"),
         overrides=("Forces ctf on", "Bypasses Wiener division"),
-        refs=(":121-122", ":795-813"),
+        refs=(":121-122", ":736-781", ":795-813"),
     )
     add(
         "keep_mean",
@@ -845,7 +858,7 @@ def reconstruction(c: Catalogue) -> None:
     add(
         "ctf_intact_first_peak",
         "Preserve frequencies up to the first CTF peak.",
-        "Passed to the Fourier CTF image sampler only.",
+        "Fourier mode only. The real-space CTF branch always preserves the first peak before scaling.",
         needs=fourier,
         coverage="advanced",
         refs=(":559-562",),
@@ -898,12 +911,13 @@ def motion(c: Catalogue) -> None:
     add(
         "use_motioncor2",
         "Delegate motion correction to MotionCor2.",
-        "Requires an independently installed external engine. Its device selection does not establish native RELION GPU processing.",
+        "Requires a licensed external engine and a device-enabled manager. The CPU-only "
+        "manager reads the arguments but cannot initialize MotionCor2 GPU selection.",
         needs=("MotionCor2 executable",),
         conflicts=(*own, "float16", "grouping_for_ps > 0"),
         engine="relion_run_motioncorr to external MotionCor2",
         resources=CUDA,
-        refs=(":140-145", ":173-194", ":552-644"),
+        refs=(":140-145", ":173-194", ":228-237", ":552-644"),
     )
     add(
         "motioncor2_exe",
@@ -926,7 +940,7 @@ def motion(c: Catalogue) -> None:
     add(
         "gpu",
         "Assign MotionCor2 devices by rank.",
-        "Optional colon-separated rank groups. Automatic assignment depends on compiled accelerator support and available devices.",
+        "Optional colon-separated IDs by rank. A CPU-only manager parses the string but cannot assign MotionCor2 devices.",
         needs=external,
         units="GPU ID groups",
         role="resource",
@@ -962,7 +976,7 @@ def motion(c: Catalogue) -> None:
         "Sum power spectra across frame groups.",
         "Positive group size enables spectra. −1 disables them. Needed for float16.",
         needs=own,
-        conflicts=external,
+        conflicts=("use_motioncor2 with positive grouping_for_ps",),
         units="frames",
         products=("Summed power spectra",),
         refs=(":144-145", ":191-194", ":1410-1425"),
@@ -970,7 +984,7 @@ def motion(c: Catalogue) -> None:
     add(
         "ps_size",
         "Set the spectrum width.",
-        "Use a positive pixel count with spectral grouping enabled.",
+        "Use an even positive pixel count with spectral grouping enabled.",
         units="px",
         minimum=1,
         needs=(*own, "grouping_for_ps > 0"),
@@ -1127,10 +1141,11 @@ def motion(c: Catalogue) -> None:
     add(
         "dose_per_frame",
         "Set exposure per processed movie frame.",
-        "Positive for dose weighting. For EER the motion routine processes rendered groups. Convert raw-page doses accordingly.",
+        "Positive for dose weighting and the early/late motion statistic. "
+        "For EER convert raw-page doses to doses per rendered group.",
         units="e⁻/Å² per frame",
         minimum=0,
-        refs=(":1147-1149", ":1239", ":1845-1848"),
+        refs=(":955-957", ":1147-1149", ":1239", ":1845-1848"),
     )
     add(
         "preexposure",
@@ -1251,7 +1266,7 @@ def ctffind(c: Catalogue) -> None:
         "Crop to a centred square for CTF fitting.",
         "−1 disables cropping. Otherwise use a positive side length fitting the image.",
         units="px",
-        conflicts=("use_given_ps", "CTFFIND4 movie Thon rings"),
+        conflicts=("Positive ctfWin with use_given_ps or CTFFIND4 movie Thon rings",),
         refs=(":116-117", ":348-349", ":700-720"),
     )
     add(
@@ -1315,7 +1330,12 @@ def ctffind(c: Catalogue) -> None:
         add(
             name,
             f"Set the {label} fit resolution.",
-            "Positive. ResMin must exceed ResMax as a distance. Check the sampling limit.",
+            "Positive. ResMin must exceed ResMax as a distance. Check the sampling limit."
+            + (
+                " CTFFIND 4.1.14 rejects values above 50 Å. The project profile explicitly sets 30 Å."
+                if name == "ResMin"
+                else ""
+            ),
             units="Å",
             minimum=0,
             overrides=("exp_factor_dose adjusts ResMax in tomography",),
@@ -1358,21 +1378,24 @@ def ctffind(c: Catalogue) -> None:
         add(
             name,
             f"Set the {label} ice-ring frequency.",
-            "Use positive ordered reciprocal-space bounds below Nyquist.",
+            "Use positive ordered bounds covered by _avrot.txt. These limit the "
+            "ice-ring density sum independently of extra_ice_stats.",
             units="Å⁻¹",
             minimum=0,
-            needs=("extra_ice_stats",),
+            needs=v4,
+            refs=(":816-824", ":992-1024"),
             role="quality",
             coverage="advanced",
         )
     add(
         "extra_ice_stats",
         "Measure additional ice statistics.",
-        "Requires precomputed spectra.",
+        "The extra power fraction and kurtosis use fixed diagnostic-image bands. "
+        "Changing ice_min or ice_max affects the separate ice-ring density only.",
         needs=("use_given_ps",),
         role="quality",
         coverage="advanced",
-        refs=(":122-123",),
+        refs=(":122-123", ":1027-1084"),
     )
     add(
         "do_movie_thon_rings",
@@ -1562,11 +1585,11 @@ def alignment(c: Catalogue) -> None:
     add(
         "aretomo_ctf",
         "Delegate per-view CTF estimation to AreTomo2.",
-        "Requires complete voltage, Cs, contrast and sampling metadata.",
+        "Requires complete voltage, Cs, contrast and sampling. With AreTomo2 1.1.2 the manager copies radians into a degree field and the 10 Å limit is a placeholder. Diagnostic only.",
         needs=(*at, "STAR optics"),
         conflicts=("aretomo_only_reconstruct",),
         products=("Fit and CTF results",),
-        refs=(":547-561",),
+        refs=(":547-561", ":896-905", ":960-968"),
     )
     add(
         "aretomo_phaseshift",
@@ -1619,7 +1642,7 @@ def alignment(c: Catalogue) -> None:
     add(
         "gpu",
         "Assign external devices by rank.",
-        "Optional colon-separated rank groups. Empty leaves the device choice to the external worker.",
+        "Optional colon-separated IDs by rank. Omit to leave device choice to the external worker.",
         units="GPU ID groups",
         needs=at,
         role="resource",
@@ -1833,7 +1856,8 @@ def python_commands(c: Catalogue) -> None:
         ARETOMO,
         "gpu",
         "Choose delegated GPU indices.",
-        "Optional repeatable zero-based ordinals. Omission yields either None or an empty list depending on Typer. Require device evidence.",
+        "Repeat --gpu once per zero-based ordinal. Omission yields an empty sequence "
+        "at the pinned Click boundary. Require device evidence.",
         units="GPU index",
         minimum=0,
         repeatable=True,
@@ -1853,6 +1877,12 @@ def python_commands(c: Catalogue) -> None:
             units="file pattern",
             refs=(":83-116", ":185-195"),
         )
+    import_bounds: dict[str, dict[str, Any]] = {
+        "nominal-pixel-size": {"minimum": 0},
+        "voltage": {"minimum": 0},
+        "spherical-aberration": {"minimum": 0},
+        "amplitude-contrast": {"minimum": 0, "maximum": 1},
+    }
     for name, label, units in (
         ("nominal-tilt-axis-angle", "nominal tilt axis", "degrees"),
         ("nominal-pixel-size", "initial pixel size", "Å/px"),
@@ -1868,19 +1898,22 @@ def python_commands(c: Catalogue) -> None:
             "Required. Check the physical value against acquisition metadata and preserve per-series identity.",
             refs=(":130-140", ":193-201"),
             units=units,
+            **import_bounds.get(name, {}),
         )
     c.add(
         IMPORT,
         "invert-defocus-handedness",
         "Reverse the assigned defocus hand.",
-        "Omission yields rlnTomoHand +1. Enabling selects −1. Require a physical hand calibration.",
+        "Omission or --no-invert-defocus-handedness yields rlnTomoHand +1. "
+        "Enabling selects −1. Require a physical hand calibration.",
         refs=(":136",),
     )
     c.add(
         IMPORT,
         "images-are-motion-corrected",
         "Identify already corrected images.",
-        "Selects the micrograph column and tilt-series pixel size instead of the movie column and frame count.",
+        "Selects the micrograph column and tilt-series pixel size. "
+        "--no-images-are-motion-corrected selects the movie column and frame count.",
         refs=(":134-135", ":203-212"),
     )
     for name, other, units in (

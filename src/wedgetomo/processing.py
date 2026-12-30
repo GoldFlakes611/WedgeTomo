@@ -52,16 +52,16 @@ def plan(
                 db, profile, member, p.effective, c.pins[profile.role]
             ).plan()
         if p.profile in native_profiles.KEYS:
-            from . import native_jobs, native_results, warp_jobs
+            from . import native_jobs, native_results, relion_jobs, warp_jobs
 
             run_plan = native_jobs.plan(
                 native_results.project(db), member, p.profile, p.effective
             )
             commands, outputs = native_jobs.commands(run_plan, profile)
             working.update(profile.products)
-            if isinstance(run_plan, warp_jobs.Plan):
+            if isinstance(run_plan, (warp_jobs.Plan, relion_jobs.Plan)):
                 software.update(
-                    {b.name: b.version for b in warp_jobs.builds(p.profile)}
+                    {b.name: b.version for b in native_jobs._builds(profile)}
                 )
             else:
                 working.update((*run_plan.sources, *run_plan.controls))

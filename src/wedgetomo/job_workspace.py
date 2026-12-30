@@ -87,6 +87,8 @@ def retire(directory: Path, plan: Record) -> None:
     # delegated aligners. Only these operation-specific subtrees belong to
     # this attempt. Never follow links or remove other top-level work.
     private: set[str] = set()
+    if "relion-run.json" in names:
+        private = {"relion-work", "task"}
     if "warp-run.json" in names:
         key = plan.get("gpu", {}).get("profile")
         if key == "warp.tilt-ctf":
@@ -139,12 +141,16 @@ def retire(directory: Path, plan: Record) -> None:
             rel = path.relative_to(directory)
             name = rel.as_posix()
             if rel.parts[0] in private:
-                if regular(path):
+                if regular(path) or (
+                    "relion-run.json" in names
+                    and path.is_symlink()
+                    and re.fullmatch(r"task/ctf/images/v[0-9]{4}\.mrc", name)
+                ):
                     transfer._remove(path)
                 else:
                     require(
                         path.is_dir() and not path.is_symlink(),
-                        f"preserve unexpected Warp item {str(path)!r}",
+                        f"preserve unexpected {'RELION' if 'relion-run.json' in names else 'Warp'} item {str(path)!r}",
                     )
                     visit(path)
                     if not any(path.iterdir()):

@@ -855,6 +855,10 @@ def assess(
         from .warp_jobs import explanation as warp_explanation
 
         summary += " " + warp_explanation(profile.key)
+    if profile.key in native_profiles.RELION:
+        from .relion_profiles import explanation as relion_explanation
+
+        summary += " " + relion_explanation(profile.key, params)
     return Preview(
         project=project,
         profile=profile.key,

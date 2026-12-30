@@ -144,3 +144,30 @@ def test_python_launcher_keeps_rank_syntax_separate() -> None:
     assert "current exposure" in entries(IMPORT)["dose-per-tilt-image"]["limits"]
     with pytest.raises(ValueError):
         validate(draft(ARETOMO, gpu="0:3"))
+
+
+def test_manager_coverage_reference_and_python_polarity() -> None:
+    catalog = discover("RELION")
+    rows = catalog["options"]
+    assert len({r["tool"] for r in rows}) == 11
+    assert catalog["coverage"] == {
+        "common": 124,
+        "advanced": 42,
+        "experimental": 8,
+        "excluded": 73,
+    }
+    stable = [r for r in rows if r["coverage"] in ("common", "advanced")]
+    assert len({r["tool"] for r in stable}) == 8
+    assert all("Source only" not in r["support"] for r in stable)
+    assert entries(IMPORT)["prefix"]["default"] == ""
+    assert (
+        "--no-invert-defocus-handedness"
+        in entries(IMPORT)["invert-defocus-handedness"]["limits"]
+    )
+    assert "CPU-only" in entries(CORR)["use_motioncor2"]["limits"]
+    assert any("strings.cpp" in s for s in entries(CORR)["bin_factor"]["evidence"])
+    for key in ("ice_min", "ice_max"):
+        row = entries(CTF)[key]
+        assert "is_ctffind4" in row["dependencies"]
+        assert "extra_ice_stats" not in row["dependencies"]
+        assert "_avrot.txt" in row["limits"]

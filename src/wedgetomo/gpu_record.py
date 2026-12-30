@@ -1,4 +1,4 @@
-"""Portable readback of the evidence for a supervised local GPU reconstruction."""
+"""Portable readback of the evidence for a supervised local GPU operation."""
 
 import gzip
 import hashlib
@@ -9,7 +9,15 @@ from typing import BinaryIO, Literal
 
 from pydantic import Field, NonNegativeInt, PositiveInt
 
-from . import cuda_events, device, native_profiles, profiles, snapshot, warp_device
+from . import (
+    cuda_events,
+    device,
+    native_profiles,
+    profiles,
+    relion_device,
+    snapshot,
+    warp_device,
+)
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -87,6 +95,8 @@ class Report(Measurement):
         "aretomo3.fit",
         "aretomo3.reconstruct",
         "aretomo3.movies",
+        "relion.aretomo2",
+        "relion.aretomo2-wbp",
         "warp.reconstruct",
         "warp.film",
         "warp.export",
@@ -121,16 +131,22 @@ class Report(Measurement):
         worker = self.native_worker
         cuda_events.artifacts(self.profile, self.step)
         leader = worker
-        if self.profile in profiles.WARP_GPU:
+        if self.profile in profiles.WARP_GPU or self.profile in relion_device.PROFILES:
             if not self.supervisor:
-                raise ValueError("missing Warp supervisor")
+                raise ValueError("missing GPU supervisor")
             leader = self.supervisor
             require(
-                leader.pid == worker.parent == worker.session
+                leader.pid == worker.session
                 and worker.pid not in (leader.pid, leader.parent)
                 and leader.start_ticks <= worker.start_ticks,
-                "Warp worker does not belong to the supervised process",
+                "GPU worker does not belong to the supervised process",
             )
+            if self.profile in relion_device.PROFILES:
+                relion_device.check_parent(
+                    worker.parent, worker.pid, leader.pid, leader.parent
+                )
+            else:
+                require(leader.pid == worker.parent, "unexpected Warp worker parent")
         else:
             require(self.supervisor is None, "unexpected intermediate GPU supervisor")
         require(
@@ -392,8 +408,9 @@ def verify(
     frames: int | None = None,
     operation: warp_device.Operation | None = None,
     delegated_trace: BinaryIO | None = None,
+    worker_pid: int | None = None,
 ) -> cuda_events.Evidence:
-    """Reread the actual trace without opening a local GPU or the source database."""
+    """Reread the trace offline. For RELION supply the manager's AreTomo2 call PID."""
     r = Report.model_validate(raw)
     start, end = r.timing()
     require(
@@ -408,6 +425,13 @@ def verify(
         and (operation is not None) == (profile in warp_device.PROFILES),
         "missing or unexpected GPU operation or child trace",
     )
+    if profile in relion_device.PROFILES:
+        require(
+            type(worker_pid) is int and worker_pid == r.native_worker.pid,
+            "RELION child call does not match the observed AreTomo2 worker",
+        )
+    else:
+        require(worker_pid is None, "unexpected RELION child call")
     evidence, events = _read_trace(trace, r, r, start, end)
     child = child_events = None
     if r.delegated is not None and delegated_trace is not None:
@@ -416,6 +440,9 @@ def verify(
         cuda_events.joint_reservation(evidence, child)
     if operation is not None:
         warp_device.verify(events, profile, step, height, operation, child_events)
+    elif profile in relion_device.PROFILES:
+        require(events["final_flush"] is True, "missing AreTomo2 profiler flush")
+        relion_device.check_counts(events["symbols"], height, profile=profile)
     elif profile in profiles.WARP_KEYS:
         if frames is None:
             raise ValueError("missing native frame count")

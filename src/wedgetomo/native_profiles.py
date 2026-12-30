@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import warp_device
+from . import relion_profiles, warp_device
 
 if TYPE_CHECKING:
     from .profiles import Profile
@@ -36,6 +36,9 @@ for key in sorted(WARP):
         *verbs,
         "WarpWorker2",
     )
+RELION = frozenset(relion_profiles.TOOLS)
+RELION_GPU = relion_profiles.AT2_ROUTES
+TOOLS.update(relion_profiles.TOOLS)
 KEYS = frozenset(TOOLS)
 EXECUTABLES = {
     "point2model": "80a08d4a9bd658c3f808ed88fe6465e71bce7f2af42ed25bf8ed766fe72bf55c",
@@ -84,7 +87,7 @@ def roles(key: str) -> tuple[str, ...]:
             else ()
         )
         return (*products(key), *work, *extra)
-    if key in ARETOMO:
+    if key in ARETOMO or key in RELION_GPU:
         from . import cuda_events
 
         return (*products(key), *cuda_events.artifacts(key, 1))
@@ -296,4 +299,5 @@ def profiles() -> tuple[Profile, ...]:
         )
         + _aretomo()
         + _warp()
+        + relion_profiles.profiles()
     )

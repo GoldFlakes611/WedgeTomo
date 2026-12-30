@@ -8,7 +8,15 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
-from . import cuda_events, device, gpu_lease, process_guard, profiles, warp_device
+from . import (
+    cuda_events,
+    device,
+    gpu_lease,
+    process_guard,
+    profiles,
+    relion_device,
+    warp_device,
+)
 from .geometry import require
 from .storage import Record, atomic, digest, encode
 
@@ -37,6 +45,8 @@ class Capture:
         self.leader: int | None = None
         self.supervisor: cuda_events.Worker | None = None
         self.paired = profile.key in profiles.WARP_GPU
+        self.relion = profile.key in relion_device.PROFILES
+        self.has_actor = self.paired or self.relion
         self.delegates = profile.key == warp_device.DELEGATED
         self.driver = device.driver_device()
         self.free_disk = 0
@@ -63,7 +73,8 @@ class Capture:
         launcher = profiles.resolve(self.profile.binaries[0])
         cuda_events.artifacts(self.profile.key, self.step)
         if self.paired:
-            worker = profiles.resolve(profiles.WARP[2])
+            self.worker_binary = profiles.WARP[2]
+            worker = profiles.resolve(self.worker_binary)
             new_actor = self.profile.key in warp_device.PROFILES
             actor = Path(__file__).with_name(
                 "warp_actor.py" if new_actor else "warp_driver.py"
@@ -85,8 +96,20 @@ class Capture:
                 ),
                 "unexpected Warp supervisor or worker",
             )
+        elif self.relion:
+            actor = Path(__file__).with_name("relion_actor.py")
+            workers = [b for b in self.profile.binaries if b.name == "AreTomo2"]
+            require(
+                launcher
+                and self.profile.binaries[0].name == "relion_align_tiltseries"
+                and len(workers) == 1
+                and argv == [sys.executable, "-I", str(actor.resolve())],
+                "unexpected RELION supervisor or worker",
+            )
+            self.worker_binary = workers[0]
         else:
             require(launcher and str(launcher) == argv[0], "unexpected GPU launcher")
+            self.worker_binary = self.profile.binaries[-1]
         self.folder.mkdir(mode=0o700)
         self.free_disk = device.disk(self.work, self.lease.memory_mib)
         self.before = self.lease.before_launch()
@@ -118,6 +141,8 @@ class Capture:
             # process_guard consumes WEDGE_GPU_FD and passes the open lease
             # to its actor. Forward that same descriptor only to WarpWorker2.
             env["WEDGE_WARP_GPU_FD"] = str(self.lease.fd)
+        elif self.relion:
+            env["WEDGE_RELION_GPU_FD"] = str(self.lease.fd)
         return env
 
     def sample(self) -> None:
@@ -130,12 +155,12 @@ class Capture:
                 if event["event"] == "owned" and event["step"] == self.step:
                     self.leader = int(event["leader"])
         targets = {self.leader} if self.leader else set()
-        if self.paired:
-            # The queue supervisor does not use CUDA. Discover each native PID
+        if self.has_actor:
+            # The supervisor does not use CUDA. Discover each native PID
             # from its own stream and confirm it independently while live.
             targets = {int(path.stem) for path in self.folder.glob("*.cuda")}
             limit = 2 if self.delegates else 1
-            require(len(targets) <= limit, "unexpected number of native Warp workers")
+            require(len(targets) <= limit, "unexpected number of native GPU workers")
             if self.leader and self.supervisor is None:
                 try:
                     self.supervisor = cuda_events.identity(self.leader)[0]
@@ -166,7 +191,7 @@ class Capture:
             prefix = "delegated_" if child else ""
             require(
                 self.workers.setdefault(target, worker) == worker
-                and (not self.paired or worker.session == self.leader)
+                and (not self.has_actor or worker.session == self.leader)
                 and (not child or self.delegates and worker.parent in targets)
                 and row[prefix + "driver_pid"] is None,
                 "GPU PID or process session changed",
@@ -276,22 +301,26 @@ class Capture:
         _, trace_name = cuda_events.artifacts(self.profile.key, self.step)
         require(
             len(self.workers) == (2 if self.delegates else 1)
-            and set(self.folder.glob("*.cuda"))
-            == {self.folder / f"{pid}.cuda" for pid in self.workers}
             and observed <= self.workers.keys()
             and self.leader == leader
             and self.rss > 0,
             "missing or conflicting GPU process observations",
         )
+        require(
+            set(self.folder.glob("*.cuda"))
+            == {self.folder / f"{pid}.cuda" for pid in self.workers},
+            "unexpected CUDA worker count or missing worker trace",
+        )
         primary = [
             w
             for w in self.workers.values()
-            if w.parent == (leader if self.paired else guardian)
+            if self.relion or w.parent == (leader if self.paired else guardian)
         ]
-        require(len(primary) == 1, "expected a single direct GPU worker")
+        require(len(primary) == 1, "expected a single primary GPU worker")
         worker = primary[0]
         extra: Record = {}
-        if self.paired:
+        parent = guardian
+        if self.has_actor:
             supervisor = self.supervisor
             python = Path(sys.executable).stat()
             if not supervisor or (
@@ -301,20 +330,25 @@ class Capture:
                 supervisor.file_device,
                 supervisor.inode,
             ) != (leader, leader, guardian, python.st_dev, python.st_ino):
-                raise ValueError("missing live Warp supervisor identity")
+                raise ValueError("missing live GPU supervisor identity")
             require(
                 worker.pid not in (leader, guardian)
                 and supervisor.start_ticks <= worker.start_ticks,
-                "unexpected Warp worker lifetime",
+                "unexpected supervised GPU worker lifetime",
             )
             extra["supervisor"] = asdict(supervisor)
+            parent = leader
+            if self.relion:
+                # The manager and its alias are CPU processes. Only the
+                # alias's child is observed on the GPU, in the same session.
+                parent = worker.parent
+                relion_device.check_parent(parent, worker.pid, leader, guardian)
         else:
             require(worker.pid == leader, "unexpected native leader")
-        item = profiles.WARP[2] if self.paired else self.profile.binaries[-1]
         main, evidence = self._archive(
             worker,
-            leader if self.paired else guardian,
-            item,
+            parent,
+            self.worker_binary,
             trace_name,
             stamp,
             end["time_ns"],

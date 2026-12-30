@@ -14,6 +14,8 @@ from . import (
     native_profiles,
     native_results,
     profiles,
+    relion_jobs,
+    relion_profiles,
     snapshot,
     storage,
     warp_jobs,
@@ -25,10 +27,12 @@ from .recipes import Recipe
 from .requests import Process
 from .storage import Record
 
-Plan = imod_jobs.Plan | aretomo_jobs.Plan | warp_jobs.Plan
+Plan = imod_jobs.Plan | aretomo_jobs.Plan | warp_jobs.Plan | relion_jobs.Plan
 
 
 def plan(root: Path, m: s.Member, key: str, params: Record) -> Plan:
+    if key in native_profiles.RELION:
+        return relion_jobs.plan(root, m, key, params)
     if key in native_profiles.WARP:
         return warp_jobs.plan(root, m, key, params)
     if key in native_profiles.ARETOMO:
@@ -38,7 +42,9 @@ def plan(root: Path, m: s.Member, key: str, params: Record) -> Plan:
 
 def additional_files(cfg: Plan) -> set[str]:
     return (
-        cfg.working() if isinstance(cfg, (aretomo_jobs.Plan, warp_jobs.Plan)) else set()
+        cfg.working()
+        if isinstance(cfg, (aretomo_jobs.Plan, warp_jobs.Plan, relion_jobs.Plan))
+        else set()
     )
 
 
@@ -47,6 +53,8 @@ def commands(
 ) -> tuple[list[list[str]], list[list[str]]]:
     if isinstance(cfg, warp_jobs.Plan):
         return warp_jobs.commands(cfg)
+    if isinstance(cfg, relion_jobs.Plan):
+        return relion_jobs.commands(cfg)
     binaries = {b.name: profiles.resolve(b) for b in reversed(profile.binaries)}
     commands_out = []
     for step in cfg.steps:
@@ -58,6 +66,8 @@ def commands(
 
 
 def _builds(profile: profiles.Profile) -> tuple[s.Build, ...]:
+    if profile.key in native_profiles.RELION:
+        return relion_profiles.builds(profile.key)
     if profile.key in native_profiles.WARP:
         return warp_jobs.builds(profile.key)
     builds = tuple(
@@ -75,14 +85,16 @@ def _builds(profile: profiles.Profile) -> tuple[s.Build, ...]:
 
 def execution(base: s.Execution, cfg: Plan) -> s.Execution:
     profile = profiles.get(base.operation)
-    if isinstance(cfg, warp_jobs.Plan):
+    if isinstance(cfg, (warp_jobs.Plan, relion_jobs.Plan)):
         return s.Execution.model_validate(
             {
                 **base.model_dump(),
                 "producer": profile.producer,
                 "builds": (base.builds[0], *_builds(profile)),
                 "commands": cfg.commands,
-                "wrappers": warp_jobs.wrappers(cfg.commands),
+                "wrappers": warp_jobs.wrappers(cfg.commands)
+                if isinstance(cfg, warp_jobs.Plan)
+                else profile.wrappers,
             }
         )
     return s.Execution.model_validate(
@@ -99,6 +111,9 @@ def execution(base: s.Execution, cfg: Plan) -> s.Execution:
 
 
 def verify_programs(profile: profiles.Profile, trace: s.Execution) -> None:
+    if profile.key in native_profiles.RELION:
+        relion_profiles.verify(profile.key, trace)
+        return
     if profile.key in native_profiles.WARP:
         warp_jobs.verify_programs(profile.key, trace)
         return
@@ -154,6 +169,9 @@ def execute(
     cfg = plan(ctx.root, m, p.profile, p.effective)
     trace = execution(base, cfg)
     verify_programs(profile, trace)
+    if isinstance(cfg, relion_jobs.Plan):
+        measured, archived = relion_jobs.run(ctx, cfg)
+        return _publish(ctx, c, m, data, trace, profile, measured, archived, cfg.inputs)
     if isinstance(cfg, warp_jobs.Plan):
         result, products = warp_jobs.run(ctx, cfg)
         return _publish(ctx, c, m, data, trace, profile, result, products, cfg.inputs)
@@ -212,7 +230,7 @@ def _publish(
     role, archive = native_profiles.products(profile.key)
     files = {name: ctx.directory / name for name in native_profiles.roles(profile.key)}
     contents = _archive(ctx, files[archive], names)
-    if isinstance(report, warp_jobs.Result):
+    if isinstance(report, (warp_jobs.Result, relion_jobs.Result)):
         report.check(contents)
     archive_hash = storage.digest(files[archive])
     sections = [v.id for v in sorted(m.views, key=lambda t: t.section)]
@@ -220,7 +238,7 @@ def _publish(
     record = native_results.NativeResult(
         operation=profile.key,
         engine=profile.producer,
-        build=profile.build,
+        build=profile.producer_build,
         series=m.series,
         input_revision=c.pins[profile.role],
         inputs=inputs,

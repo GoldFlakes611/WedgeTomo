@@ -6,6 +6,8 @@ For AreTomo3, follow [the fitting and reuse guide](aretomo.md) to compare global
 
 The [Warp guide](warp.md) covers motion, dose, optical fitting, alignment wrappers and reconstruction. Its worked example sends one Warp-prepared stack to IMOD and AreTomo3 independently. See the [profile table](matrix.md) for input roles, products and hardware requirements.
 
+The [RELION guide](relion.md) distinguishes native reconstruction and motion from delegated CTFFIND, IMOD and AreTomo2 processing. Its example replays an unweighted tomogram from calibrated STAR projections.
+
 ## Find a command or option
 
 ```bash

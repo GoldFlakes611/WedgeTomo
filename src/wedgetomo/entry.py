@@ -256,6 +256,8 @@ class Native(Record):
         "warp-motion-2.0.0dev41",
         "warp-tilts-2.0.0dev41",
         "relion-aligned-5.1.1-e7823d2",
+        "relion-projections-5.1.1-e7823d2",
+        "relion-serialem-5.1.1-e7823d2",
     ]
     files: tuple[Asset, ...] = Field(min_length=1, max_length=256)
     views: tuple[Name, ...] = Field(min_length=1, max_length=pixelio.MAX_PLANES)
@@ -298,10 +300,31 @@ class Request(Record):
                 raise ValueError("a native entry requires a linked image series")
             expected = (
                 source.ids
-                if n.profile in ("imod-xf-5.1.12", "warp-motion-2.0.0dev41")
+                if n.profile
+                in (
+                    "imod-xf-5.1.12",
+                    "warp-motion-2.0.0dev41",
+                    "relion-serialem-5.1.1-e7823d2",
+                )
                 else source.selected
             )
-            if n.profile in ("warp-ctf-2.0.0dev41", "warp-motion-2.0.0dev41"):
+            if n.profile == "relion-serialem-5.1.1-e7823d2":
+                require(
+                    isinstance(source, Movies | Views)
+                    and n.source_sha256 is None
+                    and len(n.files) in (1, 2)
+                    and n.files[0].path.lower().endswith(".mdoc")
+                    and (
+                        len(n.files) == 1 or n.files[1].path.lower().endswith(".star")
+                    ),
+                    "RELION SerialEM import needs individual movies or images, one original MDOC and optionally a detector MTF STAR",
+                )
+            elif n.profile == "relion-projections-5.1.1-e7823d2":
+                require(
+                    isinstance(source, Views) and n.source_sha256 is None,
+                    "RELION projection tables require individually linked unweighted views before alignment",
+                )
+            elif n.profile in ("warp-ctf-2.0.0dev41", "warp-motion-2.0.0dev41"):
                 require(
                     isinstance(source, Views) and n.source_sha256 is None,
                     "Warp frame results need their individual corrected images",

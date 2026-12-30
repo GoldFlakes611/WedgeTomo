@@ -13,7 +13,7 @@ from pathlib import Path
 from struct import Struct
 from typing import BinaryIO
 
-from . import device, warp_device
+from . import device, relion_device, warp_device
 from .geometry import require
 from .storage import Record, regular
 from .tilt_layout import EDGE, FAST, FILTER
@@ -34,10 +34,12 @@ def artifacts(profile: str, step: int) -> tuple[str, str]:
         return "ts-gpu.json", "ts-kernels.cuda.gz"
     if profile == "aretomo3.global" and step == 1:
         return "aretomo-gpu.json", "aretomo-kernels.cuda.gz"
-    if (
-        profile in {"aretomo3.fit", "aretomo3.movies", "aretomo3.reconstruct"}
-        and step == 1
-    ):
+    if step == 1 and profile in {
+        "aretomo3.fit",
+        "aretomo3.movies",
+        "aretomo3.reconstruct",
+        *relion_device.PROFILES,
+    }:
         prefix = profile.replace(".", "-")
         return f"{prefix}-{REPORT}", f"{prefix}-{TRACE}"
     modes = {

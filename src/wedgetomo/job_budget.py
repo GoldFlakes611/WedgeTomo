@@ -131,6 +131,10 @@ def estimate(
         retained = stack + 2 * volume
         if key == "relion.cpu":
             scratch = max(3 * (1 << 30), volume + n * (1024 + 4 * pixels))
+    elif key in native_profiles.RELION:
+        from . import relion_jobs
+
+        retained, scratch = relion_jobs.space(m, key, params)
     elif key in native_profiles.WARP:
         from . import warp_jobs
 

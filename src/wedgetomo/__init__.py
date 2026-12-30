@@ -6,7 +6,7 @@ from importlib.machinery import FileFinder, SourceFileLoader
 from pathlib import Path
 from types import CodeType
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 
 def _source_inventory(directory: str) -> tuple[tuple[str, str], ...]:

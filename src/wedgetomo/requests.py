@@ -345,6 +345,8 @@ class Refused(ValueError):
 def schemas() -> Document:
     from . import aretomo_options, relion_options, warp_options
     from .backend_catalog import Option
+    from .backend_coverage import CoverageReport
+    from .backend_quality import QualityReport
     from .backend_recipe import Recipe as BackendRecipe
     from .backend_settings import Draft, Settings
     from .imod_options import Invocation
@@ -361,6 +363,8 @@ def schemas() -> Document:
                 for cls in (
                     Request,
                     Option,
+                    CoverageReport,
+                    QualityReport,
                     Settings,
                     Draft,
                     Invocation,

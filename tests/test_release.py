@@ -51,6 +51,15 @@ def test_source_list():
     assert names == sorted(set(names))
     assert "evidence/M0/fixture.sha256" in names  # scripts/probe.py reads the P1 pins.
     assert package.ROOT_FILES | {package.EXAMPLE} <= set(names)
+    dictionaries = (ROOT / "src/wedgetomo/catalogs").glob("*.json")
+    assert {p.relative_to(ROOT).as_posix() for p in dictionaries} <= set(names)
+    assert {
+        "scripts/stage6/coordination.py",
+        "scripts/stage6/imod_example.py",
+        "scripts/stage6/relion_example.py",
+        "src/wedgetomo/catalogs/coverage.json",
+        "src/wedgetomo/catalogs/quality.json",
+    } <= set(names)
     assert package.EXAMPLE != "evidence/M5/example.sha256"
     assert all(package.permitted(n) for n in names)
     for base in (
@@ -97,7 +106,7 @@ def test_source_list():
 def test_archive_identity_and_calibration_inventory():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == __version__
-    guide = (ROOT / "STAGE_5_UBUNTU_QUICKSTART.md").read_text()
+    guide = (ROOT / "STAGE_6_UBUNTU_QUICKSTART.md").read_text()
     assert f"sha256sum -c wedgetomo-{__version__}.tar.gz.sha256" in guide
     assert f"sha256sum --check --quiet {package.EXAMPLE}" in guide
     # Both releases use the same phantom and a distinct set of project IDs.

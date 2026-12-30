@@ -13,6 +13,7 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 | [3 · Persistent execution](#stage-3) | Version 0.3.0 supports a local queue, batch jobs, partial results and selective retries. | Slurm tests used an offline Ubuntu guest with two test users and simulated GPU slots. Stage 3 did not qualify a physical GPU or production cluster. |
 | [4 · Tomogram construction](#stage-4) | Version 0.4.0 compares two fits per series, saves the chosen geometries and retries failed members independently. | G0–G8 passed. GPU qualification covers [specific builds](docs/stages/stage-4/matrix.md) on one RTX 2080 under WSL 2. |
 | [5 · Metadata and ingestion](#stage-5) | Version 0.5.0 inspects detector data and native results, evaluates saved models and transfers jobs to other projects. | H0–H5 passed. [Qualification](docs/stages/stage-5/qualification.md) covers named profiles and inputs. Some results can be inspected with missing assets or incomplete history. |
+| [6 · Backend settings and replay](#stage-6) | The 0.6.0 candidate adds a build-specific catalog, reusable recipes, quality definitions and 29 operation profiles. | 6A–6E passed. [6F release verification](docs/stages/stage-6/STAGE_6_DEVELOPMENT_PLAN.md#review-ledger) is in progress. |
 
 **Before upgrading**, back up your project with the older CLI and restore it to a new directory. Use the [migration preview](docs/stages/stage-5/migration.md#upgrade-a-project) there. Publishing a named model can also upgrade the project. Version 0.4.0 refuses schemas 9–11. Keep the sealed backup and external originals for rollback.
 
@@ -20,14 +21,15 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 
 | Task | Documentation |
 |---|---|
-| Install and run | [Source checkout](README.md) · [Ubuntu 0.5.0 quickstart](STAGE_5_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Install and run | [Source checkout](README.md) · [Ubuntu 0.6.0 quickstart](STAGE_6_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Run native jobs | [Settings and recipes](docs/stages/stage-6/backends.md) · [Operation profiles](docs/stages/stage-6/matrix.md) · [Measurement limits](docs/stages/stage-6/qualification.md) |
 | Inspect existing work | [Detector readers](docs/stages/stage-5/detectors.md) · [Native inputs](docs/stages/stage-5/entries.md) · [Field dictionary](docs/stages/stage-5/fields.md) · [Models](docs/stages/stage-5/models.md) · [Job transfer](docs/stages/stage-5/transfer.md) |
 | Work with data | [Import files](docs/imports.md) · [Measured fields and corrections](docs/measured.md) · [Revisions and selections](docs/catalog.md) · [Measured CPU workflow](docs/adapters.md) |
 | Manage work | [Projects and backups](docs/projects.md) · [Jobs and recovery](docs/jobs.md) · [Resource requests](docs/stages/stage-3/execution-contracts.md) |
 | Test scheduling | [Private Slurm lab](docs/stages/stage-3/slurm-lab.md) · [Operator guide](docs/stages/stage-3/operator.md) |
 | Check a reconstruction | [Prepared inputs](docs/input.md) · [Numerical checks](docs/science.md) · [Recheck a saved result](evidence/M5/lineage.md) |
 | Review the synthetic test design | [Fixture bounds](evidence/M0/bounds.md) · [Direct path](evidence/M4/protocol.md) · [Consistency](evidence/M4/consistency.md) · [IMOD signal](evidence/M4/weighted-plan.md) · [Density](evidence/M5/signal-plan.md) |
-| Revisit earlier releases | [Stage 4 installation](STAGE_4_UBUNTU_QUICKSTART.md) · [Stage 3 installation](STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
+| Revisit earlier releases | [Stage 5 installation](STAGE_5_UBUNTU_QUICKSTART.md) · [Stage 4 installation](STAGE_4_UBUNTU_QUICKSTART.md) · [Stage 3 installation](STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 walkthrough](STAGE_2_UBUNTU_QUICKSTART.md) · [Stage 1 installation](docs/stages/stage-1/UBUNTU_QUICKSTART.md) · [Stage 1 backends](docs/stages/stage-1/ubuntu-backends.md) |
 
 ## Development and research
 
@@ -68,6 +70,12 @@ Use the [input guide](docs/stages/stage-4/intake.md) to choose an entry point an
 The release preserved 69 previous job files byte for byte through a JSON round trip. The [mixed study](docs/stages/stage-5/mixed-entry.md) reused a synthetic IMOD fit and exposed all 496 patch observations without running IMOD again. Moving the result preserved the signed coordinates, prior dose and excluded retake. A metadata-only receiver can inspect records before [relinking the images](docs/stages/stage-5/transfer.md).
 
 The [detector controls](docs/stages/stage-5/qualification.md#detector-controls) include 273,368,090 events from one measured Falcon 4 movie. Only L1T1 supplied the measured branch of the mixed reconstruction. In the [reduced-bandwidth comparison](docs/stages/stage-4/mixed.md#what-the-structural-control-changes), the IMOD GPU difference reached 0.0978% of the CPU peak on the RTX 2080. The limit is 0.1%. The [operation matrix](docs/stages/stage-5/matrix.md) lists the qualified configurations. General bead alignment remains unverified and native RELION GPU reconstruction remains unsupported. See the [review ledger](docs/stages/stage-5/STAGE_5_DEVELOPMENT_PLAN.md#review-ledger).
+
+## Stage 6
+
+The [backend guide](docs/stages/stage-6/backends.md) covers 1,453 named settings across four packages. Read the per-engine evidence and [qualification limits](docs/stages/stage-6/qualification.md) for individual parameters. Delivery to a manager alone cannot establish a worker's execution or accuracy. External MotionCor2 remains unverified. Use the [RELION CPU implementation](docs/stages/stage-6/relion.md) within its measured limits.
+
+The [direct comparison](docs/stages/stage-6/warp.md#compare-direct-alignments) uses Warp motion correction once and fits IMOD and AreTomo3 independently on the same 31-view synthetic stack. Warp's [native wrappers](docs/stages/stage-6/warp.md#run-a-wrapper-on-the-same-stack) preserve separate results. A controlled demonstration does not authorize general interchange between programs.
 
 ## IMOD
 

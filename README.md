@@ -1,10 +1,12 @@
-# WedgeTomo 0.5.0
+# WedgeTomo 0.6.0
 
 WedgeTomo is a local Python CLI for electron tomography. Start with detector movies, corrected views, a fitted alignment, an aligned stack or a finished tomogram. Inspect what the files establish, see which steps remain possible and bring a verified result into a project without rerunning its producer. Keep competing fits for each tilt series and trace every reconstruction to its inputs.
 
-Start with the [Ubuntu quickstart](STAGE_5_UBUNTU_QUICKSTART.md) for the archive or the [smoke test](#try-it-without-backends) for a source checkout. The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. The [operation matrix](docs/stages/stage-5/matrix.md) and [qualification record](docs/stages/stage-5/qualification.md) give supported builds, scientific controls and limits.
+With **0.6.0**, you can check an IMOD, AreTomo3, WarpTools or RELION setting, see what the installed worker will receive and save a recipe with pinned inputs. The [worked example](docs/stages/stage-6/warp.md#compare-direct-alignments) corrects synthetic movies once with Warp, then fits the same stack independently with IMOD and AreTomo3.
 
-**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-5/migration.md). Earlier clients refuse upgraded projects.
+Start with the [Ubuntu quickstart](STAGE_6_UBUNTU_QUICKSTART.md) or the [source smoke test](#try-it-without-backends). The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. Check the [operation matrix](docs/stages/stage-6/matrix.md) and [measurement limits](docs/stages/stage-6/qualification.md) before choosing a workflow.
+
+**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-6/backends.md#upgrade-from-050). A project on a newer schema can require newer software.
 
 ## Try it without backends
 
@@ -35,6 +37,12 @@ The smoke test rejects an incomplete result and retries the same job. The second
 
 | Goal | Guide |
 |---|---|
+| Find a native setting, preview a request or replay a recipe | [Backend guide](docs/stages/stage-6/backends.md) |
+| Check what a control does, which program ran and how to read its QC | [Coverage and limits](docs/stages/stage-6/qualification.md) |
+| Track seeded beads and reapply a local fit | [IMOD example](docs/stages/stage-6/imod.md#track-beads-and-apply-a-retained-local-model) |
+| Fit an unaligned stack or reconstruct again with saved coefficients | [AreTomo3 example](docs/stages/stage-6/aretomo.md) |
+| Compare Warp's own alignment wrappers with independent calls | [Warp routes](docs/stages/stage-6/warp.md) |
+| Reconstruct a calibrated series, inspect STAR or identify a delegated program | [RELION example](docs/stages/stage-6/relion.md) |
 | Compare two branches without native programs | [Two-series walkthrough](docs/stages/stage-4/services.md) |
 | Inspect a detector file, gain orientation or electron counts | [MRC, TIFF and EER readers](docs/stages/stage-5/detectors.md) |
 | Import a native result, corrected images, a stack or a map | [Eight entry points and worked example](docs/stages/stage-5/entries.md) |

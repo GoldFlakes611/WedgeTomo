@@ -24,6 +24,46 @@ Leave off `--human` for JSON. Names and aliases are case sensitive. Omit the lea
 
 Common options require native comparison and replay. Advanced entries require delivery checks and representative interaction tests. Experimental modes, undocumented behavior without approval and exclusions carry explicit limits. A restriction can apply to only part of an option. For example, Warp frame CTF grids with a temporal dimension above one are experimental. The ordinary single-plane form stays in the inventory. Check the support and evidence fields for a particular build. The checks field describes intended verification. Read the unfiltered catalog’s `restrictions` array for the experimental and undocumented register, including special values on otherwise ordinary options. A coverage filter matches the primary classification only.
 
+## Read the evidence for a setting
+
+`wedge science coverage` reads a separate, versioned report bound to the installed catalog. Use the same spelling, filters and aliases as `catalog`. Run it without filters for all four package summaries, actual engine routes and the 1,453 individual entries. Use a single setting to distinguish a parser check, a measured calculation, a limited mode and an unavailable worker.
+
+```bash
+wedge science coverage --package IMOD --tool alignframes --option ad --human
+wedge science coverage --package WarpTools --tool fs_ctf --option grid --human
+wedge science coverage --package AreTomo3 --tool AreTomo3 --option CorrCTF --human
+wedge science coverage --package RELION --tool motioncorr_runner --option use_motioncor2 --human
+```
+
+In `wedge.backend-coverage/1`, a delivery means the pinned parser or manager received the intended setting. A link to an operation measurement does not establish the independent effect of every option in that operation. `measured` counts entries with at least one linked measurement. `delivered` counts stable options received by the indicated parser, manager or worker. `parser_only` can apply to the changed value in a measured operation. `handoff_only` flags an unverified external worker. For traceability, `register_id`, the one-based `line` and the package's `register_sha256` identify the corresponding local qualification record. The archive contains the report and guides. Raw qualification runs stay in the research workspace. For example, the RELION manager sent MotionCor2 commands, but the native worker pixels and GPU activity have no qualification. See the [per-engine results](qualification.md) before enabling a mode.
+
+## Interpret a quality measurement
+
+`wedge science qc-fields` reads definitions. It needs neither an installed instrument program nor a project. Use a profile to find field IDs. Add `--field` for a specific source, unit, population and caveat. For the actual values, open the result identified in the definition. Different operations can use different array orders and units.
+
+```bash
+wedge science qc-fields --profile relion.motion --human
+wedge science qc-fields --profile relion.motion --field relion-motion.movies.native_accum_motion.total
+wedge science qc-fields --profile relion.ctffind5 --field relion-optics.estimates.fit.phase_rad --human
+```
+
+The Python calls below return the same reports as the JSON commands. Use `model_dump(mode="json")` to get ordinary JSON values or `model_dump_json(indent=2)` to write the complete report. `wedge science schemas` includes the two models `CoverageReport` and `QualityReport`. The QC dictionary format is `wedge.qc-fields/1`.
+
+```python
+from wedgetomo import backend_coverage, backend_quality
+
+coverage = backend_coverage.discover(
+    "RELION", tool="motioncorr_runner", option="use_motioncor2"
+)
+print(coverage.options[0].verdict)
+field = backend_quality.discover(
+    "relion.motion", field="relion-motion.movies.global_path_A.total"
+)
+print(field.fields[0].id, field.fields[0].unit)
+```
+
+For a new native result, use `wedge science native-result PROJECT PUBLICATION SERIES PROFILE`. Read the report with its ordered views, dose history, excluded sections and actual worker. Use `--audit` to check the native archive and device evidence when present. For an older profile, follow the dictionary's location in the task, fitted model or published member. A missing value, a disabled measurement, a native placeholder and a measured zero have different meanings.
+
 ## Check a partial native configuration
 
 Save the following as `draft.json` in a new working directory.
@@ -123,3 +163,59 @@ Existing `wedge.science-request/1` files still use their original schema. Previe
 The CLI reports invalid or ineligible requests and changed recipes on stderr in `wedge.science-error/1` and exits 1. A completed replay with failed, partial or cancelled work exits 2. A successful save or run exits 0. Record the batch ID and check its state before retrying.
 
 See [IMOD controls and saved results](imod.md) for seeded tracking, local fits, optical processing and measured GPU limits.
+
+## Diagnose a missing or changed build
+
+Run discovery from the same environment and account that will start the job. For a GPU profile inspect the launcher and the worker separately. For a delegated job check the manager, its helper programs and the actual processing binary. Preserve the original recipe for comparison.
+
+~~~bash
+wedge science discover --profile relion.ctffind5 > runtime.json
+python - <<'PY'
+import json
+with open("runtime.json") as stream:
+    profile, = json.load(stream)["profiles"]
+print(profile["profile"], profile["qualification"])
+runtime = profile["runtime"]
+for item in runtime["files"]:
+    if item["state"] != "verified":
+        print(item["name"], item["state"], item["sha256"])
+print(runtime["installation"], runtime["device"], runtime["device_detail"])
+PY
+~~~
+
+| Observation | Action |
+|---|---|
+| `missing` | Configure the named dependency. Check that the intended environment and the required companion programs are available. |
+| `different-build` or `unusable` | Compare the observed identity with the declared binary or library group. Return to the pinned installation. A version string alone cannot qualify a new build. |
+| Device `busy` or `unavailable` | Read `device_detail`. Wait for the current user of the board or restore the qualified launcher, profiler and hardware. No CPU substitution takes place for GPU jobs. |
+| `UNVERIFIED_BUILD` or `ASSET_UNAVAILABLE` in preview | Resolve the named build or missing input. For transferred jobs, inspect omitted assets and use [verified relinking](../stage-5/transfer.md) when applicable. |
+| `INELIGIBLE_MEMBERS` | Inspect each series in the preview. The recipe requires every listed member to be eligible. Keep the original request when creating a smaller study. |
+| `STALE_RECIPE` | Reopen the original request, check pins, dependencies, controls and native settings, then save a new recipe to a new file. Preserve the previous snapshot and its history. |
+
+On the test host only one native worker runs at a time. During intake, wait for the active filesystem reservation to clear. Preview shows an estimated peak including private staging and a separate writable view of results. Published input files stay shared. The default disk and host memory reserves are each 1,024 MiB. Set `WEDGE_RESERVE_MIB` and `WEDGE_MEMORY_RESERVE_MIB` in the processing shell to adjust those margins. Keep headroom for the rest of the workstation. Use fewer inputs or a project on a larger local filesystem if a request does not fit. Check job status and follow the [recovery procedure](../stage-4/services.md) after a failure. Wait for worker shutdown and cleanup before reusing the GPU.
+
+## Upgrade from 0.5.0
+
+Use your 0.5.0 shell to finish or reconcile active jobs and take a backup. Preserve original referenced files separately. Choose fresh locations on a local filesystem. Set `PROJECT` to your original project and `WORK` to a new empty directory. Use the same values in both shells.
+
+~~~bash
+wedge project backup "$PROJECT" "$WORK/saved"
+~~~
+
+In the installed **0.6.0** environment restore the backup as a new project. Check its mode and preview the model upgrade. The catalog requires no project schema change. A project that already supports Stage 5 models keeps its version. A project still on an earlier schema may need the [Stage 5 transitions](../stage-5/migration.md#upgrade-a-project).
+
+~~~bash
+wedge project restore "$WORK/saved" "$WORK/copy"
+wedge metadata migrate "$WORK/copy" --models --preview
+~~~
+
+After reviewing the preview, apply it to the copy. If recovery is requested, use `wedge metadata recover "$WORK/copy"` before retrying. Preserve any reported unresolved publication until it can be checked against a known-good backup.
+
+~~~bash
+wedge metadata migrate "$WORK/copy" --models
+wedge metadata project "$WORK/copy"
+~~~
+
+Verify the original series, revision IDs, exposures, selections, partial jobs and omissions. Preview old requests from that project against the restored pins. Use a fresh receipt and recipe before execution. A build change can affect a built-in operation too. For a single job imported into a different project use the returned local revision, retaining its recorded source lineage.
+
+For rollback, use the original **0.5.0** installation to run `wedge project restore "$WORK/saved" "$WORK/rollback"` to a fresh location. Keep the 0.6.0 copy and all new results separate. Never open it for writing with the earlier client. Preserve the backup until you have verified the restore, native files and external dependencies.

@@ -3,6 +3,7 @@ STAGE_2_UBUNTU_QUICKSTART.md
 STAGE_3_UBUNTU_QUICKSTART.md
 STAGE_4_UBUNTU_QUICKSTART.md
 STAGE_5_UBUNTU_QUICKSTART.md
+STAGE_6_UBUNTU_QUICKSTART.md
 docs/adapters.md
 docs/catalog.md
 docs/imports.md
@@ -41,6 +42,7 @@ docs/stages/stage-6/aretomo.md
 docs/stages/stage-6/backends.md
 docs/stages/stage-6/imod.md
 docs/stages/stage-6/matrix.md
+docs/stages/stage-6/qualification.md
 docs/stages/stage-6/relion.md
 docs/stages/stage-6/warp.md
 docs/ubuntu-cpu.md
@@ -116,6 +118,8 @@ src/wedgetomo/asset_links.py
 src/wedgetomo/authority.py
 src/wedgetomo/backend_catalog.py
 src/wedgetomo/backend_command.py
+src/wedgetomo/backend_coverage.py
+src/wedgetomo/backend_quality.py
 src/wedgetomo/backend_recipe.py
 src/wedgetomo/backend_settings.py
 src/wedgetomo/batch_cli.py
@@ -126,7 +130,9 @@ src/wedgetomo/canonical.py
 src/wedgetomo/capacity.py
 src/wedgetomo/catalog.py
 src/wedgetomo/catalogs/aretomo.json
+src/wedgetomo/catalogs/coverage.json
 src/wedgetomo/catalogs/imod.json
+src/wedgetomo/catalogs/quality.json
 src/wedgetomo/catalogs/relion.json
 src/wedgetomo/catalogs/warp.json
 src/wedgetomo/checks.py
@@ -318,7 +324,10 @@ tests/test_aretomo_optics.py
 tests/test_aretomo_options.py
 tests/test_backend_catalog.py
 tests/test_backend_command.py
+tests/test_backend_coverage.py
+tests/test_backend_quality.py
 tests/test_backend_recipe.py
+tests/test_backend_reports.py
 tests/test_catalog.py
 tests/test_catalog_aretomo.py
 tests/test_catalog_imod.py

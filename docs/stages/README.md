@@ -1,6 +1,6 @@
 # WedgeTomo development library
 
-[Release status](../../SUMMARY.md#release-status) · [Contribution guide](../../CONTRIBUTING.md) · [Stage 5 Ubuntu quickstart](../../STAGE_5_UBUNTU_QUICKSTART.md) · [Stage 4 Ubuntu quickstart](../../STAGE_4_UBUNTU_QUICKSTART.md) · [Stage 3 Ubuntu quickstart](../../STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 quickstart](../../STAGE_2_UBUNTU_QUICKSTART.md)
+[Release status](../../SUMMARY.md#release-status) · [Contribution guide](../../CONTRIBUTING.md) · [Stage 6 Ubuntu quickstart](../../STAGE_6_UBUNTU_QUICKSTART.md) · [Stage 5 Ubuntu quickstart](../../STAGE_5_UBUNTU_QUICKSTART.md) · [Stage 4 Ubuntu quickstart](../../STAGE_4_UBUNTU_QUICKSTART.md) · [Stage 3 Ubuntu quickstart](../../STAGE_3_UBUNTU_QUICKSTART.md) · [Stage 2 quickstart](../../STAGE_2_UBUNTU_QUICKSTART.md)
 
 Start with the [Stages 5–8 roadmap and shared acceptance rules](ROADMAP.md) for planned work. Read the [Scientific Review Boundaries](SCIENTIFIC_REVIEW_BOUNDARIES.md) before each assignment. Use the [release-blocking decisions](SCIENTIFIC_REVIEW_BOUNDARIES.md#release-blocking-decisions) when scoring findings. Five reviews without a valid PASS stop the run.
 

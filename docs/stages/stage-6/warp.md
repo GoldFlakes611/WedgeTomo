@@ -135,6 +135,43 @@ Keep the original gain file and its orientation flags together. A direct native 
 
 `warp.level` estimates two inclination angles from a textured plane and at least three low-tilt images. Use the stack restrictions below. `patch_size` is in Å, default 500. The raw axis is unchanged. In the test at true inclination (+2.5°, −4°), the 4 Å fit returned (+2.7445°, −3.7556°). The 8 Å fit with a 384 Å patch returned (+2.1927°, −4.5264°). Do not treat leveling as a global alignment or a local displacement field.
 
+## Run a wrapper on the same stack
+
+Finish the [direct example](#compare-direct-alignments) first. Set `direct` to that example's output directory. Choose **one** route per run. Use `profile=warp.etomo-patches` for IMOD or `profile=warp.aretomo3` for AreTomo3. Configure the additional [IMOD](#imod-5112) or [AreTomo3](#aretomo3-222) dependencies first. Each run needs a fresh recipe and a free device.
+
+~~~bash
+direct=${direct:-"$PWD/direct-demo"}
+profile=warp.etomo-patches
+out=$(mktemp -d)
+echo "$out"
+export WEDGE_HOME="$direct/home"
+project="$direct/project"
+wedge science discover --profile "$profile"
+python - "$direct/summary.json" "$profile" > "$out/request.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as source:
+    study = json.load(source)
+assert study["verified"] and study["alignment_wrappers"] is False
+stack = study["jobs"]["stack"]["publication"]
+assert stack == study["jobs"]["patch"]["input"] == study["jobs"]["fit"]["input"]
+json.dump(dict(format="wedge.science-request/1", profile=sys.argv[2],
+               inputs=[dict(series="asym", pins=dict(series=stack))],
+               parameters={}, timeout_s=900), sys.stdout)
+PY
+wedge science preview "$project" "$out/request.json" --human
+wedge science recipe "$project" "$out/request.json" > "$out/recipe.json"
+~~~
+
+Check that `asym` is eligible, that the pin matches the stack publication and that the workers, assumptions and defaults match your intention. For example, Warp's AreTomo3 wrapper omits voltage and skips CTF estimation. Run only after checking the preview.
+
+~~~bash
+wedge science replay "$project" "$out/recipe.json" > "$out/batch.json"
+rev=$(python -c 'import json,sys; b=json.load(sys.stdin); assert b["state"]=="succeeded"; print(b["publication"])' < "$out/batch.json")
+wedge science native-result "$project" "$rev" asym "$profile" --audit > "$out/result.json"
+~~~
+
+Keep the batch, audited report and original child files. Compare the ordered fit rows with the stack and the subsequent selection in the Warp XML. Each wrapper has its own publication. Rerunning the direct example's `--check` command still checks the two original fits.
+
 ## Understand the two wrappers
 
 The stack and delegated project profiles take an unaligned, unweighted series of 3–64 selected 512 × 512 projections at 4 Å per pixel. Preserve the original axis, section number, view ID, signed tilt and dose history. Some alignment methods need more observations. For Warp names `vNNNN.mrc` the digits denote the **original zero-based section**. Staging keeps the original movie for its header and a separate prepared average. A calibrated stack-only source supplies a single image per view. Only the selected views enter `S4.tomostar`. A skipped exposure still contributes to the prior dose. The 4 Å stage copies each normalized float32 projection. At 8 Å the pinned worker uses Fourier cropping on a 256 × 256 grid. Original full Warp images can be unnormalized sums. The six-frame example divides the promoted samples by six to obtain the reference averages.

@@ -11,6 +11,8 @@ COMMANDS = {
     "command": "render a typed native argument vector and input text without launching",
     "settings": "check types and resolve aliases in an offline native draft",
     "catalog": "find native options, aliases, defaults, dependencies and limits",
+    "coverage": "inspect the evidence and limits for a pinned native setting",
+    "qc-fields": "look up the units, source and meaning of a quality measurement",
     "recipe": "print a resolved recipe for an eligible request, including native controls",
     "replay": "recheck and execute a recorded recipe in its project",
     "discover": "inspect profiles, builds, parameters and readiness",
@@ -38,7 +40,7 @@ def add(parent: argparse.ArgumentParser) -> None:
         if name in ("settings", "command"):
             p.add_argument("request", type=Path, help="wedge.native-settings/1 JSON")
             continue
-        if name == "catalog":
+        if name in {"catalog", "coverage"}:
             from .backend_catalog import PACKAGES
 
             p.add_argument("--package", choices=sorted(PACKAGES), action=Once)
@@ -60,7 +62,14 @@ def add(parent: argparse.ArgumentParser) -> None:
             p.add_argument(
                 "--human",
                 action="store_true",
-                help="show command help or one option in detail",
+                help="show a summary or one option in detail",
+            )
+            continue
+        if name == "qc-fields":
+            p.add_argument("--profile", action=Once, help="one exact profile key")
+            p.add_argument("--field", action=Once, help="one exact quality field ID")
+            p.add_argument(
+                "--human", action="store_true", help="show readable definitions"
             )
             continue
         if name == "discover":
@@ -153,6 +162,26 @@ def dispatch(a: argparse.Namespace) -> object:
                 a.package, tool=a.tool, option=a.option, coverage=a.coverage
             )
             return backend_catalog.help_text(data) if a.human else data
+        case "coverage":
+            from . import backend_coverage
+
+            report = backend_coverage.discover(
+                a.package, tool=a.tool, option=a.option, coverage=a.coverage
+            )
+            return (
+                backend_coverage.help_text(report)
+                if a.human
+                else report.model_dump(mode="json")
+            )
+        case "qc-fields":
+            from . import backend_quality
+
+            fields = backend_quality.discover(a.profile, field=a.field)
+            return (
+                backend_quality.help_text(fields)
+                if a.human
+                else fields.model_dump(mode="json")
+            )
         case "recipe":
             from . import backend_recipe
 

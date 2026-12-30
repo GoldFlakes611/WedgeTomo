@@ -136,9 +136,7 @@ def prepare(root: Path, request: requests.Request) -> Recipe:
                     controls=controls,
                 )
             )
-    resolved = profile.options.model_validate(request.parameters).model_dump(
-        mode="json"
-    )
+    resolved = profile.options.model_validate(request.parameters)
     result = Recipe(
         project=view.project,
         request=request,
@@ -151,9 +149,10 @@ def prepare(root: Path, request: requests.Request) -> Recipe:
         products=list(profile.products),
         files=view.runtime.files,
         resources=view.resources,
-        defaults_applied={
-            k: v for k, v in resolved.items() if k not in request.parameters
-        },
+        # Explicit aliases have canonical field names after validation.
+        defaults_applied=resolved.model_dump(
+            mode="json", exclude=resolved.model_fields_set
+        ),
         members=members,
     )
     require(

@@ -187,6 +187,64 @@ def test_imod_recipe_matches_direct_control(project, tmp_path):
         assert not np.array_equal(actual.data, expected[::-1])
 
 
+@pytest.mark.skipif(
+    os.getenv("WEDGE_INTEGRATION") != "1" or not os.getenv("WEDGE_RELION_LIB"),
+    reason="qualified RELION tomography program and FFT libraries required",
+)
+def test_fourier_recipe_distinguishes_requested_penalty_from_default(
+    project, tmp_path, monkeypatch
+):
+    import entry_fixtures
+    from test_relion_geometry import case
+
+    from wedgetomo import intake
+
+    monkeypatch.setattr(entry_fixtures, "XY", (12, 12))
+    source = case(tmp_path / "projections")
+    parent = intake.ingest(
+        project, source, expected=intake.preview(project, source)["receipt"]
+    )
+    assert parent["state"] == "succeeded"
+
+    def prepare(penalty):
+        params = {
+            "fourier": True,
+            "binned_angpix": entry_fixtures.PITCH,
+            "d": 8,
+            **penalty,
+        }
+        query = requests.Request.model_validate(
+            {
+                "format": "wedge.science-request/1",
+                "profile": "relion.tomogram",
+                "inputs": [{"series": "setB", "pins": {"series": parent["revision"]}}],
+                "parameters": params,
+            }
+        )
+        plan = recipe.prepare(project, query)
+        assert plan.request.parameters == params
+        return plan
+
+    omitted = prepare({})
+    assert omitted.defaults_applied["regularisation"] is None
+    assert "--lambda" not in omitted.members[0].commands[0]["arguments"]
+    ordinary = dict(omitted.defaults_applied)
+    del ordinary["regularisation"]
+    for value in (0, 7, 10):
+        canonical = prepare({"regularisation": value})
+        alias = prepare({"lambda": value})
+        assert alias.defaults_applied == canonical.defaults_applied == ordinary
+        assert alias.members == canonical.members
+        args = alias.members[0].commands[0]["arguments"]
+        assert args.count("--lambda") == 1
+        assert float(args[args.index("--lambda") + 1]) == value
+    file = tmp_path / "alias.json"
+    file.write_text(alias.request.model_dump_json())
+    assert cli("recipe", project, file) == alias.model_dump(mode="json")
+    with pytest.raises(ValueError):
+        prepare({"regularisation": 7, "lambda": 10})
+
+
 def test_recipe_rechecks_space_and_reuses_unchanged_assets(
     project, tmp_path, monkeypatch
 ):

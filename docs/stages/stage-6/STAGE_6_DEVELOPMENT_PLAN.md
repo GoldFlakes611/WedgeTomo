@@ -68,8 +68,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 | 6B | PASS | 1/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
 | 6C | PASS | 1/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
 | 6D | PASS | 1/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
-| 6E | Correction | 1/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
-| 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
+| 6E | PASS | 2/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
+| 6F | In progress | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
 
 ### 6A rounds
 
@@ -91,3 +91,4 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### 6E rounds
 
 1. Started 2026-12-30 06:20 UTC, 7b0f653, six_e_first. [RELION parameter delivery, optics and geometry, motion, corrections, alignment, real-space and Fourier reconstruction, actual workers, device activity and reliability](../../../evidence/stage-6/6E/assignment1.md). [Evidence](../../../evidence/stage-6/6E/README.md) and [independent report](../../../evidence/stage-6/6E/round-1/review.md). **FAIL**. The recipe reported an explicit Fourier `lambda` penalty as a default. Native delivery and replay used the requested value. The other 6E criteria passed within their approved scope.
+2. Started 2026-12-30 06:46 UTC, 0053961, six_e_second. [Saved-recipe defaults, typed and CLI preparations, Fourier replay and applicable regressions](../../../evidence/stage-6/6E/assignment2.md). [Independent report](../../../evidence/stage-6/6E/round-2/review.md). **PASS** signed at 06:54 UTC. Eleven new replays agreed with direct RELION over 6,553,600 voxels. Both accepted spellings and omission have the correct provenance. Earlier unaffected findings stand. Qualification of the external MotionCor2 worker alone is deferred with Justin's approval.

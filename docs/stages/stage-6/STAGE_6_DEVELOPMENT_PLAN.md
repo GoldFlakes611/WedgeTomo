@@ -66,8 +66,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 |---|---|---|---|
 | 6A | PASS | 2/5 | Reconcile every documented option, verify discovery, typed validation, previews, resource requirements and recipe replay. |
 | 6B | PASS | 1/5 | Verify direct IMOD controls, tracking QC, local transforms and the documented CPU/GPU investigation. |
-| 6C | In progress | 0/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
-| 6D | Planned | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
+| 6C | PASS | 1/5 | Compare direct AreTomo3 runs and reload models, exclusions, QC and coupled outputs. |
+| 6D | In progress | 0/5 | Verify Warp operations, both wrapper traces, independent calls, trajectories, optical QC and output interpretation. |
 | 6E | Planned | 0/5 | Check RELION settings, view identity, physical geometry, diagnostics and engine attribution. |
 | 6F | Planned | 0/5 | Audit every catalog item and reproduce both independently coordinated examples from the release. |
 
@@ -79,3 +79,7 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 ### 6B rounds
 
 1. Started 2026-12-29 22:05 UTC, 799796d, six_b_first. [IMOD parameter delivery, tracking, local models, optics, recovery and reconstruction](../../../evidence/stage-6/6B/assignment1.md). [Evidence](../../../evidence/stage-6/6B/README.md) and [independent report](../../../evidence/stage-6/6B/round-1/review.md). **PASS**. Final sign-off at 22:26:54 UTC. All 707 stable fields delivered. Both measured full-bandwidth and narrower-taper GPU discrepancies retained. Only the reduced-bandwidth preparation passed.
+
+### 6C rounds
+
+1. Started 2026-12-30 01:21 UTC, fbaceaa, six_c_first. [AreTomo3 native delivery, geometry, CTF, reconstruction, recovery and transfer](../../../evidence/stage-6/6C/assignment1.md). [Evidence](../../../evidence/stage-6/6C/README.md). [Independent report](../../../evidence/stage-6/6C/round-1/review.md). **PASS**, signed at 01:41 UTC. Verified 50 stable settings, actual device work, native and saved fits, corrected results, reload and targeted retry. Native optical and detector failures remain in scope limits.

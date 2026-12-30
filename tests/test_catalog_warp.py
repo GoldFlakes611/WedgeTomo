@@ -182,3 +182,24 @@ def test_warp_reconstruction_limits_and_known_gaps() -> None:
         "set_noflip",
         "set_switch",
     ]
+
+
+def test_pinned_binding_scope_and_consumer_limits():
+    data = catalog.discover("WarpTools")
+    for category, count in (("common", 199), ("advanced", 160), ("excluded", 52)):
+        items = [r for r in data["options"] if r["coverage"] == category]
+        assert len(items) == count
+        if category != "excluded":
+            assert all("parser binding" in r["support"] for r in items)
+    for tool in ("filter_quality", "ts_import"):
+        assert "No active formatting branch" in option(tool, "strict")["support"]
+    assert "without a separate consumer" in option("WarpWorker2", "silent")["support"]
+    assert "explicit inputs only" in option("ts_ctf", "input_norawdata")["support"]
+    assert "takes precedence" in option("fs_motion", "input_norawdata")["overrides"][-1]
+    assert "singleton" in option("ts_eval_model", "grid_dims")["support"]
+    assert "nonzero spans" in option("ts_eval_model", "grid_dims")["support"]
+    assert "undocumented" in " ".join(option("ts_aretomo3", "patches")["overrides"])
+    assert (
+        "tracking again"
+        in option("ts_etomo_patches", "do_axis_search")["overrides"][-1]
+    )

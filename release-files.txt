@@ -261,7 +261,9 @@ src/wedgetomo/ts_xml.py
 src/wedgetomo/warp_contract.py
 src/wedgetomo/warp_driver.py
 src/wedgetomo/warp_job.py
+src/wedgetomo/warp_management.py
 src/wedgetomo/warp_native.py
+src/wedgetomo/warp_options.py
 src/wedgetomo/warp_plan.py
 src/wedgetomo/warp_products.py
 src/wedgetomo/warp_queue.py
@@ -351,3 +353,5 @@ tests/test_supervision.py
 tests/test_tilt_job.py
 tests/test_warp.py
 tests/test_warp_integration.py
+tests/test_warp_management.py
+tests/test_warp_options.py

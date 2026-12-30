@@ -1,6 +1,5 @@
 """Offline type checks for native option drafts, separate from project eligibility."""
 
-import math
 from typing import Any, Literal
 
 from pydantic import Field, JsonValue
@@ -71,36 +70,9 @@ def _interactions(
     """Resolve interactions independent of the selected files or native runtime."""
     derived: dict[str, JsonValue] = {}
     if package == "WarpTools":
-        if tool == "create_settings":
-            for key in ("angpix", "bin_angpix", "eer_groupexposure"):
-                if key in values:
-                    require(values[key] > 0, f"{key} must be positive")
-            if "bin_angpix" in values:
-                require(
-                    "angpix" in values and "bin" not in values,
-                    "bin_angpix requires angpix and excludes bin",
-                )
-                ratio = float(values["bin_angpix"]) / float(values["angpix"])
-                require(0 < ratio < math.inf, "unsupported target sampling ratio")
-                derived["bin"] = math.log2(ratio)
-            if "eer_groupexposure" in values:
-                require(
-                    values.get("exposure", 0) > 0,
-                    "supply positive movie exposure for dose grouping",
-                )
-                # CreateSettings.cs:228 uses double division before Math.Ceiling.
-                # At the boundary, 2.1 / 0.3 is just above seven on this build.
-                groups = float(values["exposure"]) / float(values["eer_groupexposure"])
-                require(0 < groups <= 2**31 - 1, "EER group count outside native range")
-                derived["eer_ngroups"] = math.ceil(groups)
-            elif "eer_ngroups" in values:
-                require(values["eer_ngroups"] != 0, "EER group count cannot be zero")
-        if tool in ("fs_ctf", "fs_motion_and_ctf"):
-            key = "grid" if tool == "fs_ctf" else "c_grid"
-            if key in values:
-                require(
-                    values[key][-1] == 1, "experimental temporal defocus is deferred"
-                )
+        from . import warp_options
+
+        return warp_options.check(tool, values)
     if package == "RELION" and tool == "reconstruct_tomogram":
         for field in ("SNR", "bin"):
             if field in values:

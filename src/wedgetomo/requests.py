@@ -343,7 +343,7 @@ class Refused(ValueError):
 
 
 def schemas() -> Document:
-    from . import aretomo_options
+    from . import aretomo_options, warp_options
     from .backend_catalog import Option
     from .backend_recipe import Recipe as BackendRecipe
     from .backend_settings import Draft, Settings
@@ -354,6 +354,7 @@ def schemas() -> Document:
         "format": "wedge.science-schemas/1",
         "models": {
             "AreTomoInvocation": aretomo_options.Invocation.model_json_schema(),
+            "WarpInvocation": warp_options.Invocation.model_json_schema(),
             **{
                 cls.__name__: cls.model_json_schema()
                 for cls in (

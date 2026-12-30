@@ -72,7 +72,7 @@ def delegate(name: str) -> Operation:
             f"WarpWorker2 stack, {package} alignment, WarpTools import",
             (
                 "Forces VolZ 0, TiltCor 1 and DarkTol 0",
-                "Cmd 1, Serial 1, ExtZ 0, CorrCTF 0 0, OutImod 2"
+                "Cmd 1, Serial 1, ExtZ 0, CorrCTF 0 0, OutImod 2. The second correction operand and zero dark threshold are undocumented on AreTomo3 2.2.2. Omitted kV defaults to zero"
                 if at3
                 else "OutBin 0 and OutImod 1",
             ),
@@ -85,7 +85,7 @@ def delegate(name: str) -> Operation:
         "directives, signed tracks, residuals, axis changes and imported transforms",
         ETOMO,
         (
-            "Sets FilterRadius2 0.5, ExcludeCentralPeak 1, fixed magnification and tilt, robust whole-track fitting and no cross-validation",
+            "Requests FilterRadius2 0.5, ExcludeCentralPeak 1, fixed magnification and tilt, robust whole-track fitting and no cross-validation. Verify the effective align.com",
             "Four correlation iterations, 0.8 overlap, LengthOfPieces −1"
             if patch
             else "Fiducial tracking method 0 and seeding method 1",
@@ -310,7 +310,8 @@ COMMON = {
     ),
     "input_norawdata": advanced(
         "Discover XML metadata without locating the original files",
-        limits="Raw data remain necessary for operations that read pixels",
+        limits="Raw data remain necessary for operations that read pixels. XML names do not identify tilt series",
+        override="Explicit input_data takes precedence over XML discovery",
         reference="WarpTools/Commands/BaseOptions.cs:89-100",
     ),
     "device_list": Meaning(
@@ -418,7 +419,8 @@ SETTINGS = {
         "Load a gain image for raw frames",
         limits="Resolve relative to settings and verify availability, orientation and dimensions",
         override="Normalizes by mean, substitutes one at zero values and uses a multiplier",
-        reference=f"{DATA}:10-28,159-168",
+        reference=f"{DATA}:10-28,70-106,159-168",
+        gap="EER supersampling depends on gain width. Check rendered grid and gain orientation together",
     ),
     "defects_path": path(
         "Load a detector defect map for the same grid",
@@ -454,7 +456,7 @@ SETTINGS = {
         requires=("EER input",),
         override="eer_groupexposure takes priority. XML stores the negated count",
         reference=f"WarpTools/Commands/CreateSettings.cs:223-232,259-267 | {DATA}:85-97",
-        gap="Integer division can drop terminal frames. Refuse any loss",
+        gap="Integer division can drop terminal frames or change group count. Confirm exact divisibility and refuse any loss",
     ),
     "eer_groupexposure": Meaning(
         "Choose a positive dose per EER group",
@@ -830,7 +832,8 @@ IMOD = {
     "initial_axis": AXIS,
     "do_axis_search": Meaning(
         "Estimate the axis across this dataset",
-        override="Runs a second fit on the tracked points with the aggregate axis held fixed",
+        override="Runs a second fit with the aggregate axis held fixed. The patch wrapper requests tracking again. The fiducial wrapper reuses tracks",
+        reference="WarpTools/Commands/Tiltseries/EtomoPatchTrackTiltseries.cs:155-176 | WarpTools/Commands/Tiltseries/EtomoFiducialsTiltseries.cs:154-175",
     ),
 }
 
@@ -846,7 +849,7 @@ def at(new: bool) -> dict[str, Meaning]:
             limits="Zero requests automatic estimation"
             if new
             else "Positive integer required for AreTomo2",
-            override="Rounds thickness divided by stack pitch to binned pixels",
+            override="Rounds thickness divided by stack pitch to binned pixels, with midpoint ties going to the even integer",
         ),
         "patches": Meaning(
             "Local alignment patches in X,Y"
@@ -1060,7 +1063,9 @@ SPECIFIC: dict[str, dict[str, Meaning]] = {
             arity=3,
             requires=("grid_extent",),
             excludes=("input_star",),
-            override="Spacing uses integer extent / max(1, count − 1)",
+            override="Spacing uses integer extent / max(1, count − 1). A singleton samples the low edge",
+            reference="WarpTools/Commands/Tiltseries/EvaluateModelTiltseries.cs:121-134",
+            gap="Use input_star for spans not divisible by the interval count or nonzero spans on singleton axes",
         ),
         "output": path(
             "Write one STAR per series",
@@ -1095,8 +1100,9 @@ SPECIFIC: dict[str, dict[str, Meaning]] = {
         ),
         "silent": advanced(
             "Suppress console output",
-            override="The virtual console is silenced separately during task logging",
-            reference="WarpWorker2/WorkerProcess.cs:139-148",
+            override="The virtual console is silenced unconditionally during task logging",
+            gap="The worker assigns the field without a separate consumer",
+            reference="WarpWorker2/WorkerProcess.cs:117-148",
         ),
         "mock": Meaning("Use simulated handlers without GPU work", coverage="excluded"),
         "debug": Meaning(
@@ -1394,10 +1400,14 @@ def describe(
         references.append(f"{TILT_IMPORT}:33-43,89-120,176-198,248-249")
     if required_by_writer:
         references.append("WarpTools/Commands/Tiltseries/EvaluateModelTiltseries.cs:98")
-    support = "Inventory only. Native delivery and effective result pending"
+    support = "Pinned parser binding verified. Scientific results require operation-specific evidence"
+    if spec.coverage != "excluded":
+        references.append(
+            f"evidence/stage-6/6D/warp-delivery/parse2.json#/register/{tool}.{name}"
+        )
     checks = f"Compare direct and adapted {op.compare}. Exercise defaults, a changed value, interactions, bounds and reload"
     if recorded:
-        support = "Observed in H0 at " + ", ".join(recorded) + " only"
+        support += ". Observed in H0 at " + ", ".join(recorded) + " only"
         references.extend(recorded.values())
     if spec.coverage == "advanced":
         checks = f"Verify typed CLI and configuration mapping and native delivery. Check {op.compare} on a representative profile"
@@ -1408,6 +1418,10 @@ def describe(
             else "Online, debug and mock worker modes cannot establish this local execution profile"
         )
         checks = "Keep out of local execution and support claims"
+    if name == "strict" and tool in ("ts_import", "filter_quality"):
+        support += ". No active formatting branch for this verb in this build"
+    if name == "input_norawdata" and tool.startswith(("fs_", "ts_")):
+        support += ". Parser delivery with explicit inputs only. XML-only discovery is unavailable for this operation"
     if spec.gap:
         support += ". " + spec.gap
     item: dict[str, Any] = dict(

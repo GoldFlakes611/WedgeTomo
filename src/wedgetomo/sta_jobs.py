@@ -151,7 +151,7 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_denoise
 
         return sta_denoise.prepare(root, c, req)
-    if req.operation in ("map-import", "map-prepare"):
+    if req.operation in ("map-import", "map-prepare", "map-sphere"):
         from . import sta_assets
 
         return sta_assets.prepare(root, c, req)

@@ -16,7 +16,7 @@ from . import maps, particles, sta_files, sta_jobs, sta_native, storage
 from . import science as s
 from .capacity import MIB
 from .geometry import Point, require
-from .measured import Name, Positive, Record, Sha
+from .measured import Name, Positive, Record, Sha, Size
 from .recipes import AnalysisRequest, Recipe
 
 Role = Literal["volume", "half", "reference", "template", "mask", "soft-mask"]
@@ -430,6 +430,67 @@ class Prepare(Record):
         return self
 
 
+class Sphere(Record):
+    """Unfiltered reference density for a neutral starting model."""
+
+    frame: Name
+    box: Size
+    pixel_A: Positive
+    diameter_A: Positive
+
+    @model_validator(mode="after")
+    def fits(self) -> Self:
+        require(self.box >= 4 and self.box % 2 == 0, "use an even reference box")
+        require(
+            self.diameter_A < self.box * self.pixel_A,
+            "reference sphere clipped at box edge",
+        )
+        return self
+
+
+def _sphere(c: Recipe, spec: Sphere) -> sta_jobs.Step:
+    require(not c.pins, "the starting sphere is independent of measured observations")
+    radius = spec.diameter_A / (2 * spec.pixel_A)
+    n = spec.box
+    reg = Registration(
+        role="reference",
+        source=f"Uniform {spec.diameter_A:g} Å sphere",
+        frame=spec.frame,
+        origin="centered",
+        hand="positive",
+        sampling_A=(spec.pixel_A,) * 3,
+        evidence="Right-handed XYZ grid, origin at N/2. Unit density at sample centres inside or on the radius. No point group applied.",
+    )
+
+    def run(work: sta_files.Work) -> Asset:
+        import mrcfile
+
+        name = "sphere.mrc"
+        path = work.path / name
+        square = (np.arange(n, dtype=float) - n // 2) ** 2
+        xy = square[None, :] + square[:, None]
+        with mrcfile.new_mmap(path, shape=(n,) * 3, mrc_mode=2) as m:
+            m.header.label[0] = b"WedgeTomo uniform sphere"
+            m.voxel_size = spec.pixel_A
+            for z, zz in enumerate(square):
+                work.ctx.check()
+                m.data[z] = xy <= radius**2 - zz
+            m.update_header_stats()
+        header = inspect(path, reg)
+        work.collect(name, "reference")
+        return describe(work.revision, name, work.tree, reg, header, "wedgetomo")
+
+    size = n**3 * 4 + 1024
+    return sta_native.step(
+        dict(settings=spec.model_dump(mode="json"), radius_px=radius),
+        [],
+        run,
+        retained=size,
+        scratch=size,
+        memory=128 * MIB + 4 * size + 24 * n * n,
+    )
+
+
 def _import(c: Recipe, spec: Import) -> sta_jobs.Step:
     require(not c.pins, "register the original without processing parents")
     source = Path(spec.path)
@@ -606,6 +667,8 @@ def _prepare(root: Path, c: Recipe, spec: Prepare) -> sta_jobs.Step:
 
 def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     raw = storage.encode(req.settings)
+    if req.operation == "map-sphere":
+        return _sphere(c, Sphere.model_validate_json(raw))
     if req.operation == "map-import":
         return _import(c, Import.model_validate_json(raw))
     return _prepare(root, c, Prepare.model_validate_json(raw))

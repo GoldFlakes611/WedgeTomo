@@ -120,6 +120,34 @@ def import_map(root, path, retain):
     return result["revision"]
 
 
+def test_sphere_reference(tmp_path):
+    root = tmp_path / "project"
+    storage.initialize(root, "spheres")
+
+    def recipe(diameter):
+        return sta_jobs.request(
+            "map-sphere",
+            "map",
+            {},
+            maps.Sphere(frame="apoferritin", box=64, pixel_A=4.0, diameter_A=diameter),
+        )
+
+    with pytest.raises(ValueError, match="clipped"):
+        recipe(258.0)
+    job = recipe(130.0)
+    assert (
+        sta_jobs.preview(root, job)["product"]["metadata"]["preview"]["radius_px"]
+        == 16.25
+    )
+    reply = sta_jobs.submit(root, job)
+    assert reply["state"] == "succeeded", reply["detail"]
+    sphere = maps.load(root, reply["revision"])
+    assert sphere.grid("O").angpix == 4 and sphere.registration.applied_symmetry is None
+    data = mrcfile.read(sphere.file.locate(root, sphere.name, verify=True))
+    z, y, x = np.ogrid[-128:128:4, -128:128:4, -128:128:4]
+    assert np.array_equal(data, (x * x + y * y + z * z) <= 65**2)
+
+
 def test_offline_external_map_and_retained_copy(tmp_path):
     p = tmp_path / "project"
     storage.initialize(p, "assets")

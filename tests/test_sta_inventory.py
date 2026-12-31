@@ -10,6 +10,67 @@ from wedgetomo import science
 from wedgetomo import sta_options as native
 
 
+def test_native_refinement_constraints_are_visible():
+    for mpi in (False, True):
+        for mode in ("new", "resume"):
+            entry = native.discover("refine", mpi=mpi, mode=mode, name="gpu")[
+                "options"
+            ][0]
+            assert {"skip_align", "skip_rotate"} == set(entry["exclusions"])
+            assert "odd MPI" in entry["limits"]
+            assert "gradient" in entry["limits"]
+    for tool in (
+        "tomo_subtomo",
+        "tomo_align",
+        "tomo_refine_ctf",
+        "tomo_reconstruct_particle",
+    ):
+        row = native.discover(tool, mpi=True, name="j")["options"][0]
+        assert "CPU" in row["resources"]
+        assert any("including rank 0" in v for v in row["resources"])
+    check = native.RefinementMode
+    assert check(threads=1, ranks=1, gradient=True, gpu=True).gradient
+    assert check(threads=2, ranks=3, gpu=True, split_halves=True).gpu
+    assert check(threads=1, ranks=1, classes=2, skip_align=True).classes == 2
+    with pytest.raises(ValueError, match="serial"):
+        check(threads=1, ranks=2, gradient=True)
+    for count in (1, 2, 4):
+        with pytest.raises(ValueError, match="odd"):
+            check(threads=1, ranks=count, split_halves=True)
+    with pytest.raises(ValueError, match="single class"):
+        check(threads=1, ranks=3, classes=2, split_halves=True)
+    for skip in ("skip_align", "skip_rotate"):
+        with pytest.raises(ValueError, match="disables GPU"):
+            check(threads=1, ranks=1, gpu=True, **{skip: True})
+
+
+def test_native_units_by_quantity():
+    for tool, expected in {
+        "tomo_refine_ctf": {"d0": "A", "d1": "A", "kmin": "A", "freq_cutoff": "A"},
+        "tomo_align": {"s_vel": "A/(e-/A^2)", "s_div": "A", "r": "px"},
+        "tomo_subtomo": {"max_dose": "e-/A^2", "crop": "px", "bin": "factor"},
+        "postprocess": {"adhoc_bfac": "A^2", "molweight": "kDa", "randomize_at_A": "A"},
+        "image_handler": {
+            "multiply_constant": "factor",
+            "pixel_value": "intensity",
+            "rescale_angpix": "A/px",
+            "bfactor": "A^2",
+        },
+        "refine": {
+            "offset": "A",
+            "offset_range": "px",
+            "offset_range_y": "A",
+            "sigma_ang": "deg",
+        },
+    }.items():
+        actual = {k["option"]: k["units"] for k in native.discover(tool)["options"]}
+        assert expected.items() <= actual.items()
+    for tool in native.discover()["tools"]:
+        for row in native.discover(tool)["options"]:
+            if row["kind"] in {"float", "int", "int_list", "tuple"}:
+                assert row["units"], row
+
+
 def test_options_offline(tmp_path):
     result = native.discover()
     assert result["count"] == 715

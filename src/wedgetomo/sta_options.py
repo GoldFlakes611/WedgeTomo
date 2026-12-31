@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import JsonValue, TypeAdapter, model_validator
+from pydantic import Field, JsonValue, TypeAdapter, model_validator
 
 from . import backend_catalog as catalog
 from .geometry import require
@@ -60,12 +60,112 @@ NOTES = {
     "force_header_angpix": "Change the stated sampling without resampling the array.",
     "rescale_angpix": "Resample the density to a new voxel size.",
     "solvent_mask": "Register an explicit reference mask on the refinement grid.",
-    "split_random_halves": "Keep independent half-sets throughout refinement.",
+    "split_random_halves": "Use an odd MPI rank count of at least three and one reference. Preserve particle half IDs separately for classification.",
+    "grad": "Gradient optimisation. Standard unsplit initial modelling requires the serial worker.",
+    "K": "Number of classes. More than one class precludes split random halves.",
+    "skip_align": "Classify at fixed poses. Disables accelerator work in the expectation step.",
+    "skip_rotate": "Fix rotations and search translations. Disables accelerator work in the expectation step.",
+    "d0": "Lowest tested defocus offset in Å relative to the current fit.",
+    "d1": "Highest tested defocus offset in Å relative to the current fit.",
+    "kmin": "Low-frequency limit as a real-space resolution in Å.",
+    "s_vel": "Standard deviation of motion in Å per unit dose (electrons per square ångström).",
+    "s_div": "Spatial correlation length of motion in Å.",
+    "freq_cutoff": "Explicit resolution cutoff in Å. A negative value disables it.",
+    "multiply_constant": "Multiply sample intensities by this dimensionless factor.",
+    "divide_constant": "Divide sample intensities by this dimensionless factor.",
+    "bfactor": "Apply a B factor in square ångströms.",
+    "adhoc_bfac": "Sharpen using the selected B factor in square ångströms.",
+    "molweight": "Molecular mass of the ordered component in kDa.",
     "continue": "Read the chosen optimiser and its dependencies before resolving inherited settings.",
     "only_do_unfinished": "A native file-presence check cannot establish reusable extraction provenance.",
     "no_writing": "Diagnostic only. Suppresses products required for publication.",
     "pipeline_control": "The project owns status, cancellation and publication.",
 }
+
+
+class RefinementMode(Record):
+    """Validate effective modes, including any settings read from a checkpoint."""
+
+    ranks: int = Field(ge=1)
+    threads: int = Field(ge=1)
+    classes: int = Field(default=1, ge=1)
+    gradient: bool = False
+    split_halves: bool = False
+    skip_align: bool = False
+    skip_rotate: bool = False
+    gpu: bool = False
+
+    @model_validator(mode="after")
+    def native_constraints(self) -> Self:
+        if self.split_halves:
+            require(
+                self.ranks >= 3 and self.ranks % 2 == 1,
+                "split halves require an odd MPI rank count of at least three",
+            )
+            require(self.classes == 1, "split halves require a single class")
+        elif self.gradient:
+            require(
+                self.ranks == 1, "unsplit gradient modelling requires serial refinement"
+            )
+        require(
+            not self.gpu or not (self.skip_align or self.skip_rotate),
+            "RELION disables GPU expectation with --skip_align or --skip_rotate",
+        )
+        return self
+
+
+_REFINEMENT_LIMITS = (
+    "Unsplit gradient modelling is serial. Split halves require one class and "
+    "odd MPI ranks >= 3. Both --skip_align and --skip_rotate disable GPU expectation. "
+    "Recheck effective settings on continuation."
+)
+_REFINEMENT_EXCLUSIONS = {
+    "gpu": ["skip_align", "skip_rotate"],
+    "skip_align": ["gpu"],
+    "skip_rotate": ["gpu"],
+    "K": ["split_random_halves when K > 1"],
+    "split_random_halves": ["K > 1", "serial", "even total rank count"],
+    "grad": ["MPI without split_random_halves"],
+}
+
+
+def _hardware(tool: str, mpi: bool) -> tuple[list[str], str, list[str]]:
+    if tool == "refine":
+        workers = (
+            "MPI ranks >= 2, rank 0 leads, followers compute"
+            if mpi
+            else "serial, one process"
+        )
+        return (
+            [workers, "positive threads per process", "CPU or CUDA in eligible modes"],
+            _REFINEMENT_LIMITS,
+            [
+                "src/ml_optimiser.cpp:2070-2078,2125,3280",
+                "src/ml_optimiser_mpi.cpp:107-112,793-801",
+            ],
+        )
+    if mpi:
+        program = (
+            "ctf_refinement"
+            if tool == "tomo_refine_ctf"
+            else tool.removeprefix("tomo_")
+        )
+        return (
+            [
+                "CPU",
+                "MPI ranks >= 2",
+                "all ranks including rank 0 process assigned tomograms",
+            ],
+            "Use positive thread counts per rank. No GPU option. Rank zero also coordinates output.",
+            [f"src/jaz/tomography/programs/{program}_mpi.cpp"],
+        )
+    if tool.startswith("denoise_"):
+        return (
+            ["external cryoCARE", "TensorFlow"],
+            "Use repeated --gpu indices for the delegated runtime and verify actual device use.",
+            [],
+        )
+    return (["local CPU worker"], "No native GPU option for this mode.", [])
 
 
 class Tool(Record):
@@ -132,11 +232,14 @@ def discover(
         }
     task, product = TASKS[tool] if tool in TASKS else ("", "")
     program = executable(tool, mpi)
+    resources, limits, references = _hardware(tool, mpi)
     fields = []
     for key, (kind, default, coverage, unit) in _rows(tool, mode, mpi).items():
         if name is not None and name != key:
             continue
         summary = NOTES.get(key, key.replace("_", " ").replace("-", " "))
+        if tool == "refine" and key == "gpu" and not mpi:
+            summary = "Assign visible GPU indices to threads with commas inside the serial worker."
         if tool in PYTHON and key == "gpu":
             summary = "Repeat this option for each visible GPU."
         if tool == "tomo_subtomo" and key == "ctf":
@@ -153,15 +256,21 @@ def discover(
                 roles=[task],
                 summary=summary,
                 coverage=coverage,
-                evidence=["src/" + tools[tool].source, program + " --help"],
+                evidence=[
+                    "src/" + tools[tool].source,
+                    program + " --help",
+                    *references,
+                ],
                 engine=program,
                 units=unit,
                 dependencies=["chosen optimiser"] if mode == "resume" else [],
-                exclusions=[],
+                exclusions=_REFINEMENT_EXCLUSIONS.get(key, [])
+                if tool == "refine"
+                else [],
                 overrides=["inherited checkpoint"] if default == "OLD" else [],
                 products=[product],
-                resources=["MPI"] if mpi else ["local worker"],
-                limits="Subject to the selected representation, dependencies and processing profile.",
+                resources=resources,
+                limits=limits,
                 checks="Type and spelling. Check native effective values at the job boundary.",
                 support="Inventory only"
                 if coverage in ("excluded", "experimental", "undocumented")

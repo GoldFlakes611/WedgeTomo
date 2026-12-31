@@ -74,3 +74,59 @@ The pinned MCore offers `--perdevice`. The guide's historical `--perdevice_refin
 ## Independent controls
 
 Use small off-centre landmarks and non-sequential projections to verify the chosen centre convention, basis signs, Å-to-pixel scale, orientation, shift application and ordered dose. Keep the original ground truth outside the project. Reverse an axis, perturb a shift, omit irradiation from a middle exposure and exchange half IDs in separate controls. A wrong transform must exceed the predeclared tolerance. A duplicated particle cannot enter both halves. Reordering or subsetting must preserve each original half. Check native operations on fixtures separately from qualitative comparisons of tutorial maps.
+
+## Workstation preflight by step
+
+This is the planning screen on 31 December 2026. At the check the working filesystem had 846,458 MiB free, private scratch used 6,284 MiB, RAM available was 6,613 MiB, swap free was 2,047 MiB, and the one RTX 2080 had 7,147 MiB free. Memory pressure was zero. The Windows backing drive was unavailable for a separate reading. Check all accessible filesystems, pressure, CPU load and current reservations before **every** expensive step. Recheck during work. Keep at least 32 GiB disk free and leave over 1 GiB of RAM and VRAM for the system. Start no simultaneous GPU jobs. Disallow sustained swapping. Stop immediately on instability.
+
+The table gives **planning allowances**, in GiB, for peak additional job storage including scratch, host RAM and VRAM. These are conservative screening targets for the reduced work described, not measured peaks. A zero in the GPU column denotes CPU work. The series and the 32-particle starting sample are ceilings for this estimate. Re-estimate after a decision changes those inputs. For the first launch, compare the effective grid, process count, live project size, workspace cap, planned copies, available memory and thread limits to the row. **Ready** means the named inputs and programs are available for a bounded probe. **Conditional** needs the preceding result or the stated check. **Reduce** means the larger form is unsafe or cannot be budgeted reliably on this desktop. **Missing** identifies a separate dependency. No row authorizes a launch if actual headroom is smaller.
+
+Array sizes below use 4 bytes per float, 2 per half-precision value and 2²⁰ bytes per MiB. Add headers, tables, logs, FFT work buffers, staging and publication. Reserve room for at least one simultaneous fresh output and its working copy. Exclude already registered source bytes from *incremental* storage. Source staging that cannot be done read-only needs a fresh copy allowance. The two recipes run sequentially. Revisit cumulative storage before every new branch. Do not start a job that would exceed the current scratch ceiling.
+
+* For RELION, one full float frame is 217.27 MiB. A series of 41 averaged images at bin 2 is 2,227 MiB. At bin 4 it is 557 MiB. A full average and both halves triple this. The nominal tomogram at 400 × 400 × 200 is 122.1 MiB. Keep physical extent and sampling in view when changing motion binning and reconstruction binning.
+* For Warp one float frame is 89.91 MiB, and 41 averages take 3,686 MiB before half sums. A 10 Å reconstruction is about 50 MiB for approximately 348 × 474 × 79 voxels before native grid rounding. EMD-15854 is 216 MiB. A 326³ float M reference would be 132.2 MiB after resampling a 64 × 4 Å field. Multiple full-resolution projectors, per-particle buffers and copies can exceed the available GPU memory.
+* Let P be particles, F the number of visible frames per particle (upper bound 41), N the cropped box and B the working box. A float 2D stack costs 4PFN² bytes. A RELION pseudo-volume and its normal companion cost 4P[N³ + (N/2+1)N(2N)] bytes. At P=32, N=96 this is 46.1 MiB for stacks or 218.3 MiB for pseudo-volumes. At N=192 the figures are 184.5 and 1,737 MiB. Warp 16-bit stacks at N=64 cost at most 10.25 MiB. Check the actual layout of separate Warp CTF files. Keep concurrent writers isolated. For Fourier work, 24 float arrays at B=256 are 1.5 GiB and at B=512 are 12 GiB. These are sizing scenarios. A particular program can use a different number of arrays. Check FFT padding and doubled MPI follower allocations.
+
+| RELION chapter or group | Disk | RAM | GPU | Decision for the next operation |
+|---|---:|---:|---:|---|
+| Introduction and import | 0.5 | 1 | 0 | Ready to index one complete listed series in place. MDOC scale and delivered dose require explicit calibration |
+| Own motion | 18 | 5 | 0 | Reduce to one series and one movie worker, early binning with half sums. Check 8-frame working buffers before choosing bin 2 or 4. Avoid a second unbinned movie in memory |
+| CTFFIND4 | 3 | 3 | 0 | Conditional on corrected observations. One fit at a time with explicit sampling |
+| Tilt review | 0.5 | 1 | 0 | Conditional on fits and thumbnails. Keep full irradiation ledger |
+| IMOD alignment | 12 | 4.5 | 0 | Conditional on the headless build's own control. Limit one stack and binned working copies. Reduce before launch if several unbinned stacks are resident |
+| Tomogram and both halves | 5 | 5 | 0 | Conditional on calibrated aligned views. Operate sequentially with one thread. Do not reconstruct the unbinned field |
+| cryoCARE training | 5 | 4.5 | 5 | Reduce. 1,200 pairs of 72³ patches alone cost 3,417 MiB. Start with tens of smaller pairs and a bounded batch on a single device |
+| Prediction | 3 | 4 | 5 | Conditional on the trained archive, identical grids and explicit spatial tiling |
+| Spheres and alternative coordinate import | 0.5 | 1.5 | 0 | Conditional on annotations or supplied picks. Bound the first selection and retain all sources |
+| Initial extraction and re-extraction | 5 | 5 | 0 | Conditional on the tilt stack and visibility. One worker with stacks. Reduce B=512 before launch unless a smaller working set can be demonstrated |
+| Initial model | 3 | 3.5 | 4.5 | Conditional on extraction. Serial CUDA, uncombined experimental half IDs retained separately |
+| Particle reconstruction | 4 | 5 | 0 | Conditional on poses. One inner and outer worker, set accumulation memory explicitly |
+| Initial refinement | 5 | 5 | 5.5 | Conditional on independent halves. Three ranks, one thread per follower on the same GPU, small pool. Check actual two-follower demand |
+| Duplicate removal and class choice | 0.5 | 1 | 0 | Conditional on identities and calibrated positions. Write only revised membership and tables |
+| 3D classification | 5 | 4.5 | 5 | Conditional on reference, observations and number of classes. CUDA for eligible searches. CPU only with fixed alignment or rotation |
+| Mask and post-processing | 3 | 4 | 0 | Conditional on matched maps and grid. Use one worker and store FSC |
+| Higher-resolution refinement | 7 | 5 | 5.5 | Reduce working box, particle count or sampling resolution before unsafe padding. Keep independent halves |
+| Tomographic reference assembly | 0.5 | 1 | 0 | Conditional on two halves, mask, FSC and linked geometry. Reference the pixels in place |
+| CTF refinement and Bayesian polishing | 6 each | 5 | 0 | Conditional on a complete reference set. Reduce to one CPU thread, one series and a bounded box. Include motion and geometry updates |
+| Renewed extraction, refinement and post-processing | As above | As above | As above | Conditional on updated optics and motion. Recheck all three rows against the new grid and existing disk usage |
+| ModelAngelo handoff | 1 | 1 | 0 | Conditional on final map. Missing ModelAngelo runtime and weights for downstream inference. Do not allocate a GPU to an unresolved command |
+
+| Warp and M step | Disk | RAM | GPU | Decision for the next operation |
+|---|---:|---:|---:|---|
+| Gain, template and two settings profiles | 1 | 1.5 | 0 | Ready for registration with checked template, gain orientation and input associations |
+| Frame motion, CTF and halves | 26 | 5 | 5.5 | Reduce to one series, one GPU worker, one three-frame movie at a time. Avoid simultaneous full-series copies and assess FFT size before launch |
+| Quality cuts and tilt import | 1 | 1.5 | 0 | Conditional on processed frame metadata and intensity evidence |
+| Warp IMOD patch alignment | 6 | 4 | 4 | Conditional on Etomo control and 10 Å stack. GPU stages the stack, IMOD works on CPU |
+| Defocus hand and tilt CTF | 5 each | 5 | 5.5 | Conditional on fitted axes. Separate the GPU hand check from the metadata update. Recheck the binned tilt grid before the CTF fit |
+| Reconstruction | 4 | 5 | 5.5 | Conditional on tilt CTF and the effective 10 Å grid. Avoid simultaneous alternatives |
+| Template matching and hand determination | 4 | 5 | 5.5 | Conditional on map, subdivision and subvolume sizes. Reduce spatial work per batch before unsafe allocation. Check whether a second series is needed for hand evidence |
+| Threshold selection | 1 | 1.5 | 0 | Conditional on the score and candidate files. Retain selected and omitted identities |
+| Warp 2D export or separate 3D control | 5 | 5 | 5.5 | Conditional on original processing, matched coordinates and box 64. Isolate each output. Check actual missing tilts |
+| RELION refinement and mask | 5 and 1 | 4 and 2 | 5 and 0 | Conditional on the exported set, seed, O symmetry and two populated halves. Three refine ranks on one GPU, then CPU mask |
+| Population, source, species | 4 | 4 | 4 | Conditional on Warp state and matched RELION products. Population and source metadata use CPU. Recheck device use for species map preparation |
+| MCore import and each subsequent reconstruction | 8 | 5 | 5.5 | Conditional on resolvable species. Probe at zero iterations first. Reduce reference sampling explicitly if full-resolution projector sizes are unsafe |
+| Defocus search, warp and pose stages, reference updates | 8 each | 5 | 5.5 | Reduce to one worker and a bounded particle batch. Recheck map size, fitted resolution and restart state after every stage |
+| Stage angles, magnification and aberrations | 8 each | 5 | 5.5 | Conditional on converged usable inputs. Check the updated frequency range before allocating the next stage |
+| Item and frame weights | 3 each | 3 | 0 | Conditional on source diagnostics and meaningful sample count. Apply the MCore budget separately after each weight estimate |
+| Temporal resampling and final MCore | 1 and 8 | 2 and 5 | 0 and 5.5 | Conditional on a valid species and two trajectory samples. Re-evaluate image storage and batch memory before final refinement |
+| Return to RELION | As above | As above | As above | Conditional on invertible, verified mappings. Budget Warp re-extraction and RELION consumption separately |

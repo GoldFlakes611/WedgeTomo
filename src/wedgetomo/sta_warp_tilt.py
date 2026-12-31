@@ -71,11 +71,21 @@ class Reconstruct(Record):
     keep_full_voxels: bool = False
 
 
-def source(state: w.State, *, images: bool = False, aligned: bool = True) -> list[str]:
+def source(
+    state: w.State,
+    *,
+    images: bool = False,
+    aligned: bool = True,
+    first_average: bool = False,
+) -> list[str]:
     files = [w.TILT, state.tomostar]
     if images:
         # LoadMovieData opens the first raw header to scale the averages.
         files.append(state.order[0])
+    elif first_average:
+        # LoadMovieSizes reads the detector grid from the first TOMOSTAR
+        # average, even when the matcher only uses pixels from the volume.
+        files.append(w.frame_paths(state.order[0], image=True)[1])
     if aligned:
         files.append(state.xml)
     if state.acquisition.gain:

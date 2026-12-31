@@ -149,7 +149,7 @@ def match(root: Path, c: Recipe, state: w.State, spec: Match) -> sta_jobs.Step:
     require(
         spec.diameter_A <= min(shape) * pitch, "template diameter exceeds the tomogram"
     )
-    files = [*sta_warp_tilt.source(state), state.map]
+    files = [*sta_warp_tilt.source(state, first_average=True), state.map]
     # The native command derives its output suffix from the template filename.
     template = "templates/reference.mrc"
     suffix = "reference_flipx" if spec.flip_x else "reference"

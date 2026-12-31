@@ -202,6 +202,16 @@ def test_warp_fractions_angles_and_output_sampling(tmp_path):
     assert sta_warp_tilt.dimensions((4400, 6000, 1000), 0.7894, 10.0) == (348, 474, 78)
 
 
+def test_matcher_requires_the_first_tomostar_detector_header(tmp_path):
+    state = fixture(tmp_path)
+    state = state.model_copy(update={"order": state.order[::-1]})
+    first = "proc/average/TS_1_002.mrc"
+    match = sta_warp_tilt.source(state, first_average=True)
+    assert [n for n in match if n.startswith("proc/average/")] == [first]
+    assert first not in sta_warp_tilt.source(state)
+    assert set(match) <= set(sta_warp_tilt.source(state, images=True))
+
+
 def test_warp_integer_tilt_cutoff():
     default = sta_warp_frames.Import(reason="keep the full exposure series")
     saved = sta_warp_frames.Import.model_validate_json(default.model_dump_json())

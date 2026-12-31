@@ -1,0 +1,600 @@
+{
+  "series": "TS_1",
+  "steps": {
+    "settings": {
+      "operation": "warp-settings",
+      "pins": {},
+      "timeout_s": 600,
+      "settings": {
+        "acquisition": {
+          "mdoc": {
+            "path": "10491/data/tiltseries/mdoc/TS_1.mrc.mdoc",
+            "sha256": "bff3987f8089877edd1b2b34869bc0f5b0951ce94e236190171dfc2d852ef41d"
+          },
+          "movies": [
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00041_-40.0_Jul31_11.05.12.tif",
+              "sha256": "ec8e183bbeb4a61493a1b81378e39e6b857cb7db1b5132be3d24419983e993a6"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00040_-38.0_Jul31_11.04.30.tif",
+              "sha256": "cb45e0117812548222f527745697396b5cec12c916c8f4bcc7acac89c4914191"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00037_-36.0_Jul31_11.02.04.tif",
+              "sha256": "fe2b1175961aa26c3881cc00aaff8e6bb7dec78745647b398a36e17909ed5c00"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00036_-34.0_Jul31_11.01.23.tif",
+              "sha256": "50793be99c3564cdf6f567a72e9917f0e61c5452a4ba24aa6b439baafc4dead9"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00033_-32.0_Jul31_10.59.02.tif",
+              "sha256": "ff675801504d5640445a4faa4e5afb46b2cb47503001a4817f56d8b4e3db0c24"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00032_-30.0_Jul31_10.58.12.tif",
+              "sha256": "d1a3b9e896a10f04735fe6a32344cd623aa8bc642a5a5e817149dce3ac7dbfa8"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00029_-28.0_Jul31_10.56.01.tif",
+              "sha256": "bafbd5092ffb043161fb1dec3857e586fba385afd45236e5df75d73cc67e11b6"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00028_-26.0_Jul31_10.55.20.tif",
+              "sha256": "7c3d4d6bdcd305293d17ecb8542b57c390de66438ecbee08d00eed42e43a1265"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00025_-24.0_Jul31_10.53.10.tif",
+              "sha256": "8ce39dc89b8f2f0438465c738a5e928f6d1254fb9c69bace3020ae8a1292ab91"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00024_-22.0_Jul31_10.52.29.tif",
+              "sha256": "5f8ea18ab3c0057ebde0d87e301c26f87c189bdbee60289065dff108be0f4f8f"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00021_-20.0_Jul31_10.50.20.tif",
+              "sha256": "a5555996f185473a21e6c6454c54141e580df23c13cbc9c3b744bca6ac35ba84"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00020_-18.0_Jul31_10.49.38.tif",
+              "sha256": "21cf0270c874910d6096ab0617d86a3ddb2060d148650713dc8615c92cb8acee"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00017_-16.0_Jul31_10.47.29.tif",
+              "sha256": "e229d5a1d50bfd97d79c211e0fca533e9df48994a027ad8d3adb779b0956d07c"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00016_-14.0_Jul31_10.46.47.tif",
+              "sha256": "4ffa0f7b0105c1a9c8ada2d21758899d5093b79682f643cc872befd5d7696a40"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00013_-12.0_Jul31_10.44.21.tif",
+              "sha256": "a8cb634cbe6cb41d7ee02e102d7af6a18b3a5c62ea5b89ac843454fccd12bd27"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00012_-10.0_Jul31_10.43.39.tif",
+              "sha256": "9600a22627de49a08d4810fe24ed6d11fa640421d37a70430778e67460480bed"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00009_-8.0_Jul31_10.41.34.tif",
+              "sha256": "2ee658bb3f3d3f5661e8cfd4e81984d1f70833ece05a29287f232aa5e3ea8f3a"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00008_-6.0_Jul31_10.40.51.tif",
+              "sha256": "bd154434f0c856276c298c608595b8659151aefec7fe02a11b23ae40b7222c9a"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00005_-4.0_Jul31_10.38.47.tif",
+              "sha256": "45b5a5ef9a8556c73f03c585a6a391615332437896f627cd81e89bea564c52ad"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00004_-2.0_Jul31_10.38.06.tif",
+              "sha256": "47e441b66b4c56237b42a5a37add63a6864d6cf3ef7ccd6759953d7f78eb2c97"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00001_-0.0_Jul31_10.36.03.tif",
+              "sha256": "fa5ae46ea90e0ec9f78740d96428b082b229b66feebaadd95f3d2c6654e5c9a8"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00002_2.0_Jul31_10.36.43.tif",
+              "sha256": "31221d568c8f470dd7fe60340872b4ffaca61919ce4fd9bde19927a549f08d54"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00003_4.0_Jul31_10.37.23.tif",
+              "sha256": "709f6638113e06e33b13e0e5dd984195a2002a4e965735fa928f00a2f88f266b"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00006_6.0_Jul31_10.39.28.tif",
+              "sha256": "bf570ee1fbed42d448429575d3d9d21a54bd1ae55b3a6d8944efc075f1fb58ba"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00007_8.0_Jul31_10.40.08.tif",
+              "sha256": "4ee3ed1e694e75402929ede3643286867dfef3451e867667fe3d2c33393b8445"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00010_10.0_Jul31_10.42.16.tif",
+              "sha256": "0bde2c1e2bbf038a897e8f0b6fd21bc6b1d6d5da356d8ded24833fbdd08d284b"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00011_12.0_Jul31_10.42.56.tif",
+              "sha256": "d74c592515be7b923369eca2741370697ac868857df55f17a4bba8b2d221e71b"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00014_14.0_Jul31_10.45.03.tif",
+              "sha256": "f77ef421a26da16d2027d539733aa1e5fde7d460a10a7c180882a314709c91fa"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00015_16.0_Jul31_10.45.51.tif",
+              "sha256": "0efbd77dde32d11814e25dcfc7bc8238f0314e1d75b28e60f726c01656a7c50e"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00018_18.0_Jul31_10.48.13.tif",
+              "sha256": "5b539637e1b5fa560a3e3ed3618d7931140d4929511dc1a6b57a780ea39eb523"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00019_20.0_Jul31_10.48.53.tif",
+              "sha256": "8a806c359d1bbb5c56a163ce766f8bb70ddfebcf34de5f6f6484994868ee4b3e"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00022_22.0_Jul31_10.51.04.tif",
+              "sha256": "fc6e28aa833179f5a578f8c70c2a6e56c93aa560a354b82619f41723dbb11f1e"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00023_24.0_Jul31_10.51.44.tif",
+              "sha256": "37e6aa8e054e18fcef1e33e38558198d9488de29e6d965371a487b86ae8dd905"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00026_26.0_Jul31_10.53.54.tif",
+              "sha256": "91165084702a5b5817912adf7c385122ad364a6205011c609d81af4b4e620ec2"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00027_28.0_Jul31_10.54.34.tif",
+              "sha256": "cca123578628274e3abff589468611f9bdd5248405637e60ee0fd6e8cd9e6522"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00030_30.0_Jul31_10.56.46.tif",
+              "sha256": "67cf41c60f2e1f9d2b4c07a1470208dea37fdb3fb3018cc09a86fe3a97d9dfe9"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00031_32.0_Jul31_10.57.26.tif",
+              "sha256": "fd22ef799ac431400d53dc88364a7589c0f769e9d691cfb2eaa1997667db7557"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00034_34.0_Jul31_10.59.47.tif",
+              "sha256": "8057df044c2db96454025587e45b4668c75d0c388fb248fcb9566378ff9bea96"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00035_36.0_Jul31_11.00.36.tif",
+              "sha256": "d87184801c4f62c682059cbd6dc26321a7cc0029f2b067b280383b534cee6832"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00038_38.0_Jul31_11.03.02.tif",
+              "sha256": "ed876d3065bf843d51a37da953d187eb078839fcdddf14a006e4448f006b2c56"
+            },
+            {
+              "path": "10491/data/tiltseries/data/2Dvs3D_53-1_00039_40.0_Jul31_11.03.42.tif",
+              "sha256": "c5faa5d9feb9e95777ea4de60e748bd7333b87d61284d55a56567c43af9c5395"
+            }
+          ],
+          "gain": {
+            "path": "10491/data/gain_ref.mrc",
+            "sha256": "d6acc3831c93bd2bf9a7f3c4bb240ff6c18e204f98816e7dd4a1187f042fda5f"
+          },
+          "gain_flip_y": true,
+          "calibration": {
+            "pitch_A": 0.7894,
+            "axis_deg": -85.6,
+            "dose_e_A2": 2.64,
+            "voltage_kV": 300.0,
+            "spherical_aberration_mm": 2.7,
+            "amplitude_contrast": 0.07,
+            "defocus_hand": null,
+            "evidence": "WarpTools tutorial and MDOC, Warp MotionCTFFrameseries.cs 0.07 default. Align start -85.6 degrees. Header reports -93.5 degrees."
+          }
+        },
+        "grid_xyz": [
+          4400,
+          6000,
+          1000
+        ],
+        "bin_times": 0.0
+      }
+    },
+    "frame-motion": {
+      "operation": "warp-frames",
+      "pins": {
+        "series": "settings"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "motion_grid": [
+          1,
+          1,
+          3
+        ],
+        "ctf_grid": [
+          2,
+          2,
+          1
+        ],
+        "motion_low_A": 500.0,
+        "motion_high_A": 10.0,
+        "motion_bfactor_A2": -500.0,
+        "window": 512,
+        "low_A": 30.0,
+        "high_A": 7.0,
+        "min_defocus_um": 0.5,
+        "max_defocus_um": 8.0,
+        "fit_phase": false,
+        "use_sum": true
+      }
+    },
+    "quality": {
+      "operation": "warp-quality",
+      "pins": {
+        "series": "frame-motion"
+      },
+      "timeout_s": 400,
+      "settings": {
+        "histograms": true
+      }
+    },
+    "import": {
+      "operation": "warp-import",
+      "pins": {
+        "series": "quality"
+      },
+      "timeout_s": 500,
+      "settings": {
+        "reason": "Keep all 41 TS_1 views after checking signal, motion and fits against the reviewed sweep. Preserve MDOC tilt signs and pre-exposure.",
+        "excluded": {},
+        "min_intensity": 0.3,
+        "max_tilt_deg": 90,
+        "dont_invert": true,
+        "axis_override_deg": null
+      }
+    },
+    "align": {
+      "operation": "warp-align",
+      "pins": {
+        "series": "import"
+      },
+      "timeout_s": 700,
+      "settings": {
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "pitch_A": 10.0,
+        "patch_size_A": 500.0,
+        "initial_axis_deg": -85.6,
+        "min_fov": 0.0
+      }
+    },
+    "hand-check": {
+      "operation": "warp-check-hand",
+      "pins": {
+        "series": "align"
+      },
+      "timeout_s": 300,
+      "settings": {}
+    },
+    "hand": {
+      "operation": "warp-hand",
+      "pins": {
+        "series": "hand-check"
+      },
+      "timeout_s": 380,
+      "settings": {
+        "flip": false,
+        "reason": "Positive defocus gradients under both Y conventions. Keep the measured sign. Specimen hand remains unknown."
+      }
+    },
+    "ctf": {
+      "operation": "warp-ctf",
+      "pins": {
+        "series": "hand"
+      },
+      "timeout_s": 700,
+      "settings": {
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "bin_times": 1,
+        "low_A": 30.0,
+        "high_A": 7.0,
+        "min_defocus_um": 0.5,
+        "max_defocus_um": 8.0,
+        "window": 512,
+        "fit_phase": false
+      }
+    },
+    "recon": {
+      "operation": "warp-reconstruct",
+      "pins": {
+        "series": "ctf"
+      },
+      "timeout_s": 900,
+      "settings": {
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "pitch_A": 10.0,
+        "subvolume_size": 32,
+        "subvolume_padding": 3,
+        "invert": true,
+        "normalize": true,
+        "keep_full_voxels": false
+      }
+    },
+    "template": {
+      "operation": "map-import",
+      "pins": {},
+      "timeout_s": 440,
+      "settings": {
+        "sha256": "98f2697f38a5ba6b0b51e0682823ba14e12bee1a1e5401fcb8b579788f752a09",
+        "registration": {
+          "role": "template",
+          "source": "https://files.rcsb.org/pub/emdb/structures/EMD-15854/map/emd_15854.map.gz",
+          "frame": "EMD-15854",
+          "hand": "positive",
+          "origin": "centered",
+          "sampling_A": null,
+          "declared_symmetry": "O",
+          "applied_symmetry": null,
+          "half_group": null,
+          "half": null,
+          "evidence": "EMD-15854 as distributed in the pinned WarpTools guide, apoferritin. Original EMDB XYZ header, centered template, original hand as reference. Compare X flip at match time. No imposed symmetry during import."
+        },
+        "retain": true
+      }
+    },
+    "match": {
+      "operation": "warp-match",
+      "pins": {
+        "series": "recon",
+        "template": "template"
+      },
+      "timeout_s": 2000,
+      "settings": {
+        "population": "apoferritin",
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "diameter_A": 130,
+        "symmetry": "O",
+        "flip_x": false,
+        "subdivisions": 3,
+        "whiten": true,
+        "peaks": 2000
+      }
+    },
+    "flip": {
+      "operation": "warp-match",
+      "pins": {
+        "series": "recon",
+        "template": "template"
+      },
+      "timeout_s": 2000,
+      "settings": {
+        "population": "apoferritin",
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "diameter_A": 130,
+        "symmetry": "O",
+        "flip_x": true,
+        "subdivisions": 3,
+        "whiten": true,
+        "peaks": 2000
+      }
+    },
+    "threshold": {
+      "operation": "warp-threshold",
+      "pins": {
+        "series": "recon",
+        "original": "match",
+        "flipped": "flip"
+      },
+      "timeout_s": 360,
+      "settings": {
+        "minimum": 3.0,
+        "reason": "Retain the higher top-20 mean on the matched pair of searches and apply the guide score cutoff of 3."
+      }
+    },
+    "halves": {
+      "operation": "select",
+      "pins": {
+        "particles": "threshold"
+      },
+      "timeout_s": 420,
+      "settings": {
+        "reason": "Split the distinct observed centres before extraction using PCG64 seed 70491, alternate the permutation of sorted physical XYZ. Keep both assignments fixed through refinement and M.",
+        "ids": null,
+        "classes": null,
+        "poses": {},
+        "labels": {},
+        "distance_A": null,
+        "precedence": [],
+        "inherit_orientation": false
+      }
+    },
+    "extract": {
+      "operation": "warp-extract",
+      "pins": {
+        "series": "recon",
+        "particles": "halves"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "representation": "warp-stack2d",
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5632
+        },
+        "box": 64,
+        "pitch_A": 4.0,
+        "diameter_A": 130,
+        "max_missing_tilts": 5,
+        "normalize": true,
+        "premultiply": true,
+        "normalize_3d": true,
+        "existing": null
+      }
+    },
+    "sphere": {
+      "operation": "map-sphere",
+      "pins": {},
+      "timeout_s": 180,
+      "settings": {
+        "frame": "apoferritin",
+        "box": 64,
+        "pixel_A": 4.0,
+        "diameter_A": 130.0
+      }
+    },
+    "seed": {
+      "operation": "map-prepare",
+      "pins": {
+        "map": "sphere"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "Warp tutorial 60 Å low-pass for the initial spherical reference",
+        "name": null,
+        "tool": "image_handler",
+        "values": {
+          "lowpass": 60.0
+        },
+        "requested_symmetry": "O"
+      }
+    },
+    "orient": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "extract",
+        "reference": "seed"
+      },
+      "timeout_s": 2400,
+      "settings": {
+        "iterations": 7,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0,
+          "pad": 2,
+          "random_seed": 77103,
+          "ini_high": 40,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 2,
+          "auto_local_healpix_order": 4,
+          "offset_range": 5.0,
+          "offset_step": 2.0,
+          "low_resol_join_halves": 40.0,
+          "norm": true,
+          "scale": true
+        },
+        "mode": "auto",
+        "diameter_A": 130.0,
+        "symmetry": "O",
+        "classes": 1,
+        "names": {},
+        "align": null
+      }
+    },
+    "fit": {
+      "operation": "relion-continue",
+      "pins": {
+        "checkpoint": "orient"
+      },
+      "timeout_s": 1500,
+      "settings": {
+        "iterations": 8,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0
+        },
+        "checkpoint": "run_it007_optimiser.star",
+        "force_converge": true
+      }
+    },
+    "binary": {
+      "operation": "map-prepare",
+      "pins": {
+        "map": "fit"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "Binary Warp tutorial input to M, expansion and softening left for M",
+        "name": "run_class001.mrc",
+        "tool": "mask_create",
+        "values": {
+          "ini_threshold": 0.04
+        },
+        "requested_symmetry": "O"
+      }
+    }
+  }
+}

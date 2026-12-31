@@ -1,0 +1,1276 @@
+{
+  "series": "TS_01",
+  "steps": {
+    "import": {
+      "operation": "relion-import",
+      "pins": {},
+      "timeout_s": 300,
+      "settings": {
+        "mdoc": {
+          "path": "10164/data/mdoc-files/TS_01.mrc.mdoc",
+          "sha256": "6aafd7bf079bf3e0dd342095f92991a1a1c3faf01c2f0692188eed303b3e2959"
+        },
+        "movies": [
+          {
+            "path": "10164/data/frames/TS_01_000_0.0.mrc",
+            "sha256": "117c303163480aa6bd3a1c1298c5635486dd077babce770dfcaf4ca944245039"
+          },
+          {
+            "path": "10164/data/frames/TS_01_001_3.0.mrc",
+            "sha256": "aa3d6e4da6b1f05567613c1bfaff39c916aa20d64e88e4458037033e4cf87852"
+          },
+          {
+            "path": "10164/data/frames/TS_01_002_-3.0.mrc",
+            "sha256": "a4fa856864106186b9f8913037d71f041360218c2390afe53a465c7f75f1edbd"
+          },
+          {
+            "path": "10164/data/frames/TS_01_003_-6.0.mrc",
+            "sha256": "2de0ac2b8a9a380929a83ffd6a97611e5f8d443e9bae8e4ae2ffe1565f66c6a5"
+          },
+          {
+            "path": "10164/data/frames/TS_01_004_6.0.mrc",
+            "sha256": "d50fc401ccbbd9543b772f40a49f06999962be805aa06ae0ccaa52725c92d9b8"
+          },
+          {
+            "path": "10164/data/frames/TS_01_005_9.0.mrc",
+            "sha256": "55d64ca9d0c8cee88d8f5d39fc33571dd63792f1fc162d894a76a12856bc8a5d"
+          },
+          {
+            "path": "10164/data/frames/TS_01_006_-9.0.mrc",
+            "sha256": "2285ef0c00413298b5f293a3c4cdc4acd3134b053f51dc7bcd6da7b02d9899ea"
+          },
+          {
+            "path": "10164/data/frames/TS_01_007_-12.0.mrc",
+            "sha256": "86c4fc1feb918cd417a5aea915e262d8a93d48781b6a905b0de2a0b54a1a0ed9"
+          },
+          {
+            "path": "10164/data/frames/TS_01_008_12.0.mrc",
+            "sha256": "a1bfeaf74bd16cdeb34c49da0a817bcd4f5906fa367c85146308f3e6313b33ac"
+          },
+          {
+            "path": "10164/data/frames/TS_01_009_15.0.mrc",
+            "sha256": "30ed462a14aab98aec330c5588ef9454388c88ef72759745f39ca9d9afa883c9"
+          },
+          {
+            "path": "10164/data/frames/TS_01_010_-15.0.mrc",
+            "sha256": "0e6de42283302c30c2084008b504bcde4bbef210b0ebda8e0163ebc835859658"
+          },
+          {
+            "path": "10164/data/frames/TS_01_011_-18.0.mrc",
+            "sha256": "a0d18d5a157bbd148d699d817889b360d757fc0dd398cb943fe91a451c2d3b43"
+          },
+          {
+            "path": "10164/data/frames/TS_01_012_18.0.mrc",
+            "sha256": "c21f6ff6a24e24169087bb884abf935a520f2bad809e482bfea8fd0eb7725bb1"
+          },
+          {
+            "path": "10164/data/frames/TS_01_013_21.0.mrc",
+            "sha256": "044f0b18da63f6fb1822481205e074fed2fa7dda0a29e197673cfbd77b25ff76"
+          },
+          {
+            "path": "10164/data/frames/TS_01_014_-21.0.mrc",
+            "sha256": "4334e0631199f9de3fc8c9e9428eeaa698d7a1edb0f7731f656ef3d3456e30de"
+          },
+          {
+            "path": "10164/data/frames/TS_01_015_-24.0.mrc",
+            "sha256": "4b0417a06e886d7bca39edf7f42736513829d0aa2221dc71f259a85c3a2f3f37"
+          },
+          {
+            "path": "10164/data/frames/TS_01_016_24.0.mrc",
+            "sha256": "5a776d66acda450ff7495970d0f58a0ed7142f68859f1fb11b9de772b1f6d725"
+          },
+          {
+            "path": "10164/data/frames/TS_01_017_27.0.mrc",
+            "sha256": "84592897f8d51f1200f65c5185dd6f6016b11cffe689bdc6f962e14864f4d653"
+          },
+          {
+            "path": "10164/data/frames/TS_01_018_-27.0.mrc",
+            "sha256": "628021c4d211253f039e7e8187641c26c79893a22ce4faaab813aed0b31132b6"
+          },
+          {
+            "path": "10164/data/frames/TS_01_019_-30.0.mrc",
+            "sha256": "9ebd9b98e7ca64fb7042d1d192ff149f845b7656dd953991d75fad4e8b8869bb"
+          },
+          {
+            "path": "10164/data/frames/TS_01_020_30.0.mrc",
+            "sha256": "e6780acb0df21aae077fb9a5fdaf80a1553cd0fb4a339482aa59799b2642029d"
+          },
+          {
+            "path": "10164/data/frames/TS_01_021_33.0.mrc",
+            "sha256": "1709cc7ce9024327a24216a14c1ca1e39c2f11b61749d41c50748f4f66fb6303"
+          },
+          {
+            "path": "10164/data/frames/TS_01_022_-33.0.mrc",
+            "sha256": "c1585ce8241cca48f2afd4f7cb7dc8bcd51cf95f766e13480af9b8f8dd68a00f"
+          },
+          {
+            "path": "10164/data/frames/TS_01_023_-36.0.mrc",
+            "sha256": "966d8cd7a9dceae06ca575668110295b01742d36d0451b714e9fc613159c5c1b"
+          },
+          {
+            "path": "10164/data/frames/TS_01_024_36.0.mrc",
+            "sha256": "524cf1655ca74f8012734eae24baa276201b8b841391566b8c6caa8786352ec4"
+          },
+          {
+            "path": "10164/data/frames/TS_01_025_39.0.mrc",
+            "sha256": "d7172445bb10813f92a07cc277bf47d8361d6e9f2192b62018faaff133fe3673"
+          },
+          {
+            "path": "10164/data/frames/TS_01_026_-39.0.mrc",
+            "sha256": "81961705be37552c8a77a03d89dd81b70f79e47d313c7c43b8e66740c71512fa"
+          },
+          {
+            "path": "10164/data/frames/TS_01_027_-42.0.mrc",
+            "sha256": "c9f00beb25d586e4f46adebee295674132a37d69e58507f628d2f50ca0b356ed"
+          },
+          {
+            "path": "10164/data/frames/TS_01_028_42.0.mrc",
+            "sha256": "45516ce6b826bfceb3f2975bb274cee8842543146d60da9fe99962703df15c4d"
+          },
+          {
+            "path": "10164/data/frames/TS_01_029_45.0.mrc",
+            "sha256": "76ef934430a68b0047c506c5b550a000973aab0d0c539440078bd71ec2469107"
+          },
+          {
+            "path": "10164/data/frames/TS_01_030_-45.0.mrc",
+            "sha256": "3becac9ae1afadd8fc5d03448953d154767dd6991604d12a17445c968c476314"
+          },
+          {
+            "path": "10164/data/frames/TS_01_031_-48.0.mrc",
+            "sha256": "3fb29c4507564e683e67ba5c67de2c04573b7637dced2e3ea364f74f0d4299b6"
+          },
+          {
+            "path": "10164/data/frames/TS_01_032_48.0.mrc",
+            "sha256": "bc2164a32461ee5e12a42ac669dc7440274d0bcdd4abee68ebe83a98eda0b53b"
+          },
+          {
+            "path": "10164/data/frames/TS_01_033_51.0.mrc",
+            "sha256": "94ae0429eb82cc985e6035519c2642b89b1f743c703e61ff13b0158b2652d390"
+          },
+          {
+            "path": "10164/data/frames/TS_01_034_-51.0.mrc",
+            "sha256": "b6edaa9a5f5d9a44cf464b9318e6544ec230cb6b75a72f1253d4c9c5c0a4499e"
+          },
+          {
+            "path": "10164/data/frames/TS_01_035_-54.0.mrc",
+            "sha256": "427ed3898d26f29bfaefefdfc229ea2472a5cd764ff8c18aac00c43f5229c1bf"
+          },
+          {
+            "path": "10164/data/frames/TS_01_036_54.0.mrc",
+            "sha256": "e6906715a75d97e035d51c678e91f5bd15902c49f2ab416b351630067ca42e3b"
+          },
+          {
+            "path": "10164/data/frames/TS_01_037_57.0.mrc",
+            "sha256": "b38072f095d5e01ec2fe2d356b0e2d0933e8f657f7d2856ceea7dd176f6b5c29"
+          },
+          {
+            "path": "10164/data/frames/TS_01_038_-57.0.mrc",
+            "sha256": "37236b31580f9af2a5042a7e6bead8bbc822ee2d9e3481fb51d9e13494143dcb"
+          },
+          {
+            "path": "10164/data/frames/TS_01_039_-60.0.mrc",
+            "sha256": "9d6b1311e653535384de635e9600a4112381addd406613761bdd539f79b9641e"
+          },
+          {
+            "path": "10164/data/frames/TS_01_040_60.0.mrc",
+            "sha256": "52ecb9325fb6ccae05ef804260fca672d9ec3595f33a57b3baae50e52d3bc5a3"
+          }
+        ],
+        "gain": null,
+        "gain_flip_y": false,
+        "calibration": {
+          "pitch_A": 0.675,
+          "axis_deg": 85.0,
+          "dose_e_A2": 3.0,
+          "voltage_kV": 300.0,
+          "spherical_aberration_mm": 2.7,
+          "amplitude_contrast": 0.1,
+          "defocus_hand": -1,
+          "evidence": "7A pinned acquisition tutorial and MDOC, reported header separately retained"
+        }
+      }
+    },
+    "motion": {
+      "operation": "relion-motion",
+      "pins": {
+        "series": "import"
+      },
+      "timeout_s": 3600,
+      "settings": {
+        "bfactor": 150.0,
+        "patch_x": 1,
+        "patch_y": 1,
+        "first_frame_sum": 1,
+        "last_frame_sum": -1,
+        "group_frames": 1,
+        "bin_factor": 2,
+        "no_early_binning": false,
+        "dose_weighting": false,
+        "save_noDW": false,
+        "even_odd_split": true,
+        "grouping_for_ps": 4,
+        "ps_size": 512,
+        "max_iter": 5,
+        "ccf_downsample": 0.0,
+        "skip_defect": false,
+        "dose_motionstats_cutoff": 4.0,
+        "preexposure": 0.0
+      }
+    },
+    "ctf": {
+      "operation": "relion-ctf",
+      "pins": {
+        "series": "motion"
+      },
+      "timeout_s": 600,
+      "settings": {
+        "use_given_ps": true,
+        "Box": 512,
+        "ResMin": 50.0,
+        "ResMax": 5.0,
+        "dFMin": 5000.0,
+        "dFMax": 50000.0,
+        "FStep": 500.0,
+        "dAst": 100.0,
+        "localsearch_nominal_defocus": 10000.0,
+        "exp_factor_dose": 100.0,
+        "fast_search": true
+      }
+    },
+    "review": {
+      "operation": "tilt-selection",
+      "pins": {
+        "series": "ctf"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "Replay the review of the 41 TS_01 exposures. Retain the final +60° view and the dose of the excluded exposure.",
+        "excluded": {
+          "frames/TS_01_039_-60.0.mrc": "Blocked field with line artefacts in panel 39. The even sum is empty, so discard this fit."
+        }
+      }
+    },
+    "sample": {
+      "operation": "relion-sample",
+      "pins": {
+        "series": "review"
+      },
+      "timeout_s": 900,
+      "settings": {
+        "reason": "Limit memory for split reconstructions and particle extraction on the 7.7 GiB host. Continue with the centered 2.70 A derivative and retain the original 1.35 A views.",
+        "factor": 2,
+        "filter": "rectangular-strict-nyquist"
+      }
+    },
+    "align": {
+      "operation": "relion-align",
+      "pins": {
+        "series": "sample"
+      },
+      "timeout_s": 900,
+      "settings": {
+        "diameter_nm": 10.0,
+        "prealignment_bin": 4
+      }
+    },
+    "recon": {
+      "operation": "relion-reconstruct",
+      "pins": {
+        "series": "align"
+      },
+      "timeout_s": 900,
+      "settings": {
+        "width": 2000,
+        "height": 2000,
+        "depth": 1000,
+        "pitch_A": 10.0,
+        "parameters": {}
+      }
+    },
+    "train": {
+      "operation": "denoise-train",
+      "pins": {
+        "series": "recon"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "number_training_subvolumes": 64,
+        "subvolume_sidelength": 64,
+        "epochs": 5,
+        "steps_per_epoch": 24,
+        "batch_size": 1,
+        "depth": 2,
+        "first_filters": 16,
+        "learning_rate": 0.0004,
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5120
+        }
+      }
+    },
+    "predict": {
+      "operation": "denoise-predict",
+      "pins": {
+        "series": "train"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "tiles_zyx": [
+          4,
+          6,
+          6
+        ],
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5120
+        }
+      }
+    },
+    "spheres": {
+      "operation": "spheres",
+      "pins": {
+        "series": "predict"
+      },
+      "timeout_s": 480,
+      "settings": {
+        "display": "Predict/tomograms/rec_TS_01.mrc",
+        "population": "VLP-CA",
+        "reason": "Four closed shells on sections 135 through 205, confirmed in split views. Ruler measurements at the inner dense contour. Assign whole upper and lower shells to separate halves, preserve all poses before subsampling.",
+        "spacing_A": 60.0,
+        "spheres": [
+          {
+            "id": "upper-left",
+            "center_xyz": [
+              110.0,
+              170.0,
+              140.0
+            ],
+            "radius_px": 42.0,
+            "half": 1
+          },
+          {
+            "id": "lower-left",
+            "center_xyz": [
+              215.5,
+              303.5,
+              178.0
+            ],
+            "radius_px": 42.0,
+            "half": 2
+          },
+          {
+            "id": "lower-right",
+            "center_xyz": [
+              367.0,
+              270.0,
+              175.0
+            ],
+            "radius_px": 42.0,
+            "half": 2
+          },
+          {
+            "id": "upper-centre",
+            "center_xyz": [
+              246.0,
+              142.5,
+              188.0
+            ],
+            "radius_px": 38.5,
+            "half": 1
+          }
+        ]
+      }
+    },
+    "subset": {
+      "operation": "select",
+      "pins": {
+        "particles": "spheres"
+      },
+      "timeout_s": 360,
+      "settings": {
+        "reason": "One series on a small workstation. Use 32 farthest-spaced native centres per reviewed shell. Start near positive Z among the best covered points, require >=30 visible tilts, preserve whole-shell halves.",
+        "classes": null,
+        "poses": {},
+        "labels": {},
+        "halves": {},
+        "distance_A": null,
+        "precedence": [],
+        "inherit_orientation": false
+      }
+    },
+    "extract": {
+      "operation": "relion-extract",
+      "pins": {
+        "series": "recon",
+        "particles": "subset"
+      },
+      "timeout_s": 900,
+      "settings": {
+        "representation": "relion-stack2d",
+        "box": 192,
+        "crop": 96,
+        "binning": 3.0,
+        "min_frames": 30,
+        "max_dose": -1.0,
+        "options": {},
+        "threads": 1,
+        "ranks": 1
+      }
+    },
+    "model-selection": {
+      "operation": "select",
+      "pins": {
+        "particles": "extract"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "First 16 lexical particle IDs per half for a bounded gradient fit. Keep all 128 on the separate posed branch.",
+        "classes": null,
+        "poses": {},
+        "labels": {},
+        "halves": {},
+        "distance_A": null,
+        "precedence": [],
+        "inherit_orientation": false
+      }
+    },
+    "initial": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "extract",
+        "particles": "model-selection"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "iterations": 6,
+        "ranks": 1,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 4096
+        },
+        "options": {
+          "free_gpu_memory": 4200.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "grad_ini_subset": 6,
+          "grad_fin_subset": 10,
+          "grad_write_iter": 6,
+          "sigma_tilt": 10.0,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 1,
+          "offset_range": 2.0,
+          "offset_step": 2.0,
+          "auto_sampling": true,
+          "tau2_fudge": 4.0
+        },
+        "mode": "initial",
+        "diameter_A": 500.0,
+        "symmetry": "C6",
+        "classes": 1,
+        "names": {},
+        "align": {
+          "box_size": 40,
+          "nr_uniform": 120,
+          "select_largest_class": true
+        }
+      }
+    },
+    "average": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "extract"
+      },
+      "timeout_s": 1000,
+      "settings": {
+        "box": 192,
+        "crop": 96,
+        "binning": 3.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "first": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "extract",
+        "reference": "average"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "iterations": 3,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "ini_high": 60,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 2,
+          "auto_local_healpix_order": 4,
+          "offset_range": 3.0,
+          "offset_step": 1.5,
+          "sigma_tilt": 10.0
+        },
+        "mode": "auto",
+        "diameter_A": 500.0,
+        "symmetry": "C6",
+        "classes": 1,
+        "names": {
+          "reference": "merged.mrc"
+        },
+        "align": null
+      }
+    },
+    "first-join": {
+      "operation": "relion-continue",
+      "pins": {
+        "checkpoint": "first"
+      },
+      "timeout_s": 1500,
+      "settings": {
+        "iterations": 4,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0
+        },
+        "checkpoint": "run_it003_optimiser.star",
+        "force_converge": true
+      }
+    },
+    "medium": {
+      "operation": "relion-extract",
+      "pins": {
+        "series": "extract",
+        "particles": "first-join"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "representation": "relion-stack2d",
+        "box": 192,
+        "crop": 96,
+        "binning": 1.5,
+        "min_frames": 12,
+        "max_dose": 50.0,
+        "options": {
+          "float16": true
+        },
+        "threads": 1,
+        "ranks": 1
+      }
+    },
+    "med-average": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "medium"
+      },
+      "timeout_s": 1000,
+      "settings": {
+        "box": 192,
+        "crop": 96,
+        "binning": 1.5,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "second": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "medium",
+        "reference": "med-average"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "iterations": 3,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "ini_high": 20,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 2,
+          "auto_local_healpix_order": 4,
+          "offset_range": 3.0,
+          "offset_step": 1.5,
+          "sigma_tilt": 7.5
+        },
+        "mode": "auto",
+        "diameter_A": 230.0,
+        "symmetry": "C6",
+        "classes": 1,
+        "names": {
+          "reference": "half1.mrc"
+        },
+        "align": null
+      }
+    },
+    "second-join": {
+      "operation": "relion-continue",
+      "pins": {
+        "checkpoint": "second"
+      },
+      "timeout_s": 1500,
+      "settings": {
+        "iterations": 4,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0
+        },
+        "checkpoint": "run_it003_optimiser.star",
+        "force_converge": true
+      }
+    },
+    "deduplicate": {
+      "operation": "select",
+      "pins": {
+        "particles": "second-join"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "Apply the tutorial 30 Å cutoff to refined centres in the same TS_01 frame. Preserve separate half assignments.",
+        "ids": null,
+        "classes": null,
+        "poses": {},
+        "labels": {},
+        "halves": {},
+        "distance_A": 30.0,
+        "inherit_orientation": false
+      }
+    },
+    "classify": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "second-join",
+        "particles": "deduplicate"
+      },
+      "timeout_s": 1300,
+      "settings": {
+        "iterations": 6,
+        "ranks": 1,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ]
+          ],
+          "vram_mib": 4800
+        },
+        "options": {
+          "free_gpu_memory": 3400.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "ini_high": 60.0,
+          "tau2_fudge": 4.0,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 3,
+          "offset_range": 3.0,
+          "offset_step": 1.5,
+          "sigma_rot": 5.0,
+          "sigma_tilt": 10.0,
+          "sigma_psi": 5.0
+        },
+        "mode": "classification",
+        "diameter_A": 230.0,
+        "symmetry": "C1",
+        "classes": 2,
+        "names": {
+          "reference": "run_class001.mrc"
+        },
+        "align": null
+      }
+    },
+    "choose": {
+      "operation": "select",
+      "pins": {
+        "particles": "classify"
+      },
+      "timeout_s": 180,
+      "settings": {
+        "reason": "Select class 1 for a bounded functional run if both halves remain represented. No inferred quality advantage.",
+        "ids": null,
+        "classes": [
+          1
+        ],
+        "poses": {},
+        "labels": {},
+        "halves": {},
+        "distance_A": null,
+        "precedence": [],
+        "inherit_orientation": false
+      }
+    },
+    "high": {
+      "operation": "relion-extract",
+      "pins": {
+        "series": "classify",
+        "particles": "choose"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "representation": "relion-stack2d",
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "min_frames": 12,
+        "max_dose": 50.0,
+        "options": {
+          "float16": true
+        },
+        "threads": 1,
+        "ranks": 1
+      }
+    },
+    "high-average": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "high"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "alignment-mask": {
+      "operation": "map-prepare",
+      "pins": {
+        "map": "high-average"
+      },
+      "timeout_s": 400,
+      "settings": {
+        "reason": "Use concentric alignment-mask with 34 pixel unity radius plus 8 pixels of soft taper on the 2.7 Å reference grid. Sparse experimental subset, no confident axial correction.",
+        "name": "merged.mrc",
+        "tool": "mask_create",
+        "values": {
+          "denovo": true,
+          "outer_radius": 34.0,
+          "width_soft_edge": 8.0
+        },
+        "requested_symmetry": null
+      }
+    },
+    "fsc-mask": {
+      "operation": "map-prepare",
+      "pins": {
+        "map": "high-average"
+      },
+      "timeout_s": 400,
+      "settings": {
+        "reason": "Use concentric fsc-mask with 12 pixel unity radius plus 9 pixels of soft taper on the 2.7 Å reference grid. Sparse experimental subset, no confident axial correction.",
+        "name": "merged.mrc",
+        "tool": "mask_create",
+        "values": {
+          "denovo": true,
+          "outer_radius": 12.0,
+          "width_soft_edge": 9.0
+        },
+        "requested_symmetry": null
+      }
+    },
+    "focused": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "high",
+        "reference": "high-average",
+        "mask": "alignment-mask"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "iterations": 3,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "ini_high": 30,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 4,
+          "auto_local_healpix_order": 4,
+          "offset_range": 3.0,
+          "offset_step": 1.5,
+          "sigma_ang": 5.0,
+          "solvent_correct_fsc": true
+        },
+        "mode": "auto",
+        "diameter_A": 230.0,
+        "symmetry": "C6",
+        "classes": 1,
+        "names": {
+          "reference": "half1.mrc"
+        },
+        "align": null
+      }
+    },
+    "focused-join": {
+      "operation": "relion-continue",
+      "pins": {
+        "checkpoint": "focused"
+      },
+      "timeout_s": 1500,
+      "settings": {
+        "iterations": 4,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0
+        },
+        "checkpoint": "run_it003_optimiser.star",
+        "force_converge": true
+      }
+    },
+    "distinct": {
+      "operation": "select",
+      "pins": {
+        "particles": "focused-join"
+      },
+      "timeout_s": 240,
+      "settings": {
+        "reason": "Apply the tutorial 50 Å cutoff to refined centres in the same TS_01 frame. Preserve separate half assignments.",
+        "ids": null,
+        "classes": null,
+        "poses": {},
+        "labels": {},
+        "halves": {},
+        "distance_A": 50.0,
+        "inherit_orientation": false
+      }
+    },
+    "pre-ctf": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "focused-join",
+        "particles": "distinct"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "post-refine": {
+      "operation": "relion-postprocess",
+      "pins": {
+        "halves": "pre-ctf",
+        "mask": "fsc-mask"
+      },
+      "timeout_s": 720,
+      "settings": {
+        "names": {},
+        "mtf": null,
+        "options": {
+          "random_seed": 77103,
+          "adhoc_bfac": -40.0,
+          "randomize_at_A": 30.0,
+          "force_mask": true
+        }
+      }
+    },
+    "ctf-fit": {
+      "operation": "relion-ctf-refine",
+      "pins": {
+        "average": "pre-ctf",
+        "post": "post-refine",
+        "mask": "alignment-mask"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "box": 192,
+        "ranks": 1,
+        "threads": 1,
+        "mask_name": null,
+        "options": {
+          "kmin": 60.0,
+          "d0": -3000.0,
+          "d1": 3000.0,
+          "do_defocus": true,
+          "do_reg_defocus": true,
+          "lambda": 0.1,
+          "do_scale": true,
+          "per_frame_scale": true
+        }
+      }
+    },
+    "after-ctf": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "ctf-fit"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "post-ctf": {
+      "operation": "relion-postprocess",
+      "pins": {
+        "halves": "after-ctf",
+        "mask": "fsc-mask"
+      },
+      "timeout_s": 720,
+      "settings": {
+        "names": {},
+        "mtf": null,
+        "options": {
+          "random_seed": 77103,
+          "adhoc_bfac": -40.0,
+          "randomize_at_A": 30.0,
+          "force_mask": true
+        }
+      }
+    },
+    "polish": {
+      "operation": "relion-polish",
+      "pins": {
+        "average": "after-ctf",
+        "post": "post-ctf",
+        "mask": "alignment-mask"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "box": 192,
+        "ranks": 1,
+        "threads": 1,
+        "mask_name": null,
+        "options": {
+          "r": 5,
+          "s_vel": 0.2,
+          "s_div": 5000.0,
+          "it": 35,
+          "motion": true
+        }
+      }
+    },
+    "reextract": {
+      "operation": "relion-extract",
+      "pins": {
+        "series": "polish"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "representation": "relion-stack2d",
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "min_frames": 12,
+        "max_dose": 50.0,
+        "options": {
+          "float16": true
+        },
+        "threads": 1,
+        "ranks": 1
+      }
+    },
+    "renew-average": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "reextract"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "post-polish": {
+      "operation": "relion-postprocess",
+      "pins": {
+        "halves": "renew-average",
+        "mask": "fsc-mask"
+      },
+      "timeout_s": 720,
+      "settings": {
+        "names": {},
+        "mtf": null,
+        "options": {
+          "random_seed": 77103,
+          "adhoc_bfac": -40.0,
+          "randomize_at_A": 30.0,
+          "force_mask": true
+        }
+      }
+    },
+    "renew": {
+      "operation": "relion-refine",
+      "pins": {
+        "data": "reextract",
+        "reference": "renew-average",
+        "mask": "alignment-mask"
+      },
+      "timeout_s": 1800,
+      "settings": {
+        "iterations": 3,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0,
+          "pad": 1,
+          "random_seed": 77103,
+          "ini_high": 30,
+          "flatten_solvent": true,
+          "zero_mask": true,
+          "oversampling": 1,
+          "healpix_order": 4,
+          "auto_local_healpix_order": 4,
+          "offset_range": 3.0,
+          "offset_step": 1.5,
+          "sigma_ang": 5.0,
+          "solvent_correct_fsc": true
+        },
+        "mode": "auto",
+        "diameter_A": 230.0,
+        "symmetry": "C6",
+        "classes": 1,
+        "names": {
+          "reference": "half1.mrc"
+        },
+        "align": null
+      }
+    },
+    "renew-join": {
+      "operation": "relion-continue",
+      "pins": {
+        "checkpoint": "renew"
+      },
+      "timeout_s": 1500,
+      "settings": {
+        "iterations": 4,
+        "ranks": 3,
+        "threads": 1,
+        "devices": {
+          "layout": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "vram_mib": 5500
+        },
+        "options": {
+          "free_gpu_memory": 1500.0
+        },
+        "checkpoint": "run_it003_optimiser.star",
+        "force_converge": true
+      }
+    },
+    "terminal": {
+      "operation": "relion-average",
+      "pins": {
+        "series": "renew-join"
+      },
+      "timeout_s": 1200,
+      "settings": {
+        "box": 192,
+        "crop": 128,
+        "binning": 1.0,
+        "symmetry": "C6",
+        "ranks": 1,
+        "threads": 1,
+        "inner": 1,
+        "outer": 1,
+        "accumulation_gib": 1,
+        "options": {
+          "SNR": 0.0
+        }
+      }
+    },
+    "post-final": {
+      "operation": "relion-postprocess",
+      "pins": {
+        "halves": "terminal",
+        "mask": "fsc-mask"
+      },
+      "timeout_s": 720,
+      "settings": {
+        "names": {},
+        "mtf": null,
+        "options": {
+          "random_seed": 77103,
+          "adhoc_bfac": -40.0,
+          "randomize_at_A": 30.0,
+          "force_mask": true
+        }
+      }
+    },
+    "handoff": {
+      "operation": "modelangelo-input",
+      "pins": {
+        "post": "post-final"
+      },
+      "timeout_s": 240,
+      "settings": {
+        "protein": {
+          "sha256": "075af666db66368c047ce1ee52d55412b86cd09ff559ea01eab5074012f5cd89",
+          "source": "https://www.rcsb.org/fasta/entry/5L93/download"
+        },
+        "devices": [
+          0
+        ],
+        "executable": "relion_python_modelangelo",
+        "weights": null
+      }
+    }
+  }
+}

@@ -102,6 +102,9 @@ def artifact(project, rid, role):
 
 def test_registry_schema_matrix_and_cli(monkeypatch):
     monkeypatch.delenv("IMOD_DIR", raising=False)
+    # The Etomo runtime is discovered as a unit, outside the executable list.
+    for suffix in ("IMOD", "JAVA", "QT", "LIB"):
+        monkeypatch.delenv("WEDGE_ETOMO_" + suffix, raising=False)
     monkeypatch.setenv("PATH", "")
     for binary in profiles.WARP:
         if binary.variable:
@@ -117,7 +120,7 @@ def test_registry_schema_matrix_and_cli(monkeypatch):
     assert (
         table
         == profiles.matrix()
-        == (ROOT / "docs/stages/stage-6/matrix.md").read_text()
+        == (ROOT / "docs/stages/stage-7/matrix.md").read_text()
     )
     schema = invoke("schemas")
     assert schema == requests.schemas()

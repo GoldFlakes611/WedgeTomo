@@ -1,10 +1,16 @@
 # WedgeTomo documentation
 
-Start with the [source installation guide](../README.md) or the [0.6.0 Ubuntu archive quickstart](../STAGE_6_UBUNTU_QUICKSTART.md). Before writing new results to an older project, [back up and upgrade a copy](stages/stage-6/backends.md#upgrade-from-050).
+Start with the [source installation guide](../README.md) or the [0.6.0 Ubuntu quickstart](../STAGE_6_UBUNTU_QUICKSTART.md) for the last approved archive. The [0.7.0 candidate](../STAGE_7_UBUNTU_QUICKSTART.md) still needs both clean tutorial runs on suitable hardware. See [release status](../SUMMARY.md#release-status). Before saving an STA job, [back up and upgrade a copy](../STAGE_7_UBUNTU_QUICKSTART.md#upgrade-from-060).
+
+## Average subtomograms
+
+- [Replay the two single-series tutorials](stages/stage-7/replay.md) and check the [scope of validation](stages/stage-7/qualification.md).
+- [Recover a reconstruction](stages/stage-7/reconstruction.md), [track particles and manage shared images](stages/stage-7/particles.md) or [check native options](stages/stage-7/backend-inventory.md).
+- [Refine and continue in RELION](stages/stage-7/averaging.md) or [transfer into M and return](stages/stage-7/m-refinement.md).
 
 ## Discover settings and run a recipe
 
-- [Look up native parameters, coverage and QC fields](stages/stage-6/backends.md) and [choose an operation](stages/stage-6/matrix.md).
+- [Look up native parameters, coverage and QC fields](stages/stage-6/backends.md) and [choose an operation](stages/stage-7/matrix.md).
 - [Run IMOD](stages/stage-6/imod.md), [fit and reuse AreTomo3 geometry](stages/stage-6/aretomo.md), [process movies in Warp](stages/stage-6/warp.md) or [reconstruct in RELION](stages/stage-6/relion.md).
 - [Run two independent alignments](stages/stage-6/warp.md#compare-direct-alignments) and [check the qualification limits](stages/stage-6/qualification.md).
 

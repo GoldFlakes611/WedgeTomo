@@ -68,6 +68,7 @@ def test_source_list():
         "scripts/stage3",
         "scripts/stage4",
         "scripts/stage5",
+        "scripts/stage7",
         "tests",
     ):
         paths = (ROOT / base).glob("*.py")
@@ -106,7 +107,7 @@ def test_source_list():
 def test_archive_identity_and_calibration_inventory():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == __version__
-    guide = (ROOT / "STAGE_6_UBUNTU_QUICKSTART.md").read_text()
+    guide = (ROOT / "STAGE_7_UBUNTU_QUICKSTART.md").read_text()
     assert f"sha256sum -c wedgetomo-{__version__}.tar.gz.sha256" in guide
     assert f"sha256sum --check --quiet {package.EXAMPLE}" in guide
     # Both releases use the same phantom and a distinct set of project IDs.

@@ -1,12 +1,12 @@
-# WedgeTomo 0.6.0
+# WedgeTomo 0.7.0
 
 WedgeTomo is a local Python CLI for electron tomography. Start with detector movies, corrected views, a fitted alignment, an aligned stack or a finished tomogram. Inspect what the files establish, see which steps remain possible and bring a verified result into a project without rerunning its producer. Keep competing fits for each tilt series and trace every reconstruction to its inputs.
 
-With **0.6.0**, you can check an IMOD, AreTomo3, WarpTools or RELION setting, see what the installed worker will receive and save a recipe with pinned inputs. The [worked example](docs/stages/stage-6/warp.md#compare-direct-alignments) corrects synthetic movies once with Warp, then fits the same stack independently with IMOD and AreTomo3.
+With **0.7.0** you can follow a particle from its original observation through selection, extraction and averaging. The [two runnable tutorials](docs/stages/stage-7/replay.md) follow one complete tilt series each. TS_01 uses RELION 5 through polishing and the ModelAngelo input handoff. TS_1 uses WarpTools, RELION and M. The [qualification guide](docs/stages/stage-7/qualification.md) distinguishes the experimental results, small controls and outstanding limitations.
 
-Start with the [Ubuntu quickstart](STAGE_6_UBUNTU_QUICKSTART.md) or the [source smoke test](#try-it-without-backends). The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. Check the [operation matrix](docs/stages/stage-6/matrix.md) and [measurement limits](docs/stages/stage-6/qualification.md) before choosing a workflow.
+Start with the [Ubuntu quickstart](STAGE_7_UBUNTU_QUICKSTART.md) or the [source smoke test](#try-it-without-backends). The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. For preprocessing see the [operation matrix](docs/stages/stage-7/matrix.md) and [measurement limits](docs/stages/stage-6/qualification.md).
 
-**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-6/backends.md#upgrade-from-050). A project on a newer schema can require newer software.
+**Back up existing projects before saving an STA job.** Follow the [upgrade and rollback procedure](STAGE_7_UBUNTU_QUICKSTART.md#upgrade-from-060). An older client cannot open a project after the schema change.
 
 ## Try it without backends
 
@@ -37,6 +37,10 @@ The smoke test rejects an incomplete result and retries the same job. The second
 
 | Goal | Guide |
 |---|---|
+| Trace observations and share particle images | [Particle workflow and cleanup](docs/stages/stage-7/particles.md) |
+| Recover a reconstruction and its metadata | [Reconstruction guide](docs/stages/stage-7/reconstruction.md) |
+| Look up RELION options or continue a refinement | [STA inventory](docs/stages/stage-7/backend-inventory.md) · [Averaging guide](docs/stages/stage-7/averaging.md) |
+| Transfer between RELION and M | [M refinement and return](docs/stages/stage-7/m-refinement.md) |
 | Find a native setting, preview a request or replay a recipe | [Backend guide](docs/stages/stage-6/backends.md) |
 | Check what a control does, which program ran and how to read its QC | [Coverage and limits](docs/stages/stage-6/qualification.md) |
 | Track seeded beads and reapply a local fit | [IMOD example](docs/stages/stage-6/imod.md#track-beads-and-apply-a-retained-local-model) |

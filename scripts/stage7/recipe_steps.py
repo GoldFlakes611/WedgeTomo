@@ -87,6 +87,8 @@ def play(
     build: Builder,
     seeds: dict[str, str],
     args: argparse.Namespace,
+    *,
+    review: Callable[[Path, str, Recipe], None] | None = None,
 ) -> dict[str, str]:
     """Only a successful, identically pinned project job can satisfy a step."""
     root = root.resolve(strict=True)
@@ -97,6 +99,7 @@ def play(
         not args.through or args.through in steps,
         f"choose a step in {', '.join(steps)}",
     )
+    require(len(set(steps)) == len(steps), "duplicate recipe step")
     saved = {row["folder"]: row for row in operations.listing(root) if row["folder"]}
     revisions = dict(seeds)
     for step in steps:
@@ -107,6 +110,8 @@ def play(
             revision = existing(root, prior, recipe)
             report(step=step, event="reused", job=prior["id"], revision=revision)
         else:
+            if review:
+                review(root, step, recipe)
             plan = preview(root, recipe, args.interface, args.compare)
             if not (args.execute or args.one):
                 report(

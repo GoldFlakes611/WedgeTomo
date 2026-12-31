@@ -6,6 +6,8 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 
 ## Release status
 
+**0.6.0 is the last independently approved release.** Independent reviewers approved 7A–7D. During the clean [0.7.0 candidate](STAGE_7_UBUNTU_QUICKSTART.md) replay, workstation limits stopped TS_01 at resampling and TS_1 during frame correction. Both lower-demand retries stopped at the same safeguards. Preserve the completed jobs and resume the affected steps only under materially different resource conditions. See the [qualification record](evidence/stage-7/7E/README.md) and [review ledger](docs/stages/stage-7/STAGE_7_DEVELOPMENT_PLAN.md#review-ledger).
+
 | Stage | Result | Limits |
 |---|---|---|
 | [1 · Synthetic reconstruction](#stage-1) | Both CPU engines recovered 12 known landmarks, including four held out of the alignment fit. | The synthetic P1 test checks geometry under controlled conditions. |
@@ -14,6 +16,7 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 | [4 · Tomogram construction](#stage-4) | Version 0.4.0 compares two fits per series, saves the chosen geometries and retries failed members independently. | G0–G8 passed. GPU qualification covers [specific builds](docs/stages/stage-4/matrix.md) on one RTX 2080 under WSL 2. |
 | [5 · Metadata and ingestion](#stage-5) | Version 0.5.0 inspects detector data and native results, evaluates saved models and transfers jobs to other projects. | H0–H5 passed. [Qualification](docs/stages/stage-5/qualification.md) covers named profiles and inputs. Some results can be inspected with missing assets or incomplete history. |
 | [6 · Backend settings and replay](#stage-6) | Version 0.6.0 adds a build-specific catalog, reusable recipes, quality definitions and 29 operation profiles. | [6A–6F passed](docs/stages/stage-6/STAGE_6_DEVELOPMENT_PLAN.md#review-ledger). [Limits](docs/stages/stage-6/qualification.md) depend on worker, build, preparation and hardware. |
+| [7 · Subtomogram averaging](#stage-7) | Candidate 0.7.0 adds linked particle observations, extraction, RELION refinement, M refinement and native continuation. | The [component measurements](docs/stages/stage-7/qualification.md) use one complete series per tutorial on one RTX 2080. Both clean release runs remain incomplete. |
 
 **Before upgrading**, back up your project with the older CLI and restore it to a new directory. Use the [migration preview](docs/stages/stage-5/migration.md#upgrade-a-project) there. Publishing a named model can also upgrade the project. Version 0.4.0 refuses schemas 9–11. Keep the sealed backup and external originals for rollback.
 
@@ -21,8 +24,9 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 
 | Task | Documentation |
 |---|---|
-| Install and run | [Source checkout](README.md) · [Ubuntu 0.6.0 quickstart](STAGE_6_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
-| Run native jobs | [Settings and recipes](docs/stages/stage-6/backends.md) · [Operation profiles](docs/stages/stage-6/matrix.md) · [Measurement limits](docs/stages/stage-6/qualification.md) |
+| Install and run | [Source checkout](README.md) · [Ubuntu 0.7.0 quickstart](STAGE_7_UBUNTU_QUICKSTART.md) · [CPU dependencies](docs/ubuntu-cpu.md) |
+| Average particles | [Raw movie walkthroughs](docs/stages/stage-7/replay.md) · [RELION inventory](docs/stages/stage-7/backend-inventory.md) · [M refinement and return](docs/stages/stage-7/m-refinement.md) |
+| Run native jobs | [Settings and recipes](docs/stages/stage-6/backends.md) · [Operation profiles](docs/stages/stage-7/matrix.md) · [Measurement limits](docs/stages/stage-6/qualification.md) |
 | Inspect existing work | [Detector readers](docs/stages/stage-5/detectors.md) · [Native inputs](docs/stages/stage-5/entries.md) · [Field dictionary](docs/stages/stage-5/fields.md) · [Models](docs/stages/stage-5/models.md) · [Job transfer](docs/stages/stage-5/transfer.md) |
 | Work with data | [Import files](docs/imports.md) · [Measured fields and corrections](docs/measured.md) · [Revisions and selections](docs/catalog.md) · [Measured CPU workflow](docs/adapters.md) |
 | Manage work | [Projects and backups](docs/projects.md) · [Jobs and recovery](docs/jobs.md) · [Resource requests](docs/stages/stage-3/execution-contracts.md) |
@@ -78,6 +82,12 @@ The [detector controls](docs/stages/stage-5/qualification.md#detector-controls) 
 The [backend guide](docs/stages/stage-6/backends.md) covers 1,453 named settings across four packages. Read the per-engine evidence and [qualification limits](docs/stages/stage-6/qualification.md) for individual parameters. Delivery to a manager alone cannot establish a worker's execution or accuracy. The reports cover 919 quality fields. Read missing values and disabled branches separately from measured zeros. External MotionCor2 remains unverified. Use the [RELION CPU implementation](docs/stages/stage-6/relion.md) within its measured limits.
 
 The [direct comparison](docs/stages/stage-6/warp.md#compare-direct-alignments) uses Warp motion correction once and fits IMOD and AreTomo3 independently on the same 31-view synthetic stack. Both fits passed on 124 projected landmarks each, with 0.290 px RMS error for IMOD and 0.435 px for AreTomo3. Warp's [native wrappers](docs/stages/stage-6/warp.md#run-a-wrapper-on-the-same-stack) preserve separate results. On measured L1T1 only the explicit reduced-bandwidth preparation passed the IMOD CPU/GPU limit. A controlled demonstration does not authorize general interchange between programs.
+
+## Stage 7
+
+Start with the [upgrade procedure](STAGE_7_UBUNTU_QUICKSTART.md#upgrade-from-060) before saving an STA job in a previous project. The [particle guide](docs/stages/stage-7/particles.md) explains how observations, half assignments, selections and pose edits reference earlier revisions. The [reconstruction guide](docs/stages/stage-7/reconstruction.md) describes how to recover an existing density and its usable metadata.
+
+The [two tutorials](docs/stages/stage-7/replay.md) exercise RELION 5 on EMPIAR-10164 TS_01 and WarpTools, RELION and M on EMPIAR-10491 TS_1. The first ends with inputs for ModelAngelo. The second preserves a two-sample trajectory through the final map. See the [qualification guide](docs/stages/stage-7/qualification.md) for the 732-entry RELION inventory, measured workflows, fixture coverage and deferred modes. Keep physical multi-GPU qualification for a separate HPC run.
 
 ## IMOD
 

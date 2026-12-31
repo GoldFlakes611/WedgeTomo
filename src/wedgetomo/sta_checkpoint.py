@@ -44,7 +44,12 @@ class Checkpoint(Record):
     assets: dict[Name, JsonValue]
 
     def validate_source(
-        self, root: Path, data: r.Dataset, requested: str | None
+        self,
+        root: Path,
+        data: r.Dataset,
+        requested: str | None,
+        *,
+        manual_sampling: bool,
     ) -> None:
         require(
             self.iteration > 0,
@@ -63,9 +68,20 @@ class Checkpoint(Record):
             and (row.get(r.MOTION) or None) == data.motion,
             "mismatched checkpoint data, iteration or tomography links",
         )
+        if manual_sampling:
+            # readContinue() changes the sampling grid only for a manual
+            # search. Other modes can accept the flags but retain the grid.
+            require(
+                not self.settings.skip_align
+                and row["DoAutoRefine"] == "0"
+                and row["DoAutoSampling"] == "0",
+                "manual sampling changes require a checkpoint with manual alignment",
+            )
 
 
-def restart(root: Path, revision: str, requested: str | None) -> Checkpoint:
+def restart(
+    root: Path, revision: str, requested: str | None, *, manual_sampling: bool = False
+) -> Checkpoint:
     data = r.load(root, revision)
     raw = data.provenance.get("checkpoint")
     if not raw:
@@ -73,7 +89,7 @@ def restart(root: Path, revision: str, requested: str | None) -> Checkpoint:
             "no complete refinement checkpoint, start a new job from the chosen data"
         )
     item = Checkpoint.model_validate_json(storage.encode(raw))
-    item.validate_source(root, data, requested)
+    item.validate_source(root, data, requested, manual_sampling=manual_sampling)
     return item
 
 

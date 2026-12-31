@@ -152,11 +152,58 @@ def test_masked_restart(tmp_path):
         preview(root, restart(data))
     moved = tmp_path / "moved"
     root.rename(moved)
+    file = effective["optimiser"]["OrientSamplingStarFile"]
+    sampling = state.tree.need(file).locate(moved, file, verify=True)
+    held = sampling.rename(tmp_path / "temporarily offline.star")
+    try:
+        with pytest.raises(ValueError, match="missing .*sampling.*restore"):
+            preview(moved, restart(first))
+        # A fresh classification uses the observation set independently.
+        assert preview(moved, plan)["reuse"]["shared"] == 24
+    finally:
+        held.rename(sampling)
     second = submit(moved, restart(first))
     output = same(moved, data, second, fixed=True)
     assert output.provenance["continued"] == state.provenance["checkpoint"]["path"]
     assert output.provenance["effective"]["optimiser"]["CurrentIteration"] == "3"
     assert output.tree.need(mask_name) == state.tree.need(mask_name)
+
+
+@native
+@pytest.mark.integration
+def test_manual_sampling_continuation(tmp_path):
+    root, data, ref = case(tmp_path)
+    job = new(
+        data,
+        ref,
+        options=dict(
+            skip_align=False,
+            healpix_order=1,
+            sigma_ang=11.0,
+            oversampling=0,
+            offset_range=1.0,
+            offset_step=1.0,
+            norm=True,
+            scale=True,
+        ),
+    )
+    assert preview(root, job)["native_overrides"].keys() == {"norm", "scale"}
+    initial = submit(root, job)
+    first = same(root, data, initial)
+    settings = first.provenance["effective"]
+    assert settings["sampling"]["HealpixOrder"] == "1"
+    assert float(settings["sampling"]["OffsetRange"]) == 4
+    assert settings["optimiser"]["DoCorrectNorm"] == "0"
+    assert settings["optimiser"]["DoCorrectScale"] == "0"
+    new_grid = dict(healpix_order=2, offset_range=1.5, offset_step=0.75)
+    final = submit(root, restart(initial, options=new_grid))
+    second = same(root, data, final)
+    updated = second.provenance["effective"]["sampling"]
+    print("manual sampling", settings["sampling"], updated)
+    assert updated["HealpixOrder"] == "2"
+    assert float(updated["OffsetRange"]) == 6
+    assert float(updated["OffsetStep"]) == 3
+    assert sta_relion.load(root, initial).provenance["effective"] == settings
 
 
 @native
@@ -208,6 +255,8 @@ def test_split_join(tmp_path):
     root.rename(moved)
     with pytest.raises(ValueError, match="rank count"):
         preview(moved, restart(first, force_converge=True))
+    with pytest.raises(ValueError, match="manual sampling"):
+        preview(moved, restart(first, options={"offset_step": 1.25}, ranks=3))
     second = submit(moved, restart(first, force_converge=True, ranks=3))
     final = same(moved, data, second)
     one, two = sta_average.pair(final.maps)
@@ -269,3 +318,86 @@ def test_gradient_unassigned_rows_keep_poses_not_old_classes(tmp_path):
             [e.row for e in result.entries.values()],
             1,
         )
+
+
+@pytest.mark.parametrize("spa", [True, False])
+@pytest.mark.parametrize("assigned", [True, False])
+def test_warp_pose_edit_on_fixed_pixels(spa, assigned):
+    from wedgetomo import maps, selections, sta_files
+    from wedgetomo import particles as p
+    from wedgetomo import sta_observations as o
+
+    uid = "a" * 32
+    labels = dict(
+        ParticleName=uid,
+        TomoParticleName=uid,
+        RandomSubset="1",
+        ClassNumber="1" if assigned else "0",
+    )
+    original = p.Particle(
+        id=uid,
+        root=uid,
+        observations=(uid,),
+        centre_from=uid,
+        pose_from=uid,
+        specimen="core",
+        population="core",
+        series="S",
+        xyz_A=(20.0, 40.0, 60.0),
+        half=1,
+        pose=p.Pose(
+            subtomogram_deg=(90.0, 0.0, 0.0),
+            angles_deg=(0.0, 90.0, 0.0),
+            origin_A=(3.0, 5.0, 7.0),
+        ),
+    )
+    edited = original.model_copy(
+        update={"pose": original.pose.model_copy(update={"origin_A": (1.0, 2.0, 4.0)})}
+    )
+    assert original.position() == (15.0, 43.0, 53.0)
+    row = o._warp_row(labels, edited, spa, original.position())
+    if not spa:
+        assert sta_relion.coordinates(row) == ((15.0, 43.0, 53.0), "centered-A")
+    pose = sta_relion.pose(row)
+    assert pose.origin_A == (-3.0, 2.0, -3.0)
+    assert np.allclose(pose.matrix() @ [1, 2, 3], [2, 3, 1], atol=1e-8, rtol=0)
+    data = sta_relion.Dataset(
+        tree=sta_files.Tree(files={}),
+        origin="WarpTools ts_export_particles",
+        representation="warp-volume3d" if spa else "warp-stack2d",
+    )
+    batch = o.Batch(
+        data,
+        "b" * 32,
+        selections.Resolved("core", {uid: edited}, {}),
+        "c" * 32,
+        maps.Grid(shape_xyz=(64, 64, 64), angpix=4.0),
+        {},
+        [],
+        {uid: row},
+        None if spa else b"virtual",
+        {uid: original.position()},
+    )
+    _, changes = o.result_rows(batch, [row], 1, gradient=not assigned)
+    update = changes[uid]
+    assert update.class_id == (1 if assigned else "unassigned")
+    assert update.xyz_A == original.position()
+    assert update.pose.position(update.xyz_A) == (18.0, 41.0, 56.0)
+    assert np.allclose(update.pose.matrix() @ [1, 2, 3], [2, 3, 1], atol=1e-8, rtol=0)
+
+
+@native
+@pytest.mark.integration
+def test_pseudo_volume_has_a_fixed_local_frame(tmp_path):
+    from wedgetomo import particles as p
+    from wedgetomo import selections
+
+    root, data, ref = case(tmp_path, "relion-pseudo3d")
+    uid = next(iter(sta_particles.load(root, data).rows))
+    edit = selections.Edit(
+        poses={uid: p.Pose(subtomogram_deg=(0.0, 90.0, 0.0))},
+        reason="Change baked local frame",
+    )
+    changed = submit(root, sta_jobs.request("select", "A", {"particles": data}, edit))
+    with pytest.raises(ValueError, match="changed local frame"):
+        preview(root, new(data, ref, pins={"particles": changed}))

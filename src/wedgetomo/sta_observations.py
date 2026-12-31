@@ -21,10 +21,10 @@ from . import (
 )
 from . import particles as p
 from . import sta_relion as r
-from .geometry import require
+from .geometry import Point, require
 
 
-def _warp_row(row: r.Row, particle: p.Particle, spa: bool) -> r.Row:
+def _warp_row(row: r.Row, particle: p.Particle, spa: bool, centre: Point) -> r.Row:
     """Warp sampled the effective centre without rotating its observations."""
     result = row.copy()
     current = particle.pose or p.Pose()
@@ -34,7 +34,10 @@ def _warp_row(row: r.Row, particle: p.Particle, spa: bool) -> r.Row:
         else sta_extraction.ZERO
     )
     sta_extraction._put(result, r.ANGLES, angles)
-    sta_extraction._put(result, r.ORIGIN, sta_extraction.ZERO)
+    # The export absorbed the origin at extraction time. An edited prior
+    # shifts the particle relative to those same pixels in specimen axes.
+    shift = p.point(np.subtract(centre, particle.position()))
+    sta_extraction._put(result, r.ORIGIN, shift)
     if spa:
         for key in (
             "Voltage",
@@ -48,7 +51,7 @@ def _warp_row(row: r.Row, particle: p.Particle, spa: bool) -> r.Row:
     else:
         for key in r.POSITION:
             result.pop(key, None)
-        sta_extraction._put(result, r.COORD, particle.position())
+        sta_extraction._put(result, r.COORD, centre)
         sta_extraction._put(result, r.LOCAL, sta_extraction.ZERO)
     return result
 
@@ -92,6 +95,7 @@ class Batch:
     names: list[str]
     rows: dict[str, r.Row]
     virtual: bytes | None
+    warp_centres: dict[str, Point]
 
     @property
     def spa(self) -> bool:
@@ -241,6 +245,20 @@ def select(root: Path, pins: dict[str, str], *, spa: bool = False) -> Batch:
         # stack dimensions even when RELION uses only the extracted pixels.
         if stacked:
             names.update(series.geometry[name].images()[0] for name in active)
+    raw_warp = (
+        rep.startswith("warp-") and data.origin == "WarpTools ts_export_particles"
+    )
+    centres: dict[str, Point] = {}
+    if raw_warp or spa:
+        attached = (
+            selected.rows if revision == parent else selected.revisions.get(revision)
+        )
+        if attached is None or not selected.rows.keys() <= attached.keys():
+            attached = sta_particles.load(root, revision).rows
+        centres = {
+            uid: attached[uid].position() if raw_warp else attached[uid].xyz_A
+            for uid in selected.rows
+        }
     rows = {}
     for uid, row in selected.rows.items():
         entry = data.entries[uid]
@@ -249,19 +267,17 @@ def select(root: Path, pins: dict[str, str], *, spa: bool = False) -> Batch:
             f"{uid}: selected image does not match the extracted observation",
         )
         names.update(entry.names())
-        if rep.startswith("warp-") and data.origin == "WarpTools ts_export_particles":
-            source = _warp_row(entry.row, row, spa)
-        elif spa:
-            source = entry.row.copy()
-            if row.pose:
-                sta_extraction._put(
-                    source, r.ORIGIN, row.pose.origin_A or sta_extraction.ZERO
-                )
-                sta_extraction._put(
-                    source, r.ANGLES, row.pose.angles_deg or sta_extraction.ZERO
-                )
+        if uid in centres:
+            source = _warp_row(entry.row, row, spa, centres[uid])
         else:
             source = sta_extraction.update(entry.row, row)
+            if rep == "relion-pseudo3d":
+                stored = r.pose(entry.row) or p.Pose()
+                prior = row.pose or p.Pose()
+                require(
+                    np.allclose(stored.local(), prior.local(), atol=1e-6, rtol=0),
+                    f"{uid}: changed local frame of a 3D observation, re-extract before refinement",
+                )
             xyz, _ = r.coordinates(entry.row)
             require(
                 max(abs(a - b) for a, b in zip(xyz, row.xyz_A, strict=True)) <= 0.001,
@@ -275,7 +291,16 @@ def select(root: Path, pins: dict[str, str], *, spa: bool = False) -> Batch:
         for item in rows.values():
             item.pop("ClassNumber", None)
     batch = Batch(
-        data, revision, selected, parent, grid, counts, sorted(names), rows, virtual
+        data,
+        revision,
+        selected,
+        parent,
+        grid,
+        counts,
+        sorted(names),
+        rows,
+        virtual,
+        centres,
     )
     require(
         len({x[batch.identifier] for x in rows.values()}) == len(rows),
@@ -338,16 +363,30 @@ def result_rows(
                     and np.allclose(a, b, atol=0.001, rtol=0),
                     f"{name}: changed pose without a class assignment",
                 )
-            changes[uid] = p.Delta(class_id="unassigned")
+            if uid in batch.warp_centres and particle.pose:
+                unassigned = r.pose(old)
+                if unassigned and not (
+                    particle.pose.angles_deg or particle.pose.subtomogram_deg
+                ):
+                    unassigned = unassigned.model_copy(
+                        update={"angles_deg": None, "subtomogram_deg": None}
+                    )
+                changes[uid] = p.Delta(
+                    class_id="unassigned",
+                    xyz_A=batch.warp_centres[uid],
+                    pose=unassigned,
+                )
+            else:
+                changes[uid] = p.Delta(class_id="unassigned")
             found[uid] = current
             continue
         require(1 <= label <= classes, "invalid class assignment")
         # Preserve precise centre and local axes on a decimal STAR write.
-        if pose and particle.pose and not batch.virtual:
+        if pose and particle.pose and uid not in batch.warp_centres:
             pose = pose.model_copy(
                 update={"subtomogram_deg": particle.pose.subtomogram_deg}
             )
-        xyz = particle.position() if batch.virtual else particle.xyz_A
+        xyz = batch.warp_centres.get(uid, particle.xyz_A)
         changes[uid] = p.Delta(
             pose=pose, class_id=label, xyz_A=xyz if xyz != particle.xyz_A else None
         )

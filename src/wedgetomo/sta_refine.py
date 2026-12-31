@@ -261,7 +261,19 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         )
         spec = Restart.model_validate_json(storage.encode(req.settings))
         rev = c.pins["checkpoint"]
-        resume = sta_checkpoint.restart(root, rev, spec.checkpoint)
+        resume = sta_checkpoint.restart(
+            root,
+            rev,
+            spec.checkpoint,
+            manual_sampling=bool(
+                {
+                    "healpix_order",
+                    "psi_step",
+                    "offset_range",
+                    "offset_step",
+                }.intersection(spec.options)
+            ),
+        )
         settings = resume.settings
         bindings = resume.assets
         batch = sta_observations.select(root, {"data": rev}, spa=settings.spa)
@@ -412,11 +424,21 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     )
     pad = float(str(values.get("pad", 2)))
     read = int(batch.reuse["shared_bytes"]) if values.get("preread_images") else 0
+    overrides = {}
+    if values.get("norm"):
+        overrides["norm"] = (
+            "RELION disables norm correction for tomography and 3D volumes."
+        )
+    if values.get("scale"):
+        overrides["scale"] = (
+            "RELION disables scale correction if it constructs only one group."
+        )
     return sta_native.step(
         dict(
             pins=c.pins,
             mode=settings.mode,
             settings=values,
+            native_overrides=overrides,
             assets=bindings,
             grid=batch.grid.model_dump(mode="json"),
             frame=batch.selected.population,

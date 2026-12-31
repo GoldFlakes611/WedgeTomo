@@ -133,9 +133,7 @@ def expand(
                 raise ValueError("missing expanded pose")
             if original.pose and not batch.virtual:
                 pose = original.pose.model_copy(update={"angles_deg": pose.angles_deg})
-            changes[uid] = p.Delta(
-                pose=pose, xyz_A=original.position() if batch.virtual else None
-            )
+            changes[uid] = p.Delta(pose=pose, xyz_A=batch.warp_centres.get(parent))
             entries[uid] = entry.model_copy(
                 update={
                     "particle": uid,

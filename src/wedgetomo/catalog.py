@@ -109,6 +109,16 @@ def history(db: sqlite3.Connection, rid: str) -> Record:
 
 def inherit(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
     """Validate every reachable parent once, including non-primary inputs."""
+    if c.kind == "sta":
+        return {
+            role: {
+                "revision": rid,
+                "sha256": one(
+                    db, "SELECT sha256 FROM publications WHERE revision=?", rid
+                )[0],
+            }
+            for role, rid in c.pins.items()
+        }
     if c.kind == "intake":
         require(
             c.parameters.get("project") == one(db, "SELECT id FROM project")[0],

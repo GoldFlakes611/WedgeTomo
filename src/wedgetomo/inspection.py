@@ -2,7 +2,7 @@
 
 import math
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import JsonValue
 
@@ -12,6 +12,31 @@ from .measured import Name, Record
 from .model_record import Model, Uncertainty
 from .science import Source
 from .storage import transaction
+
+if TYPE_CHECKING:
+    from .recovery import Reconstruction
+
+
+def reconstruction(
+    root: Path,
+    revision: str,
+    series: str,
+    *,
+    operation: str | None = None,
+    branch: str | None = None,
+    convention: Literal["start", "midpoint", "end"] = "end",
+) -> "Reconstruction":
+    """Read the selected density, correction state and complete exposure ledger."""
+    from .recovery import inspect
+
+    return inspect(
+        root,
+        revision,
+        series,
+        operation=operation,
+        branch=branch,
+        convention=convention,
+    )
 
 
 class Value(Record):

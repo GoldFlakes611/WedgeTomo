@@ -1,0 +1,249 @@
+"""Versioned STA requests on the project job, revision and publication services."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import (
+    __version__,
+    catalog,
+    entry_derived,
+    image_products,
+    job_budget,
+    metadata,
+    snapshot,
+    storage,
+)
+from . import science as s
+from .capacity import MIB
+from .execution import Execution, Payload, Product
+from .geometry import require
+from .measured import Record
+from .recipes import AnalysisRequest, Recipe, Resources, checked
+from .storage import Record as Document
+
+
+@dataclass(frozen=True)
+class Result:
+    value: Record
+    files: dict[str, Path] = field(default_factory=dict)
+    builds: tuple[s.Build, ...] = ()
+    commands: tuple[s.Command, ...] = ()
+    effective: tuple[s.Setting, ...] = ()
+    resources: tuple[s.Setting, ...] = ()
+    producer: str = "wedgetomo"
+
+
+@dataclass(frozen=True)
+class Step:
+    preview: Document
+    run: Callable[[Execution], Result]
+    cost: job_budget.Cost = job_budget.Cost(0, 0, 32 * MIB, 256 * MIB)
+    files: tuple[str, ...] = ()
+    commands: tuple[Document, ...] = ()
+    software: dict[str, str] = field(default_factory=dict)
+
+
+def request(
+    operation: str,
+    series: str,
+    pins: dict[str, str],
+    settings: Record,
+    *,
+    timeout_s: int = 120,
+    workspace: str = "main",
+) -> Recipe:
+    params = AnalysisRequest(
+        operation=operation, series=series, settings=settings.model_dump(mode="json")
+    )
+    return Recipe(
+        kind="sta",
+        workspace=workspace,
+        pins=pins,
+        parameters=params.model_dump(mode="json"),
+        resources=Resources(timeout_s=timeout_s),
+    )
+
+
+def preview(root: Path, recipe: Recipe) -> Document:
+    return plan(root.resolve(strict=True), checked(recipe))
+
+
+def submit(
+    root: Path, recipe: Recipe, *, save: bool = False, output: str | None = None
+) -> Document:
+    from . import jobs, runner
+
+    require(recipe.kind == "sta", "expected an STA recipe")
+    saved = jobs.create(root, recipe, output=output)
+    return saved if save else runner.run(root, saved["job"])
+
+
+def inspect(root: Path, revision: str, series: str) -> s.Analysis:
+    with storage.transaction(root, reading=True) as db:
+        data = metadata.select(db, revision, series)
+    if not data.member.analysis:
+        raise ValueError(f"revision {revision} has no STA result for {series}")
+    return data.member.analysis
+
+
+def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation == "correct-reconstruction":
+        from . import recovery
+
+        require(c.pins.keys() == {"previous"}, "pin one previous reconstruction")
+        changes = recovery.Correction.model_validate_json(storage.encode(req.settings))
+        prior = recovery.inspect(
+            root,
+            c.pins["previous"],
+            req.series,
+            operation=changes.operation,
+            branch=changes.branch,
+        )
+        amended = recovery.correct(prior, changes)
+        return Step(
+            {
+                "operation": prior.operation,
+                "branch": prior.branch,
+                "reason": changes.reason,
+                "views": sorted(changes.views),
+            },
+            lambda _: Result(amended),
+        )
+    raise ValueError(f"unknown STA operation {req.operation}")
+
+
+def plan(root: Path, c: Recipe) -> Document:
+    require(c.kind == "sta", "expected an STA recipe")
+    with storage.transaction(root, reading=True) as db:
+        inherited = catalog.inherit(root, db, c)
+    req = AnalysisRequest.model_validate(c.parameters)
+    step = _prepare(root, c, req)
+    return {
+        "commands": list(step.commands),
+        "outputs": [],
+        "software": {"wedgetomo": __version__, **step.software},
+        "inherited": inherited,
+        "working_files": ["record.json", *step.files],
+        "product": {
+            "kind": "sta-result",
+            "metadata": {
+                "operation": req.operation,
+                "series": req.series,
+                "preview": step.preview,
+                "settings_sha256": snapshot.fingerprint(storage.encode(req.settings)),
+            },
+        },
+        "work_budget": step.cost.plan(),
+        "storage": {
+            "retained_bytes": step.cost.retained,
+            "scratch_bytes": step.cost.scratch,
+            "overhead_bytes": step.cost.overhead,
+            "memory_bytes": step.cost.memory,
+        },
+    }
+
+
+def execute(ctx: Execution, c: Recipe) -> Product:
+    req = AnalysisRequest.model_validate(c.parameters)
+    step = _prepare(ctx.root, c, req)
+    meta = ctx.plan["product"]["metadata"]
+    require(
+        step.preview == meta["preview"]
+        and list(step.commands) == ctx.plan["commands"]
+        and step.cost.plan() == ctx.plan["work_budget"],
+        "STA inputs or plan changed",
+    )
+    result = step.run(ctx)
+    ctx.check()
+    require(result.files.keys() == set(step.files), "incomplete STA result")
+    assets = []
+    for role, path in result.files.items():
+        require(
+            path == ctx.directory / role
+            and Path(role).name == role
+            and role != "record.json",
+            "unexpected STA product location",
+        )
+        ctx.receipts[role] = ctx.seal(role)
+        assets.append(
+            s.Resource(
+                role=role,
+                kind="native",
+                path="staged/" + role,
+                sha256=storage.digest(path),
+                size=path.stat().st_size,
+            )
+        )
+    item = s.Analysis(
+        operation=req.operation,
+        parameters=req.settings,
+        result=result.value.model_dump(mode="json"),
+    )
+    member = s.Member(
+        schema_id="wedge.series/3",
+        series=req.series,
+        stage="analysis",
+        assets=tuple(assets),
+        analysis=item,
+    )
+    builds = (
+        s.Build(name="wedgetomo", version=__version__, sha256=None),
+        *result.builds,
+    )
+    execution = s.Execution(
+        operation="sta." + req.operation,
+        adapter=f"wedgetomo/{__version__}",
+        producer=result.producer,
+        builds=builds,
+        environment_sha256=snapshot.fingerprint(storage.encode(ctx.plan["software"])),
+        requested=(s.Setting(name="settings_sha256", value=meta["settings_sha256"]),),
+        effective=result.effective,
+        resources=result.resources,
+        commands=result.commands,
+        verdict="fully-supported",
+    )
+    record = {
+        "format": catalog.PROFILE,
+        "kind": "sta-result",
+        "pins": c.pins,
+        "metadata": meta,
+        **entry_derived.bind((member,), execution),
+    }
+    path = ctx.directory / "record.json"
+    with path.open("x", encoding="utf-8") as out:
+        out.write(storage.encode(record) + "\n")
+    ctx.append(
+        (
+            storage.encode(
+                {
+                    "operation": execution.operation,
+                    "pins": c.pins,
+                    "staged": sorted(result.files),
+                }
+            )
+            + "\n"
+        ).encode()
+    )
+    product = Product(
+        "sta-result",
+        meta,
+        {**result.files, "record.json": path},
+        Payload((member,), {}, execution=execution),
+    )
+    require(
+        all(product.hashes[a.role] == a.sha256 for a in assets), "staged output changed"
+    )
+    ctx.validated_output = image_products._seal(c, product)
+    return product
+
+
+def validate(ctx: Execution, c: Recipe, product: Product) -> None:
+    ctx.check_receipts()
+    require(
+        {"kind": product.kind, "metadata": product.metadata} == ctx.plan["product"]
+        and ctx.validated_output == image_products._seal(c, product),
+        "STA result changed after validation",
+    )

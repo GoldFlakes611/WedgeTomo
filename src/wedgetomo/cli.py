@@ -62,6 +62,11 @@ def parser() -> argparse.ArgumentParser:
             "intake", help="import exposure ledgers and verified detector pixels"
         )
     )
+    from . import sta_cli
+
+    sta_cli.add(
+        commands.add_parser("sta", help="inspect and run subtomogram averaging jobs")
+    )
     science_cli.add(
         commands.add_parser(
             "science", help="preview and run per-series scientific jobs"
@@ -151,6 +156,10 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "sta":
+        from . import sta_cli
+
+        return sta_cli.dispatch(a)
     if a.command == "detector":
         return detector_cli.dispatch(a)
     if a.command == "intake":
@@ -223,8 +232,9 @@ def main() -> int:
         ):
             return 1
         if (
-            args.command in ("science", "intake")
-            and args.action in ("execute", "resume", "retry", "reconcile", "replay")
+            args.command in ("science", "intake", "sta")
+            and args.action
+            in ("execute", "resume", "retry", "reconcile", "replay", "run")
             and isinstance(result, dict)
             and result.get("state") in {"failed", "partial", "cancelled"}
         ):
@@ -270,13 +280,14 @@ def main() -> int:
                 ).model_dump_json(),
                 file=sys.stderr,
             )
-        elif args.command == "detector" or (
+        elif args.command in ("detector", "sta") or (
             args.command == "metadata"
             and args.action
             in (
                 "field",
                 "fields",
                 "evaluate",
+                "reconstruction",
                 "import",
             )
         ):

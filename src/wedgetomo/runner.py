@@ -46,7 +46,7 @@ def _check_recovery(root: Path, db: sqlite3.Connection) -> None:
     """A released lease on unfinished private work calls for reconciliation."""
     for row in db.execute(
         """SELECT a.id,a.job,a.snapshot FROM attempts a JOIN jobs j ON j.id=a.job
-        WHERE a.state IN ('running','cancelling') AND j.kind IN ('process','science-set')"""
+        WHERE a.state IN ('running','cancelling') AND j.kind IN ('process','science-set','sta')"""
     ):
         if "work_owner" not in json.loads(row["snapshot"]):
             continue

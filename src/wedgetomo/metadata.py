@@ -176,7 +176,9 @@ def store(
 ) -> Record:
     """Insert into the same transaction as the revision. Re-read before encoding."""
     data.validate()
-    if any(m.models is not None for m in data.members.values()):
+    if any(m.schema_id == "wedge.series/3" for m in data.members.values()):
+        schema.enable_sta(db)
+    elif any(m.models is not None for m in data.members.values()):
         schema.enable_models(db)
     head = data.header
     provenance = head.provenance
@@ -373,8 +375,10 @@ def activate(root: Path, db: sqlite3.Connection) -> None:
     integrity(db)
 
 
-def migrate(root: Path, *, preview: bool = False, models: bool = False) -> Record:
-    """Explicitly opt in to /2 writers without rewriting a /1 publication."""
+def migrate(
+    root: Path, *, preview: bool = False, models: bool = False, sta: bool = False
+) -> Record:
+    """Opt in to newer writers without rewriting previous publications."""
     root = root.resolve(strict=True)
     with transaction(root, reading=preview) as db:
         initial = schema.version_number(db)
@@ -385,7 +389,7 @@ def migrate(root: Path, *, preview: bool = False, models: bool = False) -> Recor
             db,
             "SELECT count(*) FROM revisions WHERE attempt IS NOT NULL AND kind!='probe'",
         )[0]
-        if models and not schema.has_models(db):
+        if (sta and not schema.has_sta(db)) or (models and not schema.has_models(db)):
             require(
                 not db.execute(
                     f"SELECT 1 FROM attempts WHERE {ACTIVE} LIMIT 1"
@@ -402,11 +406,17 @@ def migrate(root: Path, *, preview: bool = False, models: bool = False) -> Recor
                         item["state"] == "verified",
                         f"restore {item['state']} snapshot {item['path']} before upgrading",
                     )
-            target += schema.MODELS_OFFSET
+            if not schema.has_models(db):
+                target += schema.MODELS_OFFSET
+            if sta:
+                target += schema.STA_OFFSET
         if not preview:
             activate(root, db)
-            if models:
-                schema.enable_models(db)
+            if models or sta:
+                if sta:
+                    schema.enable_sta(db)
+                else:
+                    schema.enable_models(db)
                 require(
                     schema.version_number(db) == target,
                     "model migration did not complete",

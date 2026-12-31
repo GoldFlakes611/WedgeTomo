@@ -138,6 +138,10 @@ def _extract(root: Path, c: Recipe, parent: Record) -> Record:
 
 
 def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        return sta_jobs.plan(root, c)
     if c.kind == "intake":
         from .intake import plan as intake_plan
 
@@ -188,6 +192,10 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
 
 def execute(ctx: Execution, c: Recipe) -> Product:
     ctx.check()
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        return sta_jobs.execute(ctx, c)
     if c.kind in SCIENTIFIC:
         from .processing import execute as run_process
 
@@ -280,7 +288,11 @@ def validate(
     ctx: Execution, db: sqlite3.Connection, rev: str, c: Recipe, product: Product
 ) -> None:
     """Run inside the provisional success transaction, after the last managed copy."""
-    if c.kind in SCIENTIFIC:
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        sta_jobs.validate(ctx, c, product)
+    elif c.kind in SCIENTIFIC:
         from .processing import validate as check_product
 
         check_product(ctx, db, c, product)

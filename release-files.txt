@@ -45,6 +45,9 @@ docs/stages/stage-6/matrix.md
 docs/stages/stage-6/qualification.md
 docs/stages/stage-6/relion.md
 docs/stages/stage-6/warp.md
+docs/stages/stage-7/backend-inventory.md
+docs/stages/stage-7/reconstruction.md
+docs/stages/stage-7/tutorials.md
 docs/ubuntu-cpu.md
 evidence/M0/bounds.md
 evidence/M0/fixture.sha256
@@ -124,6 +127,7 @@ src/wedgetomo/backend_recipe.py
 src/wedgetomo/backend_settings.py
 src/wedgetomo/batch_cli.py
 src/wedgetomo/batches.py
+src/wedgetomo/benchmark.py
 src/wedgetomo/bundle.py
 src/wedgetomo/calibration.py
 src/wedgetomo/canonical.py
@@ -134,10 +138,12 @@ src/wedgetomo/catalogs/coverage.json
 src/wedgetomo/catalogs/imod.json
 src/wedgetomo/catalogs/quality.json
 src/wedgetomo/catalogs/relion.json
+src/wedgetomo/catalogs/sta.json
 src/wedgetomo/catalogs/warp.json
 src/wedgetomo/checks.py
 src/wedgetomo/cli.py
 src/wedgetomo/comparison.py
+src/wedgetomo/consumer_metadata.py
 src/wedgetomo/cpu_contract.py
 src/wedgetomo/cuda_events.py
 src/wedgetomo/density.py
@@ -218,6 +224,7 @@ src/wedgetomo/native_profiles.py
 src/wedgetomo/native_results.py
 src/wedgetomo/native_warp.py
 src/wedgetomo/operations.py
+src/wedgetomo/particles.py
 src/wedgetomo/patch_metrics.py
 src/wedgetomo/patch_report.py
 src/wedgetomo/patches.py
@@ -235,6 +242,7 @@ src/wedgetomo/py.typed
 src/wedgetomo/readers.py
 src/wedgetomo/recipes.py
 src/wedgetomo/reconstruction.py
+src/wedgetomo/recovery.py
 src/wedgetomo/relion_actor.py
 src/wedgetomo/relion_align.py
 src/wedgetomo/relion_align_at2.py
@@ -268,6 +276,9 @@ src/wedgetomo/services.py
 src/wedgetomo/slurm.py
 src/wedgetomo/slurm_worker.py
 src/wedgetomo/snapshot.py
+src/wedgetomo/sta_cli.py
+src/wedgetomo/sta_jobs.py
+src/wedgetomo/sta_options.py
 src/wedgetomo/storage.py
 src/wedgetomo/streaming.py
 src/wedgetomo/subsets.py
@@ -355,9 +366,11 @@ tests/test_metadata.py
 tests/test_native.py
 tests/test_native_jobs.py
 tests/test_operations.py
+tests/test_particle_contract.py
 tests/test_patch_report.py
 tests/test_placement.py
 tests/test_projects.py
+tests/test_reconstruction_metadata.py
 tests/test_release.py
 tests/test_relion_align.py
 tests/test_relion_align_at2.py
@@ -380,6 +393,7 @@ tests/test_science.py
 tests/test_series.py
 tests/test_services.py
 tests/test_snapshot.py
+tests/test_sta_inventory.py
 tests/test_stage3_examples.py
 tests/test_stage4_controls.py
 tests/test_stage4_geometry.py

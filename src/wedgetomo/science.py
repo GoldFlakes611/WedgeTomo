@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     Field,
+    JsonValue,
     SerializerFunctionWrapHandler,
     model_serializer,
     model_validator,
@@ -567,10 +568,36 @@ class Unlocated(Record):
     reason: Literal["unknown-source-grid"] = "unknown-source-grid"
 
 
+class ReconstructionEvidence(Record):
+    """Checked WedgeTomo reader output, stored independently of the native archive."""
+
+    operation: Name
+    report_role: Name
+    archive_role: Name
+    input_revision: Identity
+    build: Name
+    details: dict[str, JsonValue]
+    sources: dict[Name, Sha]
+    bead_model: dict[str, JsonValue] | None = None
+
+
+class Analysis(Record):
+    """One typed result of an STA job, with portable bindings to its inputs."""
+
+    format: Literal["wedge.analysis/1"] = "wedge.analysis/1"
+    operation: Name
+    parameters: dict[str, JsonValue]
+    result: dict[str, JsonValue]
+
+
 class Member(Record):
     """One isolated series, or one explicitly unlinked map or legacy record."""
 
-    schema_id: Literal["wedge.series/1", "wedge.series/2"] = "wedge.series/1"
+    schema_id: Literal["wedge.series/1", "wedge.series/2", "wedge.series/3"] = (
+        "wedge.series/1"
+    )
+    reconstructions: tuple[ReconstructionEvidence, ...] = ()
+    analysis: Analysis | None = None
     models: ModelSet | None = None
     series: Name
     stage: Literal[
@@ -582,6 +609,7 @@ class Member(Record):
         "resampled",
         "volume",
         "context",
+        "analysis",
     ]
     assets: tuple[Resource, ...]
     views: tuple[Exposure, ...] = Field(default=(), max_length=100000)
@@ -619,6 +647,10 @@ class Member(Record):
         encoded: dict[str, Any] = handler(self)
         if self.models is None:
             encoded.pop("models", None)
+        if not self.reconstructions:
+            encoded.pop("reconstructions", None)
+        if self.analysis is None:
+            encoded.pop("analysis", None)
         return encoded
 
     @property
@@ -684,11 +716,22 @@ class Member(Record):
     @model_validator(mode="after")
     def consistent(self) -> Self:
         require(
-            (self.models is not None) == (self.schema_id == "wedge.series/2"),
+            self.schema_id
+            == (
+                "wedge.series/3"
+                if self.reconstructions or self.analysis
+                else "wedge.series/2"
+                if self.models
+                else "wedge.series/1"
+            ),
             "advanced model and series versions disagree",
         )
         if self.models:
             self.models.check(self)
+        require(
+            (self.stage == "analysis") == (self.analysis is not None),
+            "missing or unexpected analysis",
+        )
         _unique(self.projection_ids, "projection identity")
         require(
             set(self.included) == {v.id for v in self.views if v.exclusion is None},
@@ -696,6 +739,17 @@ class Member(Record):
         )
         files = self.resources()
         require(len(files) == len(self.assets), "duplicate asset role")
+        _unique(
+            tuple(r.operation for r in self.reconstructions), "reconstruction operation"
+        )
+        for result in self.reconstructions:
+            require(
+                result.archive_role in files
+                and result.report_role in files
+                and files[result.archive_role].kind == "native"
+                and files[result.report_role].kind == "metadata",
+                "missing reconstruction evidence roles",
+            )
         paths: dict[str, str] = {}
         _unique(
             tuple(a.source_path for a in self.assets),
@@ -966,7 +1020,7 @@ class Member(Record):
                 treatment.evidence is None or treatment.evidence in files,
                 "missing correction evidence",
             )
-        if self.stage not in ("context", "volume"):
+        if self.stage not in ("context", "volume", "analysis"):
             require(
                 self.views and self.frame and self.included,
                 "empty view ledger or frame",

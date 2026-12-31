@@ -151,7 +151,7 @@ QUEUE = (
 def enroll(db: sqlite3.Connection) -> None:
     """Run in the coordinator's transaction after checking exclusive ownership."""
     version = version_number(db)
-    if version in (VERSION, VERSION + METADATA_OFFSET, MODELS_VERSION):
+    if version in (VERSION, VERSION + METADATA_OFFSET, MODELS_VERSION, STA_VERSION):
         for statement in QUEUE:
             db.execute(statement)
         db.execute(f"PRAGMA user_version={version + 1}")
@@ -166,6 +166,8 @@ def managed(db: sqlite3.Connection) -> bool:
             MANAGED_VERSION + METADATA_OFFSET,
             SCHEDULED_VERSION + METADATA_OFFSET,
             MANAGED_VERSION + METADATA_OFFSET + MODELS_OFFSET,
+            MODELS_VERSION + 2,
+            STA_VERSION + 1,
             LAST_VERSION,
         )
     )
@@ -281,6 +283,7 @@ def scheduled(db: sqlite3.Connection) -> bool:
     return version_number(db) in (
         SCHEDULED_VERSION,
         SCHEDULED_VERSION + METADATA_OFFSET,
+        MODELS_VERSION + 2,
         LAST_VERSION,
     )
 
@@ -351,7 +354,10 @@ METADATA_OFFSET = 3
 # to open the project instead of discarding a model they do not understand.
 MODELS_OFFSET = 3
 MODELS_VERSION = VERSION + METADATA_OFFSET + MODELS_OFFSET
-LAST_VERSION = SCHEDULED_VERSION + METADATA_OFFSET + MODELS_OFFSET
+# Preserve the standalone / managed / scheduled triplet on each writer change.
+STA_OFFSET = 3
+STA_VERSION = MODELS_VERSION + STA_OFFSET
+LAST_VERSION = STA_VERSION + 2
 METADATA = (
     """CREATE TABLE science_jobs(
         revision TEXT PRIMARY KEY NOT NULL REFERENCES revisions(id),
@@ -423,3 +429,14 @@ def enable_models(db: sqlite3.Connection) -> None:
         raise ValueError("model migration requires a project transaction with metadata")
     if not has_models(db):
         db.execute(f"PRAGMA user_version={version_number(db) + MODELS_OFFSET}")
+
+
+def has_sta(db: sqlite3.Connection) -> bool:
+    return STA_VERSION <= version_number(db) <= LAST_VERSION
+
+
+def enable_sta(db: sqlite3.Connection) -> None:
+    """Older clients must refuse /3 documents before making any changes."""
+    enable_models(db)
+    if not has_sta(db):
+        db.execute(f"PRAGMA user_version={version_number(db) + STA_OFFSET}")

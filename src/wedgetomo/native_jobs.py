@@ -10,6 +10,7 @@ from . import (
     aretomo_jobs,
     aretomo_products,
     image_products,
+    imod_beads,
     imod_jobs,
     native_profiles,
     native_results,
@@ -213,7 +214,18 @@ def execute(
         if cfg.solution is not None:
             parent = native_profiles.products("imod.beadtrack")[0]
             inputs[parent] = m.resources()[parent].sha256
-    return _publish(ctx, c, m, data, trace, profile, report, names, inputs)
+    return _publish(
+        ctx,
+        c,
+        m,
+        data,
+        trace,
+        profile,
+        report,
+        names,
+        inputs,
+        solution=cfg.solution if isinstance(cfg, imod_jobs.Plan) else None,
+    )
 
 
 def _publish(
@@ -226,6 +238,8 @@ def _publish(
     report: native_results.Report,
     names: set[str],
     inputs: dict[str, str],
+    *,
+    solution: imod_beads.Report | None = None,
 ) -> Product:
     role, archive = native_profiles.products(profile.key)
     files = {name: ctx.directory / name for name in native_profiles.roles(profile.key)}
@@ -282,7 +296,15 @@ def _publish(
                 size=files[extra].stat().st_size,
             ),
         )
-    updated = s.Member.model_validate({**m.model_dump(), "assets": (*m.assets, *added)})
+    from .recovery import preserve
+
+    evidence = preserve(record, solution)
+    fields = m.model_dump()
+    if evidence is not None:
+        fields.update(
+            schema_id="wedge.series/3", reconstructions=(*m.reconstructions, evidence)
+        )
+    updated = s.Member.model_validate({**fields, "assets": (*m.assets, *added)})
     return image_products.finish(
         ctx,
         c,

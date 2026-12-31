@@ -8,6 +8,26 @@ from . import metadata, snapshot
 
 def add(parent: argparse.ArgumentParser) -> None:
     actions = parent.add_subparsers(dest="action", required=True)
+    rec = actions.add_parser(
+        "reconstruction",
+        help="resolve a volume and exposure history from one project revision",
+    )
+    rec.add_argument("root", type=Path)
+    rec.add_argument("--revision", required=True)
+    rec.add_argument("--series", required=True)
+    rec.add_argument(
+        "--operation", help="producer when multiple reconstructions are available"
+    )
+    rec.add_argument("--branch", help="exact density branch, required for split output")
+    rec.add_argument("--dose", choices=("start", "midpoint", "end"), default="end")
+    rec.add_argument(
+        "--consumer",
+        choices=("pytom", "relion"),
+        help="generate native metadata without processing images",
+    )
+    rec.add_argument(
+        "--output", type=Path, help="write consumer metadata to this new directory"
+    )
     fields = actions.add_parser("fields", help="search the scientific field dictionary")
     fields.add_argument("text", nargs="?", default="")
     fields.add_argument("--group")
@@ -70,6 +90,11 @@ def add(parent: argparse.ArgumentParser) -> None:
         if name == "migrate":
             cmd.add_argument("--preview", action="store_true")
             cmd.add_argument(
+                "--sta",
+                action="store_true",
+                help="enable Stage 7 writers on a restored copy",
+            )
+            cmd.add_argument(
                 "--models",
                 action="store_true",
                 help="enable Stage 5 records, requiring 0.5.0 or newer to reopen",
@@ -95,6 +120,25 @@ def add(parent: argparse.ArgumentParser) -> None:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.action == "reconstruction":
+        from . import consumer_metadata, inspection
+
+        if a.output and not a.consumer:
+            raise ValueError("--output needs --consumer")
+        result = inspection.reconstruction(
+            a.root,
+            a.revision,
+            a.series,
+            operation=a.operation,
+            branch=a.branch,
+            convention=a.dose,
+        )
+        if a.consumer:
+            inputs = consumer_metadata.generate(result, a.consumer)
+            if a.output:
+                inputs.write(a.output)
+            return inputs.model_dump(mode="json")
+        return result.model_dump(mode="json")
     if a.action == "fields":
         from . import dictionary
 
@@ -145,7 +189,7 @@ def dispatch(a: argparse.Namespace) -> object:
             source_format=a.source_format,
         )
     if a.action == "migrate":
-        return metadata.migrate(a.root, preview=a.preview, models=a.models)
+        return metadata.migrate(a.root, preview=a.preview, models=a.models, sta=a.sta)
     if a.action == "recover":
         return metadata.inspect(a.root, recover=True)
     if a.action == "project":

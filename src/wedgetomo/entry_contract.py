@@ -1,6 +1,7 @@
 """Portable intake evidence. Paths may move, ordered exposures and pixel identities may not."""
 
 import hashlib
+import json
 import math
 from pathlib import Path
 from typing import BinaryIO
@@ -24,6 +25,18 @@ def _token(m: s.Member, *, sizes: bool = True) -> str:
     if sizes:
         include.add("size")
     fields["assets"] = [a.model_dump(mode="json", include=include) for a in m.assets]
+    # /3 carries nested native result dictionaries. Snapshot serialization sorts
+    # object keys. Preserve previous byte contracts while making /3 order neutral.
+    if m.schema_id == "wedge.series/3":
+        return snapshot.fingerprint(
+            json.dumps(
+                fields,
+                sort_keys=True,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            )
+        )
     return snapshot.fingerprint(encode(fields))
 
 

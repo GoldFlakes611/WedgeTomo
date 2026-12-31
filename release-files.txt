@@ -294,6 +294,7 @@ src/wedgetomo/sta_options.py
 src/wedgetomo/sta_particles.py
 src/wedgetomo/sta_pixels.py
 src/wedgetomo/sta_preparation.py
+src/wedgetomo/sta_pytom.py
 src/wedgetomo/sta_relion.py
 src/wedgetomo/sta_reservation.py
 src/wedgetomo/sta_reuse.py
@@ -427,6 +428,7 @@ tests/test_sta_inventory.py
 tests/test_sta_io.py
 tests/test_sta_movies.py
 tests/test_sta_preparation.py
+tests/test_sta_pytom.py
 tests/test_sta_selections.py
 tests/test_sta_spheres.py
 tests/test_sta_warp.py

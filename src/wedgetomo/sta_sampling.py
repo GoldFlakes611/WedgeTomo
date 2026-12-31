@@ -50,6 +50,36 @@ def lower_resolution(data: Plane) -> Plane:
     return np.ascontiguousarray(np.fft.irfft2(fourier)[::2, ::2], dtype=np.float32)
 
 
+def reduce_plane(
+    work: sta_files.Work,
+    source: str,
+    out: str,
+    kind: sta_files.Kind,
+    size: tuple[int, int],
+    pitch_A: float,
+    mode: int,
+) -> None:
+    w, h = size
+    path = work.path / source
+    target = work.path / out
+    target.parent.mkdir(parents=True, exist_ok=True)
+    work.ctx.check()
+    with sta_io.plane_read(path, work.ctx.check), mrcfile.mmap(path, mode="r") as f:
+        require(
+            f.data.shape == (h, w)
+            and int(f.header.mode) == mode
+            and relion_movie.within(float(f.voxel_size.x), pitch_A)
+            and relion_movie.within(float(f.voxel_size.y), pitch_A),
+            "motion image and input geometry disagree",
+        )
+        sampled = lower_resolution(np.asarray(f.data, dtype=np.float32))
+    with mrcfile.new(target) as reduced:
+        reduced.set_data(sampled)
+        reduced.voxel_size = pitch_A * 2
+    relion_movie.image(work.path, out, (w // 4 * 2, h // 4 * 2), pitch_A * 2)
+    work.collect(out, kind)
+
+
 LABELS: tuple[tuple[str, str, sta_files.Kind], ...] = (
     ("MicrographName", ".mrc", "view"),
     ("MicrographNameEven", "_EVN.mrc", "even"),
@@ -99,27 +129,7 @@ def prepare(root: Path, state: sta_movies.State, settings: Sampling) -> sta_jobs
                 state.tree.need(name, kind)
                 used.add(name)
                 out = "Sampled/" + name.removeprefix("Motion/")
-                path = work.path / name
-                target = work.path / out
-                target.parent.mkdir(parents=True, exist_ok=True)
-                work.ctx.check()
-                with (
-                    sta_io.plane_read(path, work.ctx.check),
-                    mrcfile.mmap(path, mode="r") as f,
-                ):
-                    require(
-                        f.data.shape == (h, w)
-                        and int(f.header.mode) == 2
-                        and relion_movie.within(float(f.voxel_size.x), state.pitch_A)
-                        and relion_movie.within(float(f.voxel_size.y), state.pitch_A),
-                        "motion image and input geometry disagree",
-                    )
-                    sampled = lower_resolution(f.data)
-                with mrcfile.new(target) as reduced:
-                    reduced.set_data(sampled)
-                    reduced.voxel_size = pitch
-                relion_movie.image(work.path, out, size, pitch)
-                work.collect(out, kind)
+                reduce_plane(work, name, out, kind, (w, h), state.pitch_A, 2)
                 row[label] = out
         require(used == images, "missing selected view or split")
         global_row.update(

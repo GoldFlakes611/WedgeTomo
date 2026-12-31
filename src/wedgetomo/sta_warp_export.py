@@ -243,8 +243,7 @@ def optics(state: w.State, spec: Export) -> r.Row:
     )
 
 
-def check_view(row: r.Row, view: warp_geometry.Row, level: tuple[float, float]) -> None:
-    """Check the virtual projection after Warp has centred the stack images."""
+def optical_values(view: warp_geometry.Row) -> dict[str, float]:
     if (
         view.mean_um is None
         or view.split_um is None
@@ -252,6 +251,19 @@ def check_view(row: r.Row, view: warp_geometry.Row, level: tuple[float, float]) 
         or view.phase_pi is None
     ):
         raise ValueError("missing Warp tilt optical model")
+    scale = math.cos(math.radians(view.tilt_deg)) * (1 if view.enabled else 0.0001)
+    return {
+        "MicrographPreExposure": view.source.prior_e_A2,
+        "DefocusU": 10000 * view.mean_um + 5000 * view.split_um,
+        "DefocusV": 10000 * view.mean_um - 5000 * view.split_um,
+        "DefocusAngle": view.azimuth_deg,
+        "PhaseShift": 180 * view.phase_pi,
+        "CtfScalefactor": scale,
+    }
+
+
+def check_view(row: r.Row, view: warp_geometry.Row, level: tuple[float, float]) -> None:
+    """Check the virtual projection after Warp has centred the stack images."""
     matrix = np.eye(4)
     matrix[:3, :3] = warp_geometry.camera(view.tilt_deg, view.axis_deg, level)
     actual = np.array([json.loads(row["TomoProj" + k]) for k in "XYZW"], dtype=float)
@@ -259,16 +271,7 @@ def check_view(row: r.Row, view: warp_geometry.Row, level: tuple[float, float]) 
         actual.shape == (4, 4) and np.allclose(actual, matrix, atol=5e-6, rtol=0),
         f"incorrect virtual projection for {view.source.id}",
     )
-    scale = math.cos(math.radians(view.tilt_deg)) * (1 if view.enabled else 0.0001)
-    values = {
-        "MicrographPreExposure": view.source.prior_e_A2,
-        "DefocusU": 10000 * (view.mean_um + view.split_um / 2),
-        "DefocusV": 10000 * (view.mean_um - view.split_um / 2),
-        "DefocusAngle": view.azimuth_deg,
-        "PhaseShift": 180 * view.phase_pi,
-        "CtfScalefactor": scale,
-    }
-    for name, expected in values.items():
+    for name, expected in optical_values(view).items():
         # The pinned manager writes U,V with one decimal, other fields with three.
         limit = (
             0.051 + 1e-6 * abs(expected)
@@ -563,6 +566,10 @@ def prepare(root: Path, c: Recipe, state: w.State, spec: Export) -> sta_jobs.Ste
     report = reuse.report(list(fresh), estimate)
     if spec.existing:
         report.update(write=0, imported=count)
+    require(
+        len({data.rows[uid].half is None for uid in inputs}) == 1,
+        "complete the partial half-set assignment",
+    )
     all_half = all(data.rows[uid].half for uid in inputs)
     all_class = all(data.rows[uid].class_id for uid in inputs)
 

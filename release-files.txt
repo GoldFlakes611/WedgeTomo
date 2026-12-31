@@ -307,6 +307,7 @@ src/wedgetomo/sta_warp_export.py
 src/wedgetomo/sta_warp_frames.py
 src/wedgetomo/sta_warp_particles.py
 src/wedgetomo/sta_warp_tilt.py
+src/wedgetomo/sta_warp_views.py
 src/wedgetomo/sta_warp_worker.py
 src/wedgetomo/storage.py
 src/wedgetomo/streaming.py

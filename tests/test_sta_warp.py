@@ -14,6 +14,7 @@ from wedgetomo import (
     sta_movies,
     sta_warp_frames,
     sta_warp_tilt,
+    sta_warp_views,
     storage,
     warp_geometry,
     warp_management,
@@ -201,6 +202,99 @@ def test_warp_fractions_angles_and_output_sampling(tmp_path):
     with pytest.raises(ValueError, match="register"):
         export.coordinate(state, particle.model_copy(update={"specimen": "other"}))
     assert sta_warp_tilt.dimensions((4400, 6000, 1000), 0.7894, 10.0) == (348, 474, 78)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_detector_views_use_rigid_shifts_and_depth_not_the_virtual_stack(
+    tmp_path, flip
+):
+    state = fixture(tmp_path)
+    with pytest.raises(ValueError, match="reconstruction"):
+        sta_warp_views.tables(state)
+    links = {}
+    views = []
+    for i, row in enumerate(state.geometry.rows):
+        ref = sta_files.File(
+            revision="b" * 32,
+            role=f"tilt{i}",
+            kind="view",
+            size=7000,
+            sha256=row.source.plane_sha256,
+        )
+        links[w.frame_paths(row.source.id, image=True)[1]] = ref
+        views.append(
+            row.model_copy(
+                update=dict(
+                    mean_um=2.0 + i / 10,
+                    split_um=0.1,
+                    azimuth_deg=15.0,
+                    phase_pi=0.25,
+                    axis_deg=21.0,
+                    offset_A=(4.5, -2.25),
+                )
+            )
+        )
+    model = state.geometry.model_copy(
+        update=dict(rows=tuple(views), level_deg=(8.0, -1.0), inverted=flip)
+    )
+    series = state.model_copy(
+        update=dict(tree=sta_files.Tree(files=links), map="result.mrc", geometry=model)
+    )
+    head, rows, paths = sta_warp_views.tables(series)
+    assert list(paths) == list(links)[::2]
+    assert [float(row["MicrographPreExposure"]) for row in rows] == [0.0, 6.0]
+    assert [int(head["TomoSize" + a]) for a in "XYZ"] == [64, 48, 24]
+    assert float(head["TomoTiltSeriesPixelSize"]) == 4.0
+    assert tuple(row["MicrographName"] for row in rows) == tuple(paths.values())
+    row = rows[1]
+    assert [
+        float(row[k]) for k in ("DefocusU", "DefocusV", "DefocusAngle", "PhaseShift")
+    ] == [22500, 21500, 15, 45]
+    # Independent elemental rotations from the fitted angles, with a
+    # noncentral point in Å and a translation in the camera plane.
+    x, y, z = -64.5, 46.5, -36.25
+    a, b, c = np.deg2rad([8.0, 31.0, 21.0])
+    y, z = y * np.cos(a) - z * np.sin(a), z * np.cos(a) + y * np.sin(a)
+    x, z = x * np.cos(b) + z * np.sin(b), z * np.cos(b) - x * np.sin(b)
+    u, v = x * np.cos(c) - y * np.sin(c) + 4.5, y * np.cos(c) + x * np.sin(c) - 2.25
+    # Rodrigues' rotation formula in the order consumed by RELION.
+    point = np.array([-64.5, 46.5, -36.25])
+
+    def rotate(vector, axis, angle):
+        a = np.deg2rad(angle)
+        return (
+            vector * np.cos(a)
+            + np.cross(axis, vector) * np.sin(a)
+            + axis * (axis @ vector) * (1 - np.cos(a))
+        )
+
+    rotations = list(
+        zip(
+            np.eye(3),
+            [float(row[k]) for k in ("TomoXTilt", "TomoYTilt", "TomoZRot")],
+            strict=True,
+        )
+    )
+    actual = wrong = point
+    for axis, angle in rotations:
+        actual = rotate(actual, axis, angle)
+    for axis, angle in reversed(rotations):
+        wrong = rotate(wrong, axis, angle)
+    assert np.linalg.norm(wrong - actual) > 1
+    detector = actual[:2] + [float(row["Tomo" + axis + "ShiftAngst"]) for axis in "XY"]
+    assert np.max(abs(detector - [u, v])) <= 1e-8
+    expected = 22500 + (-z if flip else z)
+    assert (
+        abs(float(row["DefocusU"]) + int(head["TomoHand"]) * actual[2] - expected)
+        <= 1e-8
+    )
+    assert (
+        abs(float(row["DefocusU"]) - int(head["TomoHand"]) * actual[2] - expected) > 1
+    )
+    with pytest.raises(ValueError, match="even"):
+        sta_warp_views.tables(series.model_copy(update=dict(grid_xyz=(127, 96, 48))))
+    with pytest.raises(ValueError, match="order"):
+        sta_warp_views.tables(series.model_copy(update=dict(order=series.order[::-1])))
 
 
 def test_matcher_requires_the_first_tomostar_detector_header(tmp_path):

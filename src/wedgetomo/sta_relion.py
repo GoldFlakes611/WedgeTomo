@@ -284,6 +284,10 @@ def series_source(root: Path, revision: str) -> Source:
         optical: tuple[Row, ...] = ()
     elif data.get("format") == "wedge.relion-data/1":
         dataset = Dataset.model_validate_json(storage.encode(data))
+        require(
+            dataset.representation not in ("warp-stack2d", "warp-volume3d"),
+            "a Warp particle export has no detector planes, use warp-relion-views on the source reconstruction",
+        )
         if not dataset.tomograms:
             raise ValueError("import or relink the tomogram set for RELION extraction")
         tree, table, history = dataset.tree, dataset.tomograms, dataset.history
@@ -292,7 +296,7 @@ def series_source(root: Path, revision: str) -> Source:
         optical = dataset.optics
     else:
         raise ValueError(
-            "RELION extraction needs a RELION tomogram set, use Warp export with a Warp project"
+            "RELION extraction needs a RELION tomogram set, prepare warp-relion-views or use Warp export with a Warp project"
         )
 
     def read(name: str) -> relion_star.Tables:

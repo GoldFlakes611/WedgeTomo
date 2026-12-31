@@ -632,7 +632,7 @@ def reconstruct(root: Path, state: w.State, spec: Reconstruct) -> sta_jobs.Step:
         return state.advance(
             work,
             "CTF and dose weighted reconstruction",
-            ("warp-match", "warp-threshold", "warp-extract"),
+            ("warp-match", "warp-threshold", "warp-extract", "warp-relion-views"),
             spec,
             geometry=model,
             frame=frame,
@@ -652,7 +652,7 @@ def reconstruct(root: Path, state: w.State, spec: Reconstruct) -> sta_jobs.Step:
             enabled=state.enabled,
             subvolume_side_px=side,
             applied=list(state.history),
-            next=["warp-match", "warp-threshold", "warp-extract"],
+            next=["warp-match", "warp-threshold", "warp-extract", "warp-relion-views"],
         ),
         [launch],
         run,

@@ -357,6 +357,14 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         return _setup(c, req)
     require("series" in c.pins, "pin the Warp series revision")
     state = open_series(root, c.pins["series"])
+    if req.operation == "warp-relion-views":
+        from . import sta_warp_views
+
+        require(
+            c.pins.keys() == {"series"} and state.series == req.series,
+            "pin the same registered Warp reconstruction",
+        )
+        return sta_warp_views.prepare(root, state, req)
     require(
         state.series == req.series and req.operation in state.next_operations,
         f"incompatible series or repeated operation {req.operation}, applied steps: {state.history}",

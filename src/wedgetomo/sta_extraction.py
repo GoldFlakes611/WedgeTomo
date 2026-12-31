@@ -187,9 +187,7 @@ def _predictions(
             "visibility of non-rigid projections requires a linked native deformation evaluation",
         )
         paths = source.tree.inputs(root, group.images())
-        headers = {n: sta_pixels.header(pth) for n, pth in paths.items()}
-        shapes = [headers[n].shape[:2] for n in group.images()]
-        require(len(set(shapes)) == 1, "detector grid changed within tilt series")
+        shapes = sta_pixels.detector_shapes(group, paths)
         for uid, particle in subset.items():
             if particle.series != name:
                 continue
@@ -296,6 +294,9 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     )
     spec = sta_pixels.Extract.model_validate_json(storage.encode(req.settings))
     source = r.series_source(root, c.pins["series"])
+    issue = r.detector_issue(source.detector)
+    if issue:
+        raise ValueError(f"RELION extraction: {issue}")
     parent = c.pins.get("particles", c.pins["series"])
     population = sta_particles.load(root, parent)
     require(population.rows, "empty extraction selection")
@@ -341,19 +342,31 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         )
     reuse = sta_reuse.lookup(root, dependencies, spec.representation)
     unshared = {k: v for k, v in population.rows.items() if k not in reuse.entries}
+    # Native 3D tables omit the visibility vector. A higher min_frames
+    # changes membership even when the underlying pixels can be shared.
+    evaluate = {
+        k: v
+        for k, v in population.rows.items()
+        if k in unshared or reuse.entries[k].visible is None
+    }
     required = source.required(series, images=bool(unshared))
     blocked = source.tree.preview(root, required)
     predictions = (
         {}
         if blocked
-        else _predictions(root, source, unshared, native, spec, trajectories)
+        else _predictions(root, source, evaluate, native, spec, trajectories)
     )
+    for k in reuse.entries.keys() & predictions.keys():
+        reuse.entries[k] = reuse.entries[k].model_copy(
+            update={"visible": predictions[k]}
+        )
     predicted = {**{k: v.visible for k, v in reuse.entries.items()}, **predictions}
     removed = {
         k: f"only {sum(v)} of {len(v)} tilts pass edge and dose limits, requires {spec.min_frames}"
         for k, v in predicted.items()
         if v is not None and sum(v) < spec.min_frames
     }
+    reuse.exclude(removed.keys())
     # For a mixture of accepted and rejected rows the native extractor
     # receives both and its omissions must agree with the independent test.
     fresh = [k for k in unshared if k not in removed]
@@ -503,6 +516,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             motion=source.motion,
             frames={name: g.frame for name, g in source.geometry.items()},
             history=source.history,
+            detector=source.detector,
             optimisation_set=opt,
             particle_file=out,
             particles=revision,
@@ -544,6 +558,9 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             source_revisions=c.pins,
             partial_fields_kept_in_project=linked_only,
             applied=list(source.history),
+            detector=source.detector.model_dump(mode="json")
+            if source.detector
+            else None,
             reuse=info,
             route="RELION tomography using original calibrated projections, Warp needs a Warp processing revision",
             next=["relion-refine", "select"],

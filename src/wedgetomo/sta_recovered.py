@@ -93,6 +93,11 @@ def relion(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             tomograms=table,
             frames={data.series: frame},
             history=history,
+            detector=sta_relion.Detector(
+                prior_dose_weighted=False,
+                ctf_corrected=False,
+                evidence="Original unweighted project views before tomogram treatment",
+            ),
             provenance=dict(
                 reconstruction=rev,
                 series_table=local,

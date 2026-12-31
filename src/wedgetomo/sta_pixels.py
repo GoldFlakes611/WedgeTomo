@@ -346,6 +346,25 @@ def expected_visibility(
     return tuple(keep)
 
 
+def detector_shapes(g: r.Geometry, paths: dict[str, Path]) -> list[tuple[int, int]]:
+    """Validate each linked plane against the calibrated physical detector."""
+    names = g.images()
+    pitch = g.frame.pitch_crs_A[:2]
+    headers = {name: header(paths[name]) for name in set(names)}
+    for name, image in headers.items():
+        require(
+            all(
+                math.isclose(x, p, rel_tol=1e-6)
+                for x, p in zip(image.pitch, pitch, strict=True)
+            ),
+            f"{name}: detector sampling {image.pitch} disagrees with {pitch} Å/px, "
+            "relink a projection on the calibrated grid",
+        )
+    shapes = [headers[n].shape[:2] for n in names]
+    require(len(set(shapes)) == 1, "detector grid changed within tilt series")
+    return shapes
+
+
 def inspect(
     entry: r.Entry,
     paths: dict[str, Path],

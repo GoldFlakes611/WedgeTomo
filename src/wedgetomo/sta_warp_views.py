@@ -107,6 +107,11 @@ def prepare(root: Path, state: w.State, req: AnalysisRequest) -> sta_jobs.Step:
             tomograms=TABLE,
             frames={state.series: r.frame(header, revision)},
             history=history,
+            detector=r.Detector(
+                prior_dose_weighted=False,
+                ctf_corrected=False,
+                evidence="Warp motion averages with within-movie weighting only",
+            ),
             provenance=dict(
                 reconstruction=revision,
                 projection_ids=list(ids),

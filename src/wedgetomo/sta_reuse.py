@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,6 +18,14 @@ class Found:
     files: dict[str, sta_files.File] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
+
+    def exclude(self, ids: Iterable[str]) -> None:
+        for uid in ids:
+            self.entries.pop(uid, None)
+            self.sources.pop(uid, None)
+            self.reasons.pop(uid, None)
+        needed = {n for e in self.entries.values() for n in e.names()}
+        self.files = {n: f for n, f in self.files.items() if n in needed}
 
     def report(self, new: list[str], estimated: int) -> storage.Record:
         return dict(

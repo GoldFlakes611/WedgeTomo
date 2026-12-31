@@ -200,6 +200,14 @@ def submit(project, recipe):
 
 
 def selected(root, entry="set.star", **extra):
+    extra.setdefault(
+        "detector",
+        sta_relion.Detector(
+            prior_dose_weighted=False,
+            ctf_corrected=False,
+            evidence="unweighted synthetic detector planes before CTF treatment",
+        ),
+    )
     spec = sta_import.Import(
         directory=str(root),
         entry=entry,
@@ -483,6 +491,26 @@ def test_native_paired_pixels_and_reuse(tmp_path, flat):
     )
     imported = submit(moved, linked)
     assert preview(moved, extract(imported, spec))["reuse"]["shared"] == 5
+    seven = spec.model_copy(update={"min_frames": 7})
+    strict = extract(imported, seven)
+    info = preview(moved, strict)
+    assert info["accepted"] == 4
+    assert info["reuse"]["shared"] == 4
+    assert info["reuse"]["write"] == 0 and not info["commands"]
+    only = sta_relion.load(moved, submit(moved, strict))
+    by_name = {e.native_id: e for e in only.entries.values()}
+    assert set(by_name) == {f"A/p{i}" for i in range(4)}
+    assert all(sum(e.visible) == 9 for e in by_name.values())
+    excluded = list(info["excluded"].values())
+    assert len(excluded) == 1 and "only 6 of 9" in excluded[0]
+    assert only.reuse["incremental_image_bytes"] == 0
+    assert set(only.reuse["shared_from"]) == set(only.entries)
+    assert set(only.entries) == set(
+        sta_particles.load(moved, only.particles.selection.parents[0]).rows
+    ) - set(info["excluded"])
+    # The original selection remains available at the smaller minimum.
+    relaxed = extract(imported, spec.model_copy(update={"min_frames": 6}))
+    assert preview(moved, relaxed)["reuse"]["shared"] == 5
     damaged = Path(
         direct
         / "Subtomograms"
@@ -686,3 +714,48 @@ def test_incomplete_tracks_block_extraction_before_dispatch(tmp_path, fault):
             representation="relion-stack2d", box=32, crop=24, binning=1.0, min_frames=2
         )
         preview(root, extract(first, spec))
+
+
+@pytest.mark.parametrize("pitch", [(6.0, 6.0, 6.0), (3.0, 6.0, 3.0)])
+def test_detector_relink_requires_matching_physical_grid(tmp_path, pitch):
+    source, root = control(tmp_path)
+    reduced = tmp_path / "reduced.mrc"
+    with mrcfile.open(source / "frame4.mrc") as f, mrcfile.new(reduced) as out:
+        plane = f.data.reshape(48, 2, 48, 2).mean(axis=(1, 3))
+        out.set_data(np.pad(plane, 24))
+        out.voxel_size = pitch
+    moved = selected(source, relink={"frame4.mrc": str(reduced)})
+    problems = preview(root, moved)["detector_issues"]
+    assert "frame4.mrc" in problems[0] and "sampling" in problems[0]
+    parent = submit(root, moved)
+    assert len(sta_particles.load(root, parent).rows) == 6
+    assert "relion-extract" not in sta_relion.load(root, parent).next_operations
+    spec = sta_pixels.Extract(
+        representation="relion-stack2d", box=32, crop=24, binning=1.0
+    )
+    with pytest.raises(ValueError, match="frame4.mrc.*sampling.*relink"):
+        preview(root, extract(parent, spec))
+
+
+@pytest.mark.parametrize("applied", ["prior_dose_weighted", "ctf_corrected", "unknown"])
+def test_projection_corrections_are_explicit_before_relion_dispatch(tmp_path, applied):
+    source, root = control(tmp_path)
+    detector = None
+    if applied != "unknown":
+        detector = sta_relion.Detector(
+            prior_dose_weighted=applied == "prior_dose_weighted",
+            ctf_corrected=applied == "ctf_corrected",
+            evidence="external detector processing record",
+        )
+    recipe = selected(source, detector=detector)
+    reason = "unknown detector" if detector is None else "already has"
+    assert reason in preview(root, recipe)["detector_issues"][0]
+    parent = submit(root, recipe)
+    result = sta_relion.load(root, parent)
+    assert result.detector == detector and "select" in result.next_operations
+    assert "relion-extract" not in result.next_operations
+    spec = sta_pixels.Extract(
+        representation="relion-pseudo3d", box=32, crop=24, binning=1.0
+    )
+    with pytest.raises(ValueError, match=reason):
+        preview(root, extract(parent, spec))

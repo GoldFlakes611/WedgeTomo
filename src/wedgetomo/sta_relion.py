@@ -188,7 +188,33 @@ class Geometry(Record):
     views: tuple[dict[Name, str], ...]
 
     def images(self) -> list[str]:
+        require(
+            self.views and all(v.get("MicrographName") for v in self.views),
+            f"{self.frame.series}: relink the calibrated detector planes",
+        )
         return [index(v["MicrographName"])[1] for v in self.views]
+
+
+class Detector(Record):
+    """Treatment of the original projections, before particle extraction."""
+
+    prior_dose_weighted: bool
+    ctf_corrected: bool
+    evidence: Name
+
+
+def detector_issue(detector: Detector | None) -> str | None:
+    if detector is None:
+        return (
+            "unknown detector treatment: reimport with detector.prior_dose_weighted, "
+            "detector.ctf_corrected and detector.evidence"
+        )
+    if detector.prior_dose_weighted or detector.ctf_corrected:
+        return (
+            "detector already has prior tilt dose weighting or CTF correction: "
+            "relink the unweighted, CTF-uncorrected projection averages"
+        )
+    return None
 
 
 class Source(Record):
@@ -197,6 +223,7 @@ class Source(Record):
     geometry: dict[Name, Geometry]
     motion: Name | None = None
     history: tuple[Name, ...] = ()
+    detector: Detector | None = None
     optics: tuple[dict[Name, str], ...] = ()
 
     def required(self, series: set[str], *, images: bool = True) -> list[str]:
@@ -251,6 +278,7 @@ class Dataset(Record):
     motion: Name | None = None
     frames: dict[Name, p.Frame] = {}
     history: tuple[Name, ...] = ()
+    detector: Detector | None = None
     optimisation_set: Name | None = None
     particle_file: Name | None = None
     particles: selections.Population | None = None
@@ -272,6 +300,7 @@ def load(root: Path, revision: str) -> Dataset:
 
 def series_source(root: Path, revision: str) -> Source:
     data = sta_jobs.inspect(root, revision).result
+    detector: Detector | None
     if data.get("format") == "wedge.relion-series/1":
         from . import sta_movies
 
@@ -279,6 +308,11 @@ def series_source(root: Path, revision: str) -> Source:
         if state.frame is None:
             raise ValueError("finish tomogram reconstruction before extraction")
         tree, table, history = state.tree, state.table, state.history
+        detector = Detector(
+            prior_dose_weighted=False,
+            ctf_corrected=False,
+            evidence="RELION unweighted motion sums with per-view CTF estimates",
+        )
         frames = {state.series: state.frame}
         motion = None
         optical: tuple[Row, ...] = ()
@@ -291,6 +325,23 @@ def series_source(root: Path, revision: str) -> Source:
         if not dataset.tomograms:
             raise ValueError("import or relink the tomogram set for RELION extraction")
         tree, table, history = dataset.tree, dataset.tomograms, dataset.history
+        detector = dataset.detector
+        # Early project extractions retained the original series pin only.
+        if detector is None and dataset.origin == "RELION tomo_subtomo":
+            parent = dataset.provenance.get("series")
+            if isinstance(parent, str):
+                detector = series_source(root, parent).detector
+        if (
+            detector is None
+            and dataset.origin == "Warp motion averages and rigid tilt fit"
+            and dataset.provenance.get("pending")
+            == ["tilt CTF", "prior tilt dose weighting"]
+        ):
+            detector = Detector(
+                prior_dose_weighted=False,
+                ctf_corrected=False,
+                evidence="Original Warp detector export recorded both tilt treatments pending",
+            )
         frames = dataset.frames
         motion = dataset.motion
         optical = dataset.optics
@@ -326,4 +377,5 @@ def series_source(root: Path, revision: str) -> Source:
         optics=optical,
         motion=motion,
         history=history,
+        detector=detector,
     )

@@ -97,6 +97,14 @@ Use `relion-result` with `sta_import.Import` and no parent pins. Give the absolu
 
 The original STAR bytes and unknown fields stay in the selected revision. The default row identifier is `TomoParticleName`. Specify another stable `native_key` if necessary. A legacy unbinned pixel table requires an explicit `unbinned_voxels` choice. Importing a result does not by itself establish that the pixel-generating parameters are known. An existing RELION extraction needs its exact `extraction` settings and `producer_sha256` for automatic reuse. Without these, regenerate from the verified projections if available. Inspect `optional`, `required_for_processing` and `repair` before continuing. Unavailable images leave the stored observations accessible.
 
+Before using imported detector images for extraction, declare the treatment of the linked projection averages. For example, if the native log confirms unweighted sums and CTF estimation only, pass the following object in the `detector` field of `sta_import.Import`.
+
+```json
+{"prior_dose_weighted":false,"ctf_corrected":false,"evidence":"Motion log records unweighted sums. CTFFIND wrote estimates only."}
+```
+
+The first flag concerns dose from earlier tilts. Frame weights within a movie are a separate operation. The second flag concerns CTF treatment of the images themselves. Corrections applied during tomogram reconstruction only belong in the reconstruction history. Keep the original processing notes in `history`. They cannot establish these flags automatically. Omit `detector` if treatment is unknown. The imported metadata remains available for inspection. Review `detector_issues` and resolve the calibration or treatment by linking the corresponding unweighted, CTF-uncorrected views on the original physical grid. Each in-plane pitch must agree with the detector calibration to one part per million.
+
 ## Choose the extractor
 
 Pin `series` and `particles`. Both must refer to the same registered specimen and series. A source picker does not choose the extractor. A RELION-only series lacks the Warp tilt fit and processing files. A native Warp particle export lacks the real detector images needed for RELION extraction. Choose the registered series described above.
@@ -109,6 +117,8 @@ Pin `series` and `particles`. Both must refer to the same registered specimen an
 | `warp-extract` | `warp-volume3d` | A 3D volume with a separate CTF for the 3D-image path. Incompatible with the RELION tomography pseudo-volume reader. |
 
 The optional Warp `n_tilts` limit selects the least irradiated exposures first. It restores their original tomogram order before applying the stack visibility flags. A disabled tilt still occupies its position in that selection. Review `selected_views` in the preview and leave the limit unset for the complete series. Ambiguous dose ties at the cutoff require another limit. Use limited-dose 3D exports only on a series with every tilt enabled. The pinned 3D worker otherwise checks the enable flag at a different index from the tilt it weights.
+
+For either RELION representation, `min_frames` filters membership on every request. Imported pseudo-subtomogram tables can omit the visibility flags. In that case the first reuse requires the detector headers, calibrated geometry, dose order and any linked trajectories. Reuse records the resulting flags. The reuse count and file list include only eligible particles.
 
 For an existing Warp export pass `sta_warp_export.Existing` in `existing`. Give the manager, worker, tilt XML and TOMOSTAR identities, relative particle table and a map from each native relative name to `sta_movies.Input(path=..., sha256=...)`. Include the optimisation set, tomogram table and dummy image for stacks. For volumes include all CTF files. Use `particle_ids` to join native labels to project IDs if the STAR lacks those IDs. Supply the same effective settings as the original run and omit a device request for import.
 

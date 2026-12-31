@@ -44,6 +44,7 @@ class Import(Record):
     native_key: Name = "TomoParticleName"
     unbinned_voxels: bool = False
     history: tuple[Name, ...] = ()
+    detector: r.Detector | None = None
     extraction: sta_pixels.Extract | None = None
     producer_sha256: str | None = None
     representation: p.Representation | None = None
@@ -305,6 +306,17 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         if v in ("half", "mask", "fsc", "motion", "volume", "metadata")
     }
     missing = selected.missing.keys() - optional.keys()
+    detector_issues = []
+    issue = r.detector_issue(spec.detector)
+    if issue:
+        detector_issues.append(issue)
+    for g in initial.values():
+        try:
+            if all(n in selected.paths for n in g.images()):
+                sta_pixels.detector_shapes(g, selected.paths)
+        except (ValueError, OSError) as exc:
+            # The selected STAR and its class metadata remain inspectable.
+            detector_issues.append(str(exc))
 
     def run(work: sta_files.Work) -> r.Dataset:
         geometries = geometry(selected, table, work.revision)
@@ -357,6 +369,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                     motion=motion,
                     geometry=geometries,
                     history=spec.history,
+                    detector=spec.detector,
                     optics=optics,
                 )
                 track = (
@@ -376,7 +389,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                         row = {**row, "TomoParticleName": native}
                     deps = None
                     g = geometries[particle.series]
-                    if cert and not missing and g.views:
+                    if cert and not missing and not detector_issues and g.views:
                         if particle.series not in common:
                             common[particle.series] = sta_pixels.basis(
                                 source, particle.series, cert
@@ -407,7 +420,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                 if len(entries) == len(rows):
                     actions.append("inspect-images")
             population = selections.Population(picks=observations, images=images)
-        if all(g.views for g in geometries.values()) and not any(
+        if not detector_issues and not any(
             selected.missing[k] in ("view", "trajectory") for k in missing
         ):
             actions.append("relion-extract")
@@ -418,6 +431,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             motion=motion,
             frames=frames,
             history=spec.history,
+            detector=spec.detector,
             optimisation_set=spec.entry
             if spec.entry not in (particles, table)
             else None,
@@ -434,6 +448,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                 kind=spec.kind,
                 settings=list(spec.settings),
                 producer_sha256=spec.producer_sha256,
+                detector_issues=list(detector_issues),
                 extraction=cert.model_dump(mode="json") if cert else None,
             ),
             next_operations=tuple(actions),
@@ -446,9 +461,10 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             series=sorted(initial),
             optional=optional,
             required_for_processing={k: selected.missing[k] for k in sorted(missing)},
+            detector_issues=detector_issues,
             assets=len(selected.paths),
             repair="supply relink by native path and import a linked result",
-            complete_provenance=bool(cert and not missing),
+            complete_provenance=bool(cert and not missing and not detector_issues),
         ),
         [],
         run,

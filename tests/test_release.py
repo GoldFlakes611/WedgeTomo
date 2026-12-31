@@ -309,6 +309,22 @@ def test_transfer_rejects_incomplete_summary_before_restore(tmp_path):
     assert not dest.exists()
 
 
+def test_offline_service_demo_reaches_retry(tmp_path):
+    out = tmp_path / "services"
+    result = subprocess.run(
+        [sys.executable, ROOT / "scripts/stage4/service_demo.py", out],
+        env={**os.environ, "WEDGE_HOME": str(tmp_path / "personal")},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    partial = json.loads((out / "partial.json").read_text())
+    complete = json.loads((out / "complete.json").read_text())
+    assert partial["publication"] != complete["publication"]
+    assert complete["tasks"][0] == partial["tasks"][0]
+
+
 def test_shipped_document_links():
     names = set((ROOT / package.LIST).read_text().splitlines())
     for name in sorted(names):

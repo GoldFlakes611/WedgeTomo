@@ -119,6 +119,10 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_import
 
         return sta_import.prepare(root, c, req)
+    if req.operation == "relion-average":
+        from . import sta_average
+
+        return sta_average.prepare(root, c, req)
     if req.operation == "spheres":
         from . import sta_spheres
 

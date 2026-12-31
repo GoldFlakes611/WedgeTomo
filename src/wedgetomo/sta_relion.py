@@ -11,8 +11,17 @@ from typing import Literal
 import numpy as np
 from pydantic import JsonValue
 
+from . import (
+    benchmark,
+    relion_star,
+    selections,
+    snapshot,
+    sta_assets,
+    sta_files,
+    sta_jobs,
+    storage,
+)
 from . import particles as p
-from . import relion_star, selections, snapshot, sta_files, sta_jobs, storage
 from . import science as s
 from .geometry import Point, require
 from .measured import Name, Record, Sha
@@ -286,6 +295,8 @@ class Dataset(Record):
     general: dict[Name, str] = {}
     native_ids: dict[s.Identity, Name] = {}
     entries: dict[s.Identity, Entry] = {}
+    maps: dict[Name, sta_assets.Asset] = {}
+    curves: tuple[benchmark.HalfMaps, ...] = ()
     representation: p.Representation | None = None
     provenance: dict[Name, JsonValue] = {}
     missing: dict[Name, Name] = {}

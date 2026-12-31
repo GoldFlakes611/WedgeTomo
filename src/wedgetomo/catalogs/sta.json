@@ -3027,7 +3027,7 @@
    "aniso": [
     "flag",
     false,
-    "advanced",
+    "excluded",
     ""
    ],
    "b": [
@@ -3225,7 +3225,7 @@
    "per_tilt_aniso": [
     "flag",
     false,
-    "advanced",
+    "excluded",
     ""
    ],
    "r": [

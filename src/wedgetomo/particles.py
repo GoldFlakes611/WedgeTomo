@@ -339,7 +339,9 @@ class Delta(Record):
     # no class in the new model, even if it had one in an earlier run.
     class_id: Size | Literal["unassigned"] | None = None
     half: Half | None = None
-    image: Image | None = None
+    # Tomographic updates can invalidate the observation without producing
+    # a new extraction. The parent keeps the exact original payload.
+    image: Image | Literal["invalidated"] | None = None
     observations: tuple[s.Identity, ...] | None = None
     pose_from: s.Identity | None = None
 

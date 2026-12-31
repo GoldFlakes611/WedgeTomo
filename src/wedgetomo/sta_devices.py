@@ -202,7 +202,12 @@ def resolve(
 
 
 def launcher(
-    command: s.Command, ranks: int, threads: int, binding: Binding | None = None
+    command: s.Command,
+    ranks: int,
+    threads: int,
+    binding: Binding | None = None,
+    *,
+    delegates: tuple[str, ...] = (),
 ) -> sta_native.Call:
     """Compile a local, single-node RELION launch with its native libraries."""
     require(
@@ -229,7 +234,7 @@ def launcher(
             "--gpu" not in command.arguments,
             "GPU execution requires a device assignment",
         )
-    call = sta_native.relion(command)
+    call = sta_native.relion(command, delegates=delegates)
     if binding:
         from . import sta_activity
 

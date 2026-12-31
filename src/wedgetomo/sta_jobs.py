@@ -131,6 +131,10 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_expand
 
         return sta_expand.prepare(root, c, req)
+    if req.operation in ("relion-ctf-refine", "relion-polish"):
+        from . import sta_tomofit
+
+        return sta_tomofit.prepare(root, c, req)
     if req.operation in ("relion-refine", "relion-spa-refine", "relion-continue"):
         from . import sta_refine
 

@@ -55,7 +55,14 @@ def executable(name: str) -> tuple[Path, s.Build]:
     else:
         expected = sta_builds.PINNED[name]
         version = RELION
-        if name in ("WarpTools", "WarpWorker", "WarpWorker2", "MTools", "MCore"):
+        if name in (
+            "WarpTools",
+            "WarpWorker",
+            "WarpWorker2",
+            "MTools",
+            "MCore",
+            "EstimateWeights",
+        ):
             path = Path(variable("WEDGE_STA_WARP")) / "bin" / name
             version = WARP
         elif name in ("mpiexec", "hydra_pmi_proxy"):

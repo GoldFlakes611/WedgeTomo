@@ -28,13 +28,22 @@ def load(
     if cache is None:
         cache = {}
     if revision not in cache:
-        data = population(sta_jobs.inspect(root, revision).result)
+        result = sta_jobs.inspect(root, revision).result
+        if result.get("format") == "wedge.m-population/1" and result.get(
+            "trajectories"
+        ):
+            raise ValueError(
+                "M particle trajectories cannot be flattened to a single pose"
+            )
+        data = population(result)
         parents = (
             {r: load(root, r, cache) for r in data.selection.parents}
             if data.selection
             else {}
         )
         cache[revision] = selections.resolve(revision, data, parents)
+        if result.get("format") == "wedge.m-population/1":
+            cache[revision].m_sources = dict.fromkeys(cache[revision].rows, revision)
     return cache[revision]
 
 

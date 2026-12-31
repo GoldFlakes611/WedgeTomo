@@ -69,7 +69,7 @@ Use the [tilt-series guide](https://warpem.github.io/warp/user_guide/warptools/q
 | EstimateWeights and MCore | Resolve items, reconstruct, then resolve frames and refine particles | Preserve the distinct weight records, diagnostics and resulting density |
 | MTools `resample_trajectories` and MCore | Select the actual species file, request two time samples, then combine warp, poses, angles, magnification and optical terms | Check trajectory time points, species maps and final diagnostics. Run the return to RELION separately |
 
-The pinned MCore offers `--perdevice`. The guide's historical `--perdevice_refine 4` is unavailable in this build. Keep one worker and record the actual option. A single series limits cross-item weight interpretation. Verify which of these steps truly require additional data before claiming completeness. A native empty-population smoke test verifies installation only.
+The pinned MCore offers `--perdevice`. The guide's historical `--perdevice_refine 4` is unavailable in this build. Keep one worker and record the actual option. The [measured TS_1 example and return routes](m-refinement.md) use detector coordinates at 0.7894 Å, reference resampling to 2.5 Å and one iteration per fit. All stages ran with one series. The item fit has no inter-series contrast and normalizes to scale 1 and B 0 Å². A native empty-population smoke test cannot qualify the library dependencies needed at species creation.
 
 ## Independent controls
 
@@ -123,10 +123,10 @@ Array sizes below use 4 bytes per float, 2 per half-precision value and 2²⁰ b
 | Threshold selection | 1 | 1.5 | 0 | Conditional on the score and candidate files. Retain selected and omitted identities |
 | Warp 2D export or separate 3D control | 5 | 5 | 5.5 | Conditional on original processing, matched coordinates and box 64. Isolate each output. Check actual missing tilts |
 | RELION refinement and mask | 5 and 1 | 4 and 2 | 5 and 0 | Conditional on the exported set, seed, O symmetry and two populated halves. Three refine ranks on one GPU, then CPU mask |
-| Population, source, species | 4 | 4 | 4 | Conditional on Warp state and matched RELION products. Population and source metadata use CPU. Recheck device use for species map preparation |
+| Population, source, species | 4 | 4 | 5 | Conditional on Warp state and matched RELION products. Population and source metadata use CPU. Species preparation uses GPU |
 | MCore import and each subsequent reconstruction | 8 | 5 | 5.5 | Conditional on resolvable species. Probe at zero iterations first. Reduce reference sampling explicitly if full-resolution projector sizes are unsafe |
 | Defocus search, warp and pose stages, reference updates | 8 each | 5 | 5.5 | Reduce to one worker and a bounded particle batch. Recheck map size, fitted resolution and restart state after every stage |
 | Stage angles, magnification and aberrations | 8 each | 5 | 5.5 | Conditional on converged usable inputs. Check the updated frequency range before allocating the next stage |
-| Item and frame weights | 3 each | 3 | 0 | Conditional on source diagnostics and meaningful sample count. Apply the MCore budget separately after each weight estimate |
+| Item and frame weights | 3 each | 3 | 5.5 | Both EstimateWeights jobs used the GPU on TS_1. Reuse the source correlations from the current species. Apply the MCore budget separately after each weight estimate |
 | Temporal resampling and final MCore | 1 and 8 | 2 and 5 | 0 and 5.5 | Conditional on a valid species and two trajectory samples. Re-evaluate image storage and batch memory before final refinement |
 | Return to RELION | As above | As above | As above | Conditional on invertible, verified mappings. Budget Warp re-extraction and RELION consumption separately |

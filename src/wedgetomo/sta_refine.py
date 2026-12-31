@@ -156,6 +156,10 @@ def inputs(
     # The job graph pins a revision only once.
     if "reference" in spec.names and "reference" not in pins:
         pins = dict(pins, reference=batch.revision)
+    # An M species can supply both named members in a single revision.
+    # A separate mask pin always takes precedence.
+    if "reference" in spec.names and "mask" in spec.names and "mask" not in pins:
+        pins = dict(pins, mask=pins["reference"])
     labels = pins.keys() - {"particles", "data"}
     require(
         labels <= {"reference", "mask", "mask2"} and spec.names.keys() <= labels,

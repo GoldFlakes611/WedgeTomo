@@ -17,13 +17,14 @@ from .geometry import require
 
 def run(manager: str, worker: str, count: int, argv: list[str]) -> None:
     root = Path.cwd()
-    name = argv[0]
+    mcore = Path(manager).name == "MCore"
+    name = "MCore" if mcore else argv[0]
     require(
         count > 0 and argv.count("--external_provisioner") == 1,
         "expected a bounded external WarpTools queue",
     )
     for flag, value in (
-        ("--device_list", "0"),
+        ("--devicelist" if mcore else "--device_list", "0"),
         ("--perdevice", "1"),
         ("--task_dir", "tasks"),
     ):
@@ -50,8 +51,16 @@ def run(manager: str, worker: str, count: int, argv: list[str]) -> None:
         cpu.pop(key, None)
     commands = [manager, *argv]
     args = [worker, "-d", "0", "-q", str(queue), "--log-dir", str(logs)]
-    print("WarpTools", json.dumps(commands), "worker", json.dumps(args), flush=True)
+    print(
+        Path(manager).name, json.dumps(commands), "worker", json.dumps(args), flush=True
+    )
     with warp_actor._launch(root / "manager.log", commands, cpu) as controller:
+        if mcore:
+            from . import sta_m_worker
+
+            require(count == 3, "expected MCore setup, refinement and postprocessing")
+            sta_m_worker.run(controller, queue, args, gpu, fd)
+            return
         pending = warp_actor._pending(queue, controller, count)
         with warp_actor._launch(
             root / "worker.log", args, gpu, descriptors=(fd,)

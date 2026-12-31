@@ -77,6 +77,9 @@ class Resolved:
     rows: dict[str, p.Particle]
     sources: dict[str, Source]
     revisions: dict[str, dict[str, p.Particle]] = field(default_factory=dict)
+    # Latest M population supplying each particle's source model. Rebuild
+    # through the ordinary selection graph, including symmetry copies.
+    m_sources: dict[str, str] = field(default_factory=dict)
 
     def trace(self, uid: str) -> dict[str, object]:
         require(uid in self.rows, "particle is absent from the selected revision")
@@ -138,6 +141,7 @@ def _updated(row: p.Particle, delta: p.Delta) -> p.Particle:
 
 def resolve(revision: str, data: Population, parents: dict[str, Resolved]) -> Resolved:
     rows: dict[str, p.Particle] = {}
+    m_sources: dict[str, str] = {}
     if data.picks:
         picks = data.picks
         name = picks.population
@@ -162,6 +166,8 @@ def resolve(revision: str, data: Population, parents: dict[str, Resolved]) -> Re
                 "invalid particle inheritance",
             )
             base = parent.rows[key]
+            if key in parent.m_sources:
+                m_sources[uid] = parent.m_sources[key]
             if copy:
                 base = base.model_copy(update={"id": uid, "operator": copy.operator})
             updated = (
@@ -186,7 +192,7 @@ def resolve(revision: str, data: Population, parents: dict[str, Resolved]) -> Re
     p.halves(rows.values())
     history = {k: v for group in parents.values() for k, v in group.revisions.items()}
     history[revision] = rows
-    return Resolved(name, rows, sources, history)
+    return Resolved(name, rows, sources, history, m_sources)
 
 
 class Decision(Record):
@@ -237,7 +243,12 @@ def decide(parents: dict[str, Resolved], edit: Edit) -> Decision:
         for uid, row in group.rows.items():
             prior = rows.setdefault(uid, row)
             require(
-                prior == row,
+                prior == row
+                and (
+                    uid not in owners
+                    or parents[owners[uid]].m_sources.get(uid)
+                    == group.m_sources.get(uid)
+                ),
                 f"conflicting revisions of particle {uid}, choose a branch",
             )
             owners.setdefault(uid, rev)

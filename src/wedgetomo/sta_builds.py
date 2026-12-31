@@ -1,6 +1,7 @@
 """Qualified executable identities from the Stage 7 native inventory."""
 
 PINNED = {
+    "EstimateWeights": "e2917e9ec19e97ec617e0c9a4105e713010402b28d4e12dcad7600cd067fe79d",
     "hydra_pmi_proxy": "8c9f1c5be81678a2d0a402d1a3ad2747a9262b9ada3a977795b3cf99d16ace91",
     "relion_align_symmetry": "7629e6df482dd447ad6e68678fb71fad9437edf6e0ccefadf915921d4137c58d",
     "MCore": "3af08b516f54266e8755a739ae4b8c3546f5ef583812e898d2f8d03566e46bed",

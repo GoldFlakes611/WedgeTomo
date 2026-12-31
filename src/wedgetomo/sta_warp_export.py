@@ -534,6 +534,10 @@ def prepare(root: Path, c: Recipe, state: w.State, spec: Export) -> sta_jobs.Ste
     )
     parent = c.pins["particles"]
     data = sta_particles.load(root, parent)
+    if data.m_sources or "m_population" in state.parameters:
+        from . import sta_m_return
+
+        sta_m_return.check_extraction(root, data, c.pins["series"], state)
     common = plan_inputs(state, spec)
     selected: list[JsonValue] = [view.source.id for view in selected_views(state, spec)]
     assert state.frame

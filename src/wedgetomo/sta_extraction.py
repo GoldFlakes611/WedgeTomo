@@ -300,6 +300,14 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     parent = c.pins.get("particles", c.pins["series"])
     population = sta_particles.load(root, parent)
     require(population.rows, "empty extraction selection")
+    if population.m_sources:
+        from . import sta_m_return
+
+        sta_m_return.check_extraction(
+            root,
+            population,
+            {k: v.frame.reconstruction for k, v in source.geometry.items()},
+        )
     series = {particle.series for particle in population.rows.values()}
     require(
         req.series in series and series <= source.geometry.keys(),

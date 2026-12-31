@@ -99,6 +99,10 @@ def inspect(root: Path, revision: str, series: str | None = None) -> s.Analysis:
 
 
 def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation.startswith("m-"):
+        from . import sta_m
+
+        return sta_m.prepare(root, c, req)
     if req.operation == "relion-views":
         from . import sta_recovered
 

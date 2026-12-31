@@ -71,3 +71,42 @@ def test_stream_read_pacing_keeps_cancellation_responsive(tmp_path, monkeypatch)
     with sta_io.plane_read(file, lambda: calls.append(True)):
         now[0] = 0.2
     assert calls == [True] and now[0] == 0.5
+
+
+def test_transfer_obeys_limit_and_reopens_independently(tmp_path, monkeypatch):
+    from test_sta_assets import density, import_map
+
+    from wedgetomo import projects, sta_assets
+
+    root = tmp_path / "source"
+    seal = tmp_path / "snapshot"
+    restored = tmp_path / "relocated"
+    storage.initialize(root, "books")
+    image = tmp_path / "model.mrc"
+    density(image)
+    revision = import_map(root, image, True)
+    size = image.stat().st_size
+    monkeypatch.setattr(sta_io, "MINIMUM", size)
+    monkeypatch.setenv("WEDGE_STA_READ_MIB_S", "80")
+    calls = []
+    digest = sta_io.Validation.digest
+
+    def observe(self, path, check=None):
+        if path.stat().st_size == size:
+            calls.append((self, path))
+        return digest(self, path, check)
+
+    monkeypatch.setattr(sta_io.Validation, "digest", observe)
+    projects.backup(root, seal)
+    projects.restore(seal, restored)
+    projects.inspect(restored)
+    methods = {v for v, _ in calls}
+    assert len(methods) == 3
+    assert all(v.rate_mib == 80 for v in methods)
+    assert any(v.reused >= size for v in methods)
+    assert storage.digest_reader.get() is None
+    asset = sta_assets.load(restored, revision)
+    assert (
+        asset.file.locate(restored, asset.name, verify=True).read_bytes()
+        == image.read_bytes()
+    )

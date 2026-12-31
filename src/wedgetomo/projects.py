@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from itertools import zip_longest
 from pathlib import Path
 
-from . import capacity, folders, metadata, project_copy, schema, snapshot
+from . import capacity, folders, metadata, project_copy, schema, snapshot, sta_io
 from .authority import ManagedProject
 from .catalog import check_history
 from .geometry import require
@@ -53,7 +53,7 @@ def _inspection(root: Path) -> Iterator[sqlite3.Connection]:
 
 def inspect(root: Path) -> Record:
     root = root.resolve()
-    with _inspection(root) as db:
+    with sta_io.transfer(), _inspection(root) as db:
         integrity(db)
         check_history(db)
         metadata.check(db)
@@ -279,7 +279,7 @@ def backup(root: Path, dest: Path, *, preview: bool = False) -> Record:
         check_history(db)
         metadata.check(db)
         schema.check_queue(db)
-        with copy.stage() as stage:
+        with sta_io.transfer(), copy.stage() as stage:
             return _backup(root, db, stage, identity, copy.space.reserve_bytes)
 
 
@@ -351,7 +351,7 @@ def restore(source: Path, dest: Path, *, preview: bool = False) -> Record:
         copy = project_copy.plan(db, source, dest, seal["id"], "restore")
         if preview:
             return copy.preview()
-    with copy.stage() as stage:
+    with sta_io.transfer(), copy.stage() as stage:
         _restore(source, stage, seal)
         project_copy.mark(stage / MARKER, seal["id"])
         folders.rebuild(stage, reserve_bytes=copy.space.reserve_bytes)

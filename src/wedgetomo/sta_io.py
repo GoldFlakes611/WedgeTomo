@@ -121,6 +121,16 @@ def verify(path: Path, check: Callable[[], None] | None = None) -> str:
     return storage.digest(path) if current is None else current.digest(path, check)
 
 
+@contextmanager
+def transfer() -> Iterator[None]:
+    """Honor the workstation limit across one project snapshot or reopening."""
+    if _current.get() is not None or bandwidth() is None:
+        yield
+    else:
+        with validation():
+            yield
+
+
 def move(path: Path, destination: Path, expected: str) -> None:
     """Carry a verified file through our private same-directory-tree rename.
 

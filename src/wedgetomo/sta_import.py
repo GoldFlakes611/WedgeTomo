@@ -141,7 +141,9 @@ def links(record: Selected) -> tuple[str | None, str | None, str | None]:
         )
         particles = top.get(r.PARTICLES)
         tomo = top.get(r.TOMOGRAMS, tomo)
-        motion = top.get(r.MOTION, motion)
+        # The native refinement writer emits an empty quoted value
+        # for a set without fitted trajectories.
+        motion = top.get(r.MOTION, motion) or None
         references: list[tuple[str, sta_files.Kind]] = [
             ("TomoReferenceMap1File", "half"),
             ("TomoReferenceMap2File", "half"),

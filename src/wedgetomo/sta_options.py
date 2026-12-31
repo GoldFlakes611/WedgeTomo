@@ -23,6 +23,7 @@ PYTHON = {
     "spheres": ("get_particle_poses", "spheres"),
 }
 TASKS = {
+    "align_symmetry": ("symmetry alignment", "selected and aligned initial model"),
     "tomo_subtomo": (
         "extraction",
         "tilt stacks or pseudo-subtomograms, weights and optimisation set",

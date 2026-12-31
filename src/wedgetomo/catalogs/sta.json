@@ -1,4 +1,111 @@
 {
+ "align_symmetry": {
+  "new": {
+   "NN": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "apply_sym": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "box_size": [
+    "int",
+    64,
+    "advanced",
+    "px"
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "keep_centre": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "local_search_range": [
+    "int",
+    2,
+    "advanced",
+    "steps"
+   ],
+   "local_search_step": [
+    "float",
+    2.0,
+    "advanced",
+    "deg"
+   ],
+   "maxres": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "nr_uniform": [
+    "int",
+    400,
+    "advanced",
+    "directions"
+   ],
+   "o": [
+    "path",
+    "aligned.mrc",
+    "common",
+    ""
+   ],
+   "only_rot": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "pad": [
+    "int",
+    2,
+    "advanced",
+    "factor"
+   ],
+   "select_highest_resol": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "select_largest_class": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "sym": [
+    "str",
+    null,
+    "common",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "apps/align_symmetry.cpp"
+ },
  "denoise_predict": {
   "new": {
    "cryocare-path": [

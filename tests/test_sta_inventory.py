@@ -73,7 +73,8 @@ def test_native_units_by_quantity():
 
 def test_options_offline(tmp_path):
     result = native.discover()
-    assert result["count"] == 715
+    assert result["count"] == 732
+    assert result["tools"]["align_symmetry"] == {"new": 17}
     assert result["tools"]["refine"] == dict(new=151, resume=88, mpi_only=2)
     for tool, counts in result["tools"].items():
         for mode in ("new", "resume"):

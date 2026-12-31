@@ -1,6 +1,7 @@
 """Qualified executable identities from the Stage 7 native inventory."""
 
 PINNED = {
+    "relion_align_symmetry": "7629e6df482dd447ad6e68678fb71fad9437edf6e0ccefadf915921d4137c58d",
     "MCore": "3af08b516f54266e8755a739ae4b8c3546f5ef583812e898d2f8d03566e46bed",
     "MTools": "26ac8407130c062701a49f9b206b4ae866ca41fd13be0487fa09e291bb9e0ad3",
     "WarpTools": "a6581093a49bcffb2ad07fba6e217c191146cef870f52c9e2db4317bc094c4a2",

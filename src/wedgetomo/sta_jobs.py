@@ -123,6 +123,10 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_average
 
         return sta_average.prepare(root, c, req)
+    if req.operation in ("relion-refine", "relion-spa-refine", "relion-continue"):
+        from . import sta_refine
+
+        return sta_refine.prepare(root, c, req)
     if req.operation == "spheres":
         from . import sta_spheres
 

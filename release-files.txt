@@ -282,6 +282,7 @@ src/wedgetomo/sta_activity.py
 src/wedgetomo/sta_assets.py
 src/wedgetomo/sta_average.py
 src/wedgetomo/sta_builds.py
+src/wedgetomo/sta_checkpoint.py
 src/wedgetomo/sta_cleanup.py
 src/wedgetomo/sta_cli.py
 src/wedgetomo/sta_denoise.py
@@ -293,12 +294,14 @@ src/wedgetomo/sta_io.py
 src/wedgetomo/sta_jobs.py
 src/wedgetomo/sta_movies.py
 src/wedgetomo/sta_native.py
+src/wedgetomo/sta_observations.py
 src/wedgetomo/sta_options.py
 src/wedgetomo/sta_particles.py
 src/wedgetomo/sta_pixels.py
 src/wedgetomo/sta_preparation.py
 src/wedgetomo/sta_pytom.py
 src/wedgetomo/sta_recovered.py
+src/wedgetomo/sta_refine.py
 src/wedgetomo/sta_relion.py
 src/wedgetomo/sta_reservation.py
 src/wedgetomo/sta_reuse.py
@@ -437,6 +440,7 @@ tests/test_sta_movies.py
 tests/test_sta_preparation.py
 tests/test_sta_pytom.py
 tests/test_sta_recovered.py
+tests/test_sta_refine.py
 tests/test_sta_selections.py
 tests/test_sta_spheres.py
 tests/test_sta_warp.py

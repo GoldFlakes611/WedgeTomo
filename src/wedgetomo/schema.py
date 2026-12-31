@@ -435,8 +435,31 @@ def has_sta(db: sqlite3.Connection) -> bool:
     return STA_VERSION <= version_number(db) <= LAST_VERSION
 
 
+# Additive to the /3 scientific records. A file has one owner. Earlier
+# results keep their native path bindings even after a new job reuses it.
+STA_LINKS = (
+    """CREATE TABLE IF NOT EXISTS sta_origins(
+        revision TEXT NOT NULL, role TEXT NOT NULL, path TEXT NOT NULL,
+        size INTEGER NOT NULL CHECK(size>=0),
+        PRIMARY KEY(revision,role),
+        FOREIGN KEY(revision,path) REFERENCES external_refs(revision,path))""",
+    """CREATE TABLE IF NOT EXISTS sta_links(
+        consumer TEXT NOT NULL REFERENCES revisions(id), name TEXT NOT NULL,
+        kind TEXT NOT NULL, owner TEXT NOT NULL REFERENCES revisions(id),
+        role TEXT NOT NULL, external INTEGER NOT NULL CHECK(external IN (0,1)),
+        PRIMARY KEY(consumer,name))""",
+    "CREATE INDEX IF NOT EXISTS sta_users ON sta_links(owner,role)",
+    """CREATE TABLE IF NOT EXISTS sta_extractions(
+        fingerprint TEXT NOT NULL, revision TEXT NOT NULL REFERENCES revisions(id),
+        particle TEXT NOT NULL, PRIMARY KEY(fingerprint,revision,particle))""",
+    "CREATE INDEX IF NOT EXISTS sta_by_particle ON sta_extractions(particle,fingerprint)",
+)
+
+
 def enable_sta(db: sqlite3.Connection) -> None:
     """Older clients must refuse /3 documents before making any changes."""
     enable_models(db)
     if not has_sta(db):
         db.execute(f"PRAGMA user_version={version_number(db) + STA_OFFSET}")
+    for statement in STA_LINKS:
+        db.execute(statement)

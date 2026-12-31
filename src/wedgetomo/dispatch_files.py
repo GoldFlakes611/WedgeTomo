@@ -471,7 +471,10 @@ class Collected(Execution):
     def check_log(self) -> None:
         self.check_receipts()
 
-    def run(self, stdin: Path | None = None) -> str:
+    def run(
+        self, stdin: Path | None = None, *, native_env: dict[str, str] | None = None
+    ) -> str:
+        require(native_env is None, "STA execution needs the local project runner")
         self.check()
         require(
             self.index == 0 and len(self.plan["commands"]) == 1,

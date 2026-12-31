@@ -64,8 +64,13 @@ def collect(ctx: Execution, product: Product) -> None:
     require(not any(stage.iterdir()), "unexpected files in private publication")
     names = set(ctx.plan["working_files"])
     for role, path in product.files.items():
+        private = bool(
+            ctx.plan.get("sta_workspace")
+            and role.startswith("asset-")
+            and path == directory / "sta-work" / ".products" / role
+        )
         require(
-            role in names and path == directory / role and regular(path),
+            (private or role in names and path == directory / role) and regular(path),
             f"unexpected scientific product: {path}",
         )
         with path.open("rb") as stream:
@@ -73,7 +78,7 @@ def collect(ctx: Execution, product: Product) -> None:
         # The worker is finished. Publication rechecks these files against the
         # validated product digests at their final locations, inside the commit.
         path.rename(stage / role)
-        ctx.receipts.pop(role, None)
+        ctx.receipts.pop(path.relative_to(directory).as_posix(), None)
         product.files[role] = stage / role
     sync_dir(directory)
 
@@ -87,6 +92,8 @@ def retire(directory: Path, plan: Record) -> None:
     # delegated aligners. Only these operation-specific subtrees belong to
     # this attempt. Never follow links or remove other top-level work.
     private: set[str] = set()
+    if plan.get("sta_workspace"):
+        private = {"sta-work"}
     if "relion-run.json" in names:
         private = {"relion-work", "task"}
     if "warp-run.json" in names:
@@ -141,10 +148,14 @@ def retire(directory: Path, plan: Record) -> None:
             rel = path.relative_to(directory)
             name = rel.as_posix()
             if rel.parts[0] in private:
-                if regular(path) or (
-                    "relion-run.json" in names
-                    and path.is_symlink()
-                    and re.fullmatch(r"task/ctf/images/v[0-9]{4}\.mrc", name)
+                if (
+                    regular(path)
+                    or (rel.parts[0] == "sta-work" and path.is_symlink())
+                    or (
+                        "relion-run.json" in names
+                        and path.is_symlink()
+                        and re.fullmatch(r"task/ctf/images/v[0-9]{4}\.mrc", name)
+                    )
                 ):
                     transfer._remove(path)
                 else:

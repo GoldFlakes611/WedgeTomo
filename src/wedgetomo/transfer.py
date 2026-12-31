@@ -379,7 +379,12 @@ def discard(root: Path, db: sqlite3.Connection, directory: Path, plan: Record) -
         _owned(folder, owner)
         for path in folder.iterdir():
             require(
-                path.name in roles and regular(path),
+                (
+                    path.name in roles
+                    or plan.get("sta_workspace")
+                    and path.name.startswith("asset-")
+                )
+                and regular(path),
                 f"unexpected file in import staging, preserve {path}",
             )
             _remove(path)

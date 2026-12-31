@@ -26,6 +26,20 @@ def add(parser: argparse.ArgumentParser) -> None:
     check.add_argument("root", type=Path)
     check.add_argument("revision")
     check.add_argument("--series")
+    view = group.add_parser("views")
+    view.add_argument("root", type=Path)
+    view.add_argument("revision")
+    view.add_argument("destination", type=Path)
+    view.add_argument("--file", action="append", dest="names")
+    view.add_argument("--z", action="append", type=int)
+    view.add_argument("--thickness", type=int, default=1)
+    view.add_argument("--tile", type=int, default=240)
+    view.add_argument("--columns", type=int, default=5)
+    export = group.add_parser("export")
+    export.add_argument("root", type=Path)
+    export.add_argument("revision")
+    export.add_argument("destination", type=Path)
+    export.add_argument("--file", action="append", dest="names")
     for action in ("particles", "trace"):
         command = group.add_parser(action)
         command.add_argument("root", type=Path)
@@ -46,6 +60,23 @@ def dispatch(a: argparse.Namespace) -> object:
         }
     if a.action == "inspect":
         return sta_jobs.inspect(a.root, a.revision, a.series).model_dump(mode="json")
+    if a.action == "views":
+        from . import sta_views
+
+        return sta_views.render(
+            a.root,
+            a.revision,
+            a.destination,
+            names=a.names,
+            z=a.z,
+            thickness=a.thickness,
+            tile=a.tile,
+            columns=a.columns,
+        )
+    if a.action == "export":
+        from . import sta_files
+
+        return sta_files.export(a.root, a.revision, a.destination, a.names)
     if a.action in ("particles", "trace"):
         from . import sta_particles
 

@@ -292,6 +292,9 @@ def validate(
         from . import sta_jobs
 
         sta_jobs.validate(ctx, c, product)
+        from . import sta_files
+
+        sta_files.register(ctx, db, rev, product)
     elif c.kind in SCIENTIFIC:
         from .processing import validate as check_product
 

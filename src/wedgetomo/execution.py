@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import __version__, diagnostics, process_guard
+from . import __version__, diagnostics, process_guard, storage
 from .bundle import parse_json
 from .fields import Block
 from .geometry import require
@@ -91,6 +91,8 @@ class Execution:
     expected: dict[str, "str | GeneratedStack"] = field(default_factory=dict)
     work_fd: int | None = None
     next_audit: float = 0.0
+    bound_files: dict[Path, storage.FileVersion] = field(default_factory=dict)
+    sta_external: dict[str, Path] = field(default_factory=dict)
 
     def bind_stack(self, path: Path, stack: "GeneratedStack") -> None:
         self.expected[path.relative_to(self.directory).as_posix()] = stack
@@ -144,6 +146,8 @@ class Execution:
         return status.st_ino, status.st_mtime_ns, status.st_ctime_ns, value
 
     def check_receipts(self) -> None:
+        for path, stamp in self.bound_files.items():
+            require(storage.version(path) == stamp, f"bound input changed: {path.name}")
         for name, receipt in self.receipts.items():
             require(
                 self.seal(name) == receipt,
@@ -174,6 +178,12 @@ class Execution:
         # Hash each one just once, including when advancing a multi-step job.
         pending = self.receipts.keys() | self.expected.keys()
         for file in self.directory.rglob("*"):
+            if self.plan.get("sta_workspace") and file.is_relative_to(
+                self.directory / "sta-work"
+            ):
+                # Native managers update job-local tables between calls. Their
+                # pinned inputs are checked separately using bound_files.
+                continue
             require(not file.is_symlink(), "unsafe staging symlink")
             name = file.relative_to(self.directory).as_posix()
             if file.is_file() and name != "run.log":
@@ -187,7 +197,9 @@ class Execution:
             raise ValueError(f"missing staged input before execution: {min(pending)}")
         self.expected.clear()
 
-    def run(self, stdin: Path | None = None) -> str:
+    def run(
+        self, stdin: Path | None = None, *, native_env: dict[str, str] | None = None
+    ) -> str:
         self.check()
         argv = self.plan["commands"][self.index]
         outputs = self.plan["outputs"][self.index]
@@ -219,6 +231,21 @@ class Execution:
                 "GPU reservation and command plan disagree",
             )
             env = {**diagnostics.environment(), "HOME": str(self.directory)}
+            if native_env is not None:
+                require(
+                    self.plan.get("sta_workspace"), "expected private STA workspace"
+                )
+                local = self.directory / "sta-work"
+                require(
+                    local.is_dir() and not local.is_symlink(), "missing STA workspace"
+                )
+                env.update(native_env)
+                env.update(
+                    HOME=str(local / ".home"),
+                    TMPDIR=str(local / ".tmp"),
+                    WEDGE_STA_WORK="1",
+                )
+                self.check_receipts()
             capture = None
             descriptors: tuple[int, ...] = (self.lease,)
             if self.work_fd is not None:

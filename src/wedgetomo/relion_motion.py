@@ -19,6 +19,19 @@ KEY: Literal["relion.motion"] = "relion.motion"
 GLOBAL = "motion/corrected_tilt_series.star"
 
 
+def spectrum_pitch(width: int, pitch_A: float) -> float:
+    """Effective real-space sampling recorded for the CTFFIND spectrum.
+
+    The pinned motion runner crops the square frequency grid to the next
+    even width at a target of 1.4 Å before resizing the spectrum. The
+    subsequent resize preserves the represented frequency interval.
+    """
+    if pitch_A >= 1.4:
+        return pitch_A
+    count = math.ceil(width * pitch_A / 1.4)
+    return width * pitch_A / (count + count % 2)
+
+
 class Options(Record):
     """One CPU thread. Exposure, optics and gain are bound by the intake ledger."""
 
@@ -476,7 +489,8 @@ class Plan:
             film.check(row, **{label: name})
             if label == "CtfPowerSpectrum":
                 width = p.ps_size or 512
-                return film.image(folder, name, (width, width), c.pitch_A * p.prescale)
+                pitch = spectrum_pitch(min(c.xy) // p.prescale, c.pitch_A * p.prescale)
+                return film.image(folder, name, (width, width), pitch)
             return film.image(folder, name, self.output_xy, self.pitch_A)
 
         full = film.image(folder, stem + ".mrc", self.output_xy, self.pitch_A)

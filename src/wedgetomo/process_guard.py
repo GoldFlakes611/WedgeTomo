@@ -247,7 +247,10 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
         )
         return
     try:
-        proc = subprocess.Popen(argv, start_new_session=True, pass_fds=descriptors)
+        cwd = work / "sta-work" if os.environ.pop("WEDGE_STA_WORK", None) else work
+        proc = subprocess.Popen(
+            argv, cwd=cwd, start_new_session=True, pass_fds=descriptors
+        )
     except OSError:
         event(
             work,

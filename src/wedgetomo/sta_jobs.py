@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from . import (
     __version__,
@@ -42,7 +43,7 @@ class Step:
     run: Callable[[Execution], Result]
     cost: job_budget.Cost = job_budget.Cost(0, 0, 32 * MIB, 256 * MIB)
     files: tuple[str, ...] = ()
-    commands: tuple[Document, ...] = ()
+    commands: tuple[list[str], ...] = ()
     software: dict[str, str] = field(default_factory=dict)
 
 
@@ -98,6 +99,23 @@ def inspect(root: Path, revision: str, series: str | None = None) -> s.Analysis:
 
 
 def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation in ("map-import", "map-prepare"):
+        from . import sta_assets
+
+        return sta_assets.prepare(root, c, req)
+    if req.operation in (
+        "relion-ctf",
+        "tilt-selection",
+        "relion-align",
+        "relion-reconstruct",
+    ):
+        from . import sta_preparation
+
+        return sta_preparation.prepare(root, c, req)
+    if req.operation in ("relion-import", "relion-motion"):
+        from . import sta_movies
+
+        return sta_movies.prepare(root, c, req)
     if req.operation in ("observations", "select"):
         from . import sta_particles
 
@@ -137,7 +155,8 @@ def plan(root: Path, c: Recipe, *, preview_only: bool = False) -> Document:
         raise ValueError(", ".join(step.preview["blocked"]))
     return {
         "commands": list(step.commands),
-        "outputs": [],
+        "outputs": [[] for _ in step.commands],
+        "sta_workspace": True,
         "software": {"wedgetomo": __version__, **step.software},
         "inherited": inherited,
         "working_files": ["record.json", *step.files],
@@ -160,6 +179,28 @@ def plan(root: Path, c: Recipe, *, preview_only: bool = False) -> Document:
     }
 
 
+def _resource_type(
+    kind: str,
+) -> Literal[
+    "volume", "half", "reference", "mask", "native", "view", "stack", "aligned"
+]:
+    if kind in ("mask", "soft-mask"):
+        return "mask"
+    if kind in ("reference", "template"):
+        return "reference"
+    if kind == "volume":
+        return "volume"
+    if kind == "half":
+        return "half"
+    if kind == "view":
+        return "view"
+    if kind == "image":
+        return "stack"
+    if kind == "aligned":
+        return "aligned"
+    return "native"
+
+
 def execute(ctx: Execution, c: Recipe) -> Product:
     req = AnalysisRequest.model_validate(c.parameters)
     step = _prepare(ctx.root, c, req)
@@ -172,29 +213,41 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     )
     result = step.run(ctx)
     ctx.check()
-    require(result.files.keys() == set(step.files), "incomplete STA result")
+    require(set(step.files) <= result.files.keys(), "incomplete STA result")
+    value = result.value.model_dump(mode="json")
+    types = {
+        e["role"]: e["kind"] for e in value.get("tree", {}).get("files", {}).values()
+    }
     assets = []
     for role, path in result.files.items():
+        expected = (
+            ctx.directory / role
+            if role in step.files
+            else ctx.directory / "sta-work" / ".products" / role
+        )
         require(
-            path == ctx.directory / role
+            path == expected
+            and (role in step.files or role.startswith("asset-"))
             and Path(role).name == role
             and role != "record.json",
             "unexpected STA product location",
         )
-        ctx.receipts[role] = ctx.seal(role)
+        location = path.relative_to(ctx.directory).as_posix()
+        receipt = ctx.seal(location)
+        ctx.receipts[location] = receipt
         assets.append(
             s.Resource(
                 role=role,
-                kind="native",
+                kind=_resource_type(types.get(role, "native")),
                 path="staged/" + role,
-                sha256=storage.digest(path),
+                sha256=receipt[-1],
                 size=path.stat().st_size,
             )
         )
     item = s.Analysis(
         operation=req.operation,
         parameters=req.settings,
-        result=result.value.model_dump(mode="json"),
+        result=value,
     )
     member = s.Member(
         schema_id="wedge.series/3",

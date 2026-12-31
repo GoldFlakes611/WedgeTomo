@@ -192,6 +192,30 @@ def test_native_preparation_and_immutable_register(tmp_path):
     np.testing.assert_array_equal(binary, original > 0.5)
     assert np.count_nonzero(binary) == 57
     assert mask.registration.role == "mask"
+    z, y, x = np.indices(original.shape)
+    radius = np.sqrt((x - 30) ** 2 + (y - 20) ** 2 + (z - 26) ** 2)
+    for width in (0.0, 4.0):
+        item, pixels = derive(
+            "mask_create",
+            dict(
+                denovo=True,
+                center_x=6.0,
+                center_y=-4.0,
+                center_z=2.0,
+                outer_radius=9.0,
+                width_soft_edge=width,
+            ),
+        )
+        options = item.transforms[-1].settings
+        assert "i" not in options and options["box_size"] == 48
+        assert item.registration.applied_symmetry is None
+        assert item.registration.frame == registered.registration.frame
+        if width:
+            target = 0.5 * (1 + np.cos(np.pi * np.clip((radius - 9) / width, 0, 1)))
+            print("off-centre cosine taper maximum error", np.max(abs(pixels - target)))
+            np.testing.assert_allclose(pixels, target, rtol=0, atol=1e-5)
+        else:
+            np.testing.assert_array_equal(pixels, radius < 9)
     soft, data = derive(
         "mask_create",
         {"ini_threshold": 0.5, "extend_inimask": 2.0, "width_soft_edge": 3.0},

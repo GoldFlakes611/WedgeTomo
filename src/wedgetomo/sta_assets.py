@@ -382,6 +382,24 @@ class Prepare(Record):
                     {"lowpass", "highpass"}.intersection(self.values),
                     "edge width needs a Fourier filter",
                 )
+        elif self.values.get("denovo"):
+            require(
+                self.values.keys()
+                <= {
+                    "denovo",
+                    "outer_radius",
+                    "inner_radius",
+                    "width_soft_edge",
+                    "center_x",
+                    "center_y",
+                    "center_z",
+                    "invert",
+                }
+                and 0
+                <= float(str(self.values.get("inner_radius", 0)))
+                < float(str(self.values.get("outer_radius", 0))),
+                "supply ordered radii in pixels for a geometric mask on this grid",
+            )
         else:
             require(
                 "ini_threshold" in self.values
@@ -457,12 +475,21 @@ def _prepare(root: Path, c: Recipe, spec: Prepare) -> sta_jobs.Step:
     reg = parent.registration
     mask = spec.tool == "mask_create"
     values = dict(spec.values)
+    geometric = bool(values.get("denovo"))
     if reg.role in ("mask", "soft-mask"):
         require(
             values.keys() <= {"new_box", "force_header_angpix"},
             "prepare a fresh mask from the source density",
         )
-    if mask:
+    if geometric:
+        require(len(set(grid.shape_xyz)) == 1, "geometric masking needs a cubic grid")
+        values = {
+            "box_size": grid.shape_xyz[0],
+            "width_soft_edge": 0.0,
+            "j": 1,
+            **values,
+        }
+    elif mask:
         values = {"extend_inimask": 0.0, "width_soft_edge": 0.0, "j": 1, **values}
     if "sym" in values:
         symmetry(reg.declared_symmetry, str(values["sym"]), spec.requested_symmetry)
@@ -471,6 +498,10 @@ def _prepare(root: Path, c: Recipe, spec: Prepare) -> sta_jobs.Step:
     source = "input.mrc"
     output = "map.mrc"
     parameters: dict[str, JsonValue] = {"i": source, "o": output, **values}
+    if geometric:
+        # The parent supplies the physical frame and grid. Its intensities
+        # and any imposed point group do not determine this mask.
+        del parameters["i"]
     if "force_header_angpix" not in values:
         parameters["angpix"] = grid.angpix
     from . import sta_options
@@ -518,6 +549,8 @@ def _prepare(root: Path, c: Recipe, spec: Prepare) -> sta_jobs.Step:
         )
         if mask:
             changes.update(half=None, half_group=None)
+        if geometric:
+            changes.update(applied_symmetry=None, declared_symmetry=None)
         updated = Registration.model_validate(changes)
         header = inspect(work.path / output, updated)
         require(

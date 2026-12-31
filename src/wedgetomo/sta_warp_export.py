@@ -6,6 +6,7 @@ the original image payloads, including a mix of parents after partial reuse.
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Literal
@@ -31,7 +32,9 @@ from . import (
     sta_reuse,
     sta_warp_tilt,
     storage,
+    warp_geometry,
 )
+from . import science as s
 from . import sta_relion as r
 from . import sta_warp as w
 from .capacity import MIB
@@ -51,6 +54,8 @@ class Existing(Record):
     table: Name
     # Native relative name -> actual location and digest, including relinks.
     files: dict[Name, sta_movies.Input]
+    # Optional explicit join for exports without project ParticleName labels.
+    particle_ids: dict[Name, s.Identity] = {}
 
 
 class Export(Record):
@@ -201,7 +206,9 @@ def invocation(spec: Export) -> sta_native.Call:
             str(spec.diameter_A),
             "--box",
             str(spec.box),
-            "--relative_output_paths",
+            # The STAR lives in the working directory, Warp's default base.
+            # --relative_output_paths would resolve the particle file against
+            # itself, writing an empty TomoParticlesFile scalar in this build.
             *(
                 ["--2d", "--max_missing_tilts", str(spec.max_missing_tilts)]
                 if spec.flat
@@ -236,6 +243,44 @@ def optics(state: w.State, spec: Export) -> r.Row:
     )
 
 
+def check_view(row: r.Row, view: warp_geometry.Row, level: tuple[float, float]) -> None:
+    """Check the virtual projection after Warp has centred the stack images."""
+    if (
+        view.mean_um is None
+        or view.split_um is None
+        or view.azimuth_deg is None
+        or view.phase_pi is None
+    ):
+        raise ValueError("missing Warp tilt optical model")
+    matrix = np.eye(4)
+    matrix[:3, :3] = warp_geometry.camera(view.tilt_deg, view.axis_deg, level)
+    actual = np.array([json.loads(row["TomoProj" + k]) for k in "XYZW"], dtype=float)
+    require(
+        actual.shape == (4, 4) and np.allclose(actual, matrix, atol=5e-6, rtol=0),
+        f"incorrect virtual projection for {view.source.id}",
+    )
+    scale = math.cos(math.radians(view.tilt_deg)) * (1 if view.enabled else 0.0001)
+    values = {
+        "MicrographPreExposure": view.source.prior_e_A2,
+        "DefocusU": 10000 * (view.mean_um + view.split_um / 2),
+        "DefocusV": 10000 * (view.mean_um - view.split_um / 2),
+        "DefocusAngle": view.azimuth_deg,
+        "PhaseShift": 180 * view.phase_pi,
+        "CtfScalefactor": scale,
+    }
+    for name, expected in values.items():
+        # The pinned manager writes U,V with one decimal, other fields with three.
+        limit = (
+            0.051 + 1e-6 * abs(expected)
+            if name in ("DefocusU", "DefocusV")
+            else 0.00051 + 2e-7 * abs(expected)
+        )
+        require(
+            abs(float(row[name]) - expected) <= limit,
+            f"unexpected {name} for {view.source.id}, check the tilt series and CTF fit",
+        )
+
+
 def check_tomogram(path: Path, state: w.State, spec: Export) -> str:
     tables = relion_star.read(path)
     name = state.series + ".tomostar"
@@ -266,6 +311,8 @@ def check_tomogram(path: Path, state: w.State, spec: Export) -> str:
         SphericalAberration=cal.spherical_aberration_mm,
         AmplitudeContrast=cal.amplitude_contrast,
     )
+    for row, view in zip(tables[name], state.geometry.rows, strict=True):
+        check_view(row, view, state.geometry.level_deg)
     return sta_files.relative(info["TomoTiltSeriesName"])
 
 
@@ -293,9 +340,8 @@ def check_row(
     )
     require(
         all(
-            math.isclose(
-                float(row[k]), float(input_row[k]), abs_tol=0.00051, rel_tol=2e-7
-            )
+            abs(math.remainder(float(row[k]) - float(input_row[k]), 360.0))
+            <= max(0.00051, 2e-7 * abs(float(row[k])))
             for k in r.ANGLES
         ),
         "unexpected Warp pose",
@@ -303,6 +349,29 @@ def check_row(
     require(
         not any(float(row.get(k, 0)) for k in r.ORIGIN), "unexpected Warp origin shift"
     )
+
+
+def associate(
+    inputs: dict[str, r.Row], rows: list[r.Row], mapping: dict[str, str]
+) -> dict[str, r.Row]:
+    """Join the native export to the selection even after a table reorder."""
+    require(len(inputs) == len(rows), "unexpected Warp visible-particle count")
+    found = {}
+    for item in rows:
+        name = (
+            item.get("ParticleName")
+            or item.get("TomoParticleName")
+            or item["ImageName"]
+        )
+        uid = mapping.get(name, "") if mapping else name
+        require(
+            uid in inputs and uid not in found,
+            f"unknown or repeated Warp particle {name}, supply one-to-one particle_ids",
+        )
+        # The unmodified table and explicit association stay in the revision.
+        found[uid] = {**item, "ParticleName": uid}
+    require(not mapping or len(mapping) == len(found), "unused Warp particle_ids")
+    return found
 
 
 def raw(
@@ -380,9 +449,10 @@ def raw(
         require(len(data) == 1, "expected the Warp 3D subtomogram table")
         rows = next(iter(data.values()))
     preserve(table, "table")
-    require(len(inputs) == len(rows), "unexpected Warp visible-particle count")
+    linked = associate(inputs, rows, original.particle_ids if original else {})
     found = {}
-    for (uid, source), item in zip(inputs.items(), rows, strict=True):
+    for uid, source in inputs.items():
+        item = linked[uid]
         check_row(item, source, uid, state, spec)
         row = item.copy()
         if spec.flat:

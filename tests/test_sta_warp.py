@@ -181,6 +181,7 @@ def test_warp_fractions_angles_and_output_sampling(tmp_path):
         TomoName="TS_1.tomostar",
     )
     export.check_row(expected, row, particle.id, state, spec)
+    export.check_row({**expected, "AnglePsi": "344"}, row, particle.id, state, spec)
     for k, v in {
         "CoordinateX": "16",
         "AngleTilt": "-81",
@@ -252,6 +253,61 @@ def test_warp_export_choices_and_boundaries(tmp_path):
             export.plan_inputs(state, spec.model_copy(update=update))
     with pytest.raises(ValueError, match="GPU assignment"):
         export.invocation(spec)
+
+
+def test_join_subsets_and_reordered_warp_exports_by_stable_id():
+    a, b = "a" * 32, "b" * 32
+    rows = [
+        {"ParticleName": b, "ImageName": "one.mrcs"},
+        {"ParticleName": a, "ImageName": "two.mrcs"},
+    ]
+    inputs = {a: {}, b: {}}
+    assert export.associate(inputs, rows, {})[a]["ImageName"] == "two.mrcs"
+    untitled = [{"ImageName": x["ImageName"]} for x in rows]
+    links = {"one.mrcs": b, "two.mrcs": a}
+    assert export.associate(inputs, untitled, links)[b]["ImageName"] == "one.mrcs"
+    for bad, names in ((untitled, {}), (rows[:1] * 2, {}), (untitled, {"one.mrcs": a})):
+        with pytest.raises(ValueError, match="particle_ids"):
+            export.associate(inputs, bad, names)
+    with pytest.raises(ValueError, match="count"):
+        export.associate(inputs, rows[1:], {})
+
+
+def test_virtual_stack_requires_matching_camera_dose_and_ctf(tmp_path):
+    view = (
+        fixture(tmp_path)
+        .geometry.rows[2]
+        .model_copy(
+            update={
+                "mean_um": 2.0,
+                "split_um": 0.1,
+                "azimuth_deg": 15.0,
+                "phase_pi": 0.25,
+            }
+        )
+    )
+    row = dict(
+        TomoProjX="[0.8660254,0,0.5,0]",
+        TomoProjY="[0,1,0,0]",
+        TomoProjZ="[-0.5,0,0.8660254,0]",
+        TomoProjW="[0,0,0,1]",
+        MicrographPreExposure="6.000",
+        DefocusU="20500.0",
+        DefocusV="19500.0",
+        DefocusAngle="15.000",
+        PhaseShift="45.000",
+        CtfScalefactor="0.866",
+    )
+    export.check_view(row, view, (0.0, 0.0))
+    for key, wrong in {
+        "TomoProjX": "[0.8660254,0,-0.5,0]",
+        "DefocusU": "19500.0",
+        "MicrographPreExposure": "3.000",
+        "CtfScalefactor": "1",
+        "PhaseShift": "0.25",
+    }.items():
+        with pytest.raises(ValueError):
+            export.check_view({**row, key: wrong}, view, (0.0, 0.0))
 
 
 @pytest.mark.integration

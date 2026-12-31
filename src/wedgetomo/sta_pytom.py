@@ -23,6 +23,7 @@ from . import (
     sta_files,
     sta_jobs,
     sta_native,
+    sta_recovered,
     storage,
 )
 from . import science as s
@@ -35,7 +36,8 @@ from .recipes import AnalysisRequest, Recipe
 class Match(Record):
     devices: sta_devices.Request
     population: Name
-    tilt_range_deg: tuple[float, float]
+    tilt_range_deg: tuple[float, float] | None = None
+    reconstruction: sta_recovered.Source | None = None
     diameter_A: Positive
     count: Size
     cutoff: float = Field(ge=0, lt=1)
@@ -193,26 +195,58 @@ def candidates(
 
 
 def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
-    require(
-        c.pins.keys() == {"volume", "mask", "template"},
-        "pin a tomogram, template and mask",
-    )
+    from . import maps
+
     spec = Match.model_validate_json(storage.encode(req.settings))
-    lo, hi = spec.tilt_range_deg
-    require(
-        -90 <= lo < 0 < hi <= 90,
-        "expected negative and positive tilt limits in degrees",
-    )
-    volume = sta_assets.load(root, c.pins["volume"], "volume")
+    inputs: dict[str, sta_assets.Asset] = {}
+    recovered = None
+    if spec.reconstruction:
+        require(
+            c.pins.keys() == {"reconstruction", "mask", "template"}
+            and spec.tilt_range_deg is None,
+            "use reconstruction metadata without competing ranges or native volumes",
+        )
+        recovered = sta_recovered.pytom(
+            root, c.pins["reconstruction"], req.series, spec.reconstruction
+        )
+        frame = recovered.frame
+        v = maps.Grid(shape_xyz=frame.grid_crs, angpix=frame.pitch_crs_A[0])
+        tilt = recovered.native.arguments
+    else:
+        require(
+            c.pins.keys() == {"volume", "mask", "template"},
+            "pin a tomogram, template and mask",
+        )
+        if spec.tilt_range_deg is None:
+            raise ValueError("specify the tilt interval for the supplied volume")
+        lo, hi = spec.tilt_range_deg
+        require(
+            -90 <= lo < 0 < hi <= 90,
+            "expected negative and positive tilt limits in degrees",
+        )
+        volume = sta_assets.load(root, c.pins["volume"], "volume")
+        require(
+            volume.registration.frame == req.series,
+            "registered tomogram series mismatch",
+        )
+        inputs["target.mrc"] = volume
+        v = volume.grid()
+        frame = p.Frame.relion(
+            req.series,
+            volume.revision,
+            req.series,
+            v.shape_xyz,
+            v.angpix,
+            evidence="Registered native right-handed XYZ volume, zero-based PyTom voxels centered at N/2",
+        )
+        tilt = ("--tilt-angles", str(lo), str(hi))
     template = sta_assets.load(root, c.pins["template"], "template")
     mask = sta_assets.load(root, c.pins["mask"])
     require(mask.registration.role in ("mask", "soft-mask"), "register a template mask")
     sta_assets.compatible(template, mask)
     t = template.grid()
-    v = volume.grid()
     require(
-        volume.registration.frame == req.series
-        and math.isclose(t.angpix, v.angpix, rel_tol=1e-6)
+        math.isclose(t.angpix, v.angpix, rel_tol=1e-6)
         and len(set(t.shape_xyz)) == 1
         and t.shape_xyz[0] < min(v.shape_xyz)
         and 2 * v.angpix <= spec.diameter_A <= t.angpix * t.shape_xyz[0],
@@ -221,14 +255,6 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     require(
         all(0 <= a[0] < 2 * math.pi for a in spec.angles_zxz_rad),
         "PyTom first Euler angle must be in [0, 2 pi)",
-    )
-    frame = p.Frame.relion(
-        req.series,
-        volume.revision,
-        req.series,
-        v.shape_xyz,
-        v.angpix,
-        evidence="Registered native right-handed XYZ volume, zero-based PyTom voxels centered at N/2",
     )
     step = "rotations.txt" if spec.angles_zxz_rad else str(spec.angular_step_deg)
     match = call(
@@ -244,9 +270,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             "PyTom",
             "--angular-search",
             step,
-            "--tilt-angles",
-            str(lo),
-            str(hi),
+            *tilt,
             "--voxel-size-angstrom",
             str(v.angpix),
             "--gpu-ids",
@@ -268,9 +292,11 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
             str(spec.cutoff),
         ),
     )
-    inputs = {"target.mrc": volume, "probe.mrc": template, "mask.mrc": mask}
+    inputs.update({"probe.mrc": template, "mask.mrc": mask})
 
     def run(work: sta_files.Work) -> Result:
+        if recovered:
+            recovered.bind(work)
         for alias, source in inputs.items():
             work.bind(source.tree, [source.name], aliases={source.name: alias})
         (work.path / "PyTom").mkdir()
@@ -292,6 +318,9 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         )
         extract.run(work)
         obs = candidates(work, spec, frame, template.id, int(data["n_rotations"]))
+        if recovered:
+            for name in recovered.native.files:
+                work.collect(name, "metadata")
         if spec.angles_zxz_rad:
             work.collect(step, "metadata")
         work.collect(job, "metadata")
@@ -313,16 +342,20 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                 issue
                 for source in inputs.values()
                 for issue in source.tree.preview(root, [source.name])
-            ],
+            ]
+            + (recovered.tree.preview(root) if recovered else []),
             frame=frame.model_dump(mode="json"),
             search=step,
-            tilt_range=list(spec.tilt_range_deg),
+            tilt_inputs=list(tilt),
+            projection_ledger=recovered.native.model_dump(mode="json")
+            if recovered
+            else None,
             requested=spec.count,
             next=["select", "relion-extract", "warp-extract"],
         ),
         [match, extract],
         run,
         retained=16 * MIB + size * 8 + spec.count * 2048,
-        scratch=256 * MIB + size * 8,
+        scratch=256 * MIB + size * (12 if recovered else 8),
         memory=1024 * MIB + size * 48,
     )

@@ -57,7 +57,7 @@ def seen(r):
     return [int(all(12 < x < 84 for x in project(*r, t))) for t in tilts]
 
 
-def create(root):
+def create(root, *, tilted_motifs=False):
     optics = dict(
         OpticsGroupName="group1",
         OpticsGroup=1,
@@ -96,6 +96,12 @@ def create(root):
                 ((4, 2, -1), -0.6, 1.1),
                 ((-2, -3, 3), -0.75, 1.45),
             ]:
+                if tilted_motifs:
+                    dx, dy, dz = delta
+                    if p == (13, -16, -6):
+                        delta = (-dy, dx, dz)
+                    elif p == (10, 15, 9):
+                        delta = (-dy, -dz, dx)
                 x, y = project(*(u + v for u, v in zip(p, delta, strict=True)), angle)
                 frame += amp * np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * width**2))
         with mrcfile.new(root / path) as f:

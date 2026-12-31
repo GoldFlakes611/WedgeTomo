@@ -306,6 +306,7 @@ src/wedgetomo/sta_recovered.py
 src/wedgetomo/sta_refine.py
 src/wedgetomo/sta_relion.py
 src/wedgetomo/sta_reservation.py
+src/wedgetomo/sta_return.py
 src/wedgetomo/sta_reuse.py
 src/wedgetomo/sta_sampling.py
 src/wedgetomo/sta_spheres.py
@@ -446,6 +447,7 @@ tests/test_sta_preparation.py
 tests/test_sta_pytom.py
 tests/test_sta_recovered.py
 tests/test_sta_refine.py
+tests/test_sta_return.py
 tests/test_sta_selections.py
 tests/test_sta_spheres.py
 tests/test_sta_warp.py

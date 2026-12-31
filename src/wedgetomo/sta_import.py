@@ -95,9 +95,19 @@ class Selected:
         return True
 
     def record(self, work: sta_files.Work) -> None:
+        from . import sta_io
+
         for name, path in self.paths.items():
             work.ctx.check()
             kind = self.kinds[name]
+            if name in work.files:
+                ref = work.files[name]
+                require(
+                    ref.kind == kind
+                    and sta_io.verify(path, work.ctx.check) == ref.sha256,
+                    f"{name}: returned input differs from its pinned export",
+                )
+                continue
             if name in self.tables or kind == "metadata":
                 # Preserve the bytes of the selected STAR, even unknown
                 # fields. The native branch is always a separate output.
@@ -109,8 +119,6 @@ class Selected:
                     )
                 work.collect(name, kind)
             else:
-                from . import sta_io
-
                 work.external(
                     name, path, kind, sta_io.verify(path, work.ctx.check), stage=False
                 )
@@ -271,14 +279,46 @@ def picks(
     )
 
 
+def effective(
+    record: Selected, particles: str | None, table: str, motion: str | None
+) -> storage.Record:
+    """When supplied, keep the selected optimiser settings with the matching iteration."""
+    if record.spec.kind not in ("classification", "refinement"):
+        return {}
+    optimisers = [
+        name
+        for name in record.spec.settings
+        if name.endswith("_optimiser.star") and name in record.paths
+    ]
+    require(len(optimisers) <= 1, "select the optimiser of a single iteration")
+    if not optimisers:
+        return {}
+    name = optimisers[0]
+    record.tables[name] = relion_star.read(record.paths[name])
+    row = r.single(record.tables[name])
+    require(
+        row.get("ExperimentalDataStarFile") == particles
+        and row.get(r.TOMOGRAMS) == table
+        and (row.get(r.MOTION) or None) == motion,
+        "mismatched optimiser settings, choose the selected iteration and tomography links",
+    )
+    return {"optimiser": row}
+
+
 def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
-    require(not c.pins, "import the selected native result as a new root")
     spec = Import.model_validate_json(storage.encode(req.settings))
     require(Path(spec.directory).is_absolute(), "provide the native project root")
     selected = Selected(spec)
     table, particles, motion = links(selected)
     if not table:
         raise ValueError("expected a tomogram set")
+    settings = effective(selected, particles, table, motion)
+    if c.pins:
+        from . import sta_return
+
+        return sta_return.prepare(
+            root, c, req, selected, particles, table, motion, settings
+        )
     initial = geometry(selected, table, "0" * 32)
     require(req.series in initial, "requested series missing from linked set")
     result = picks(selected, particles, initial) if particles else None
@@ -421,6 +461,12 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                     images[particle.id] = item.record(view, rep)
                 if len(entries) == len(rows):
                     actions.append("inspect-images")
+                    if (
+                        all(x.half for x in rows)
+                        and {x.half for x in rows} == {1, 2}
+                        and not missing
+                    ):
+                        actions.append("relion-refine")
             population = selections.Population(picks=observations, images=images)
         if not detector_issues and not any(
             selected.missing[k] in ("view", "trajectory") for k in missing
@@ -449,6 +495,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                 entry=spec.entry,
                 kind=spec.kind,
                 settings=list(spec.settings),
+                effective=settings,
                 producer_sha256=spec.producer_sha256,
                 detector_issues=list(detector_issues),
                 extraction=cert.model_dump(mode="json") if cert else None,

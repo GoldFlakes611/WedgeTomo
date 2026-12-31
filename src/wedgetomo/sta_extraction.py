@@ -6,8 +6,6 @@ import math
 import re
 from pathlib import Path
 
-import numpy as np
-
 from . import particles as p
 from . import (
     relion_movie,
@@ -31,22 +29,6 @@ from .recipes import AnalysisRequest, Recipe
 ZERO = (0.0, 0.0, 0.0)
 
 
-def _eulers(matrix: p.Vector) -> Point:
-    b = math.acos(max(-1.0, min(1.0, float(matrix[2, 2]))))
-    if abs(math.sin(b)) < 1e-9:
-        sign = 1.0 if matrix[2, 2] > 0 else -1.0
-        a, g = math.atan2(sign * matrix[0, 1], sign * matrix[0, 0]), 0.0
-    else:
-        a = math.atan2(matrix[2, 1], matrix[2, 0])
-        g = math.atan2(matrix[1, 2], -matrix[0, 2])
-    result = math.degrees(a), math.degrees(b), math.degrees(g)
-    require(
-        np.allclose(p.rotation(result), matrix, atol=1e-7, rtol=0),
-        "ambiguous composed particle rotation",
-    )
-    return result
-
-
 def _put(row: r.Row, labels: tuple[str, ...], values: Point) -> None:
     row.update({k: format(v, ".14g") for k, v in zip(labels, values, strict=True)})
 
@@ -56,17 +38,13 @@ def update(
 ) -> r.Row:
     """Write only effective particle fields, preserving unmodified native labels."""
     result = row.copy()
-    pose = particle.pose or p.Pose()
-    pos = particle.xyz_A
+    pos, current = (
+        extract.transformed(particle) if extract else (particle.xyz_A, particle.pose)
+    )
+    pose = current or p.Pose()
     shift = pose.origin_A or ZERO
     local = pose.subtomogram_deg or ZERO
     angles = pose.angles_deg or ZERO
-    if extract and extract.applied:
-        pos = particle.position()
-        shift = ZERO
-        if extract.options.get("apply_orientations"):
-            local = _eulers(p.rotation(local) @ p.rotation(angles))
-            angles = ZERO
     for k in r.POSITION:
         result.pop(k, None)
     _put(result, r.COORD, pos)
@@ -162,7 +140,9 @@ def _native(snapshot: selections.Resolved, groups: dict[str, str]) -> dict[str, 
     }
 
 
-def particle_change(row: r.Row, prior: p.Particle, image: p.Image) -> p.Delta:
+def particle_change(
+    row: r.Row, prior: p.Particle, image: p.Image, spec: sta_pixels.Extract
+) -> p.Delta:
     xyz, unit = r.coordinates(row)
     require(
         unit == "centered-A" and row["TomoName"] == prior.series,
@@ -170,10 +150,14 @@ def particle_change(row: r.Row, prior: p.Particle, image: p.Image) -> p.Delta:
     )
     pose = r.pose(row)
     match: dict[str, object] = {"image": image}
-    if pose != prior.pose and pose:
-        match["pose"] = pose
-    if xyz != prior.xyz_A:
-        match["xyz_A"] = xyz
+    # The STAR fields below are a serialization for native consumption.
+    # Feeding their decimal roundoff back into the project would invalidate
+    # an otherwise unchanged extraction key on the next selection.
+    position, current = spec.transformed(prior)
+    if current != prior.pose and current:
+        match["pose"] = current
+    if position != prior.xyz_A:
+        match["xyz_A"] = position
     if prior.half is not None:
         require(
             int(row["RandomSubset"]) == prior.half, "native worker changed half-set"
@@ -477,7 +461,7 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
                 if spec.options.get("apply_orientations"):
                     _put(row, r.LOCAL, actual.subtomogram_deg or ZERO)
             changes[uid] = particle_change(
-                row, particle, item.record(tree, spec.representation)
+                row, particle, item.record(tree, spec.representation), spec
             )
             final[uid] = item.model_copy(
                 update={"row": row, "native_id": row["TomoParticleName"]}

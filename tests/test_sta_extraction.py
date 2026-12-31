@@ -15,6 +15,7 @@ from wedgetomo import particles as particle
 from wedgetomo import (
     selections,
     sta_builds,
+    sta_extraction,
     sta_files,
     sta_import,
     sta_jobs,
@@ -311,12 +312,76 @@ def test_selected_import_metadata_links_and_reordering(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    "options", [{}, {"dont_apply_offsets": True}, {"apply_orientations": True}]
+)
+@pytest.mark.parametrize(
+    "pose",
+    [
+        None,
+        particle.Pose(angles_deg=(45.0, 5.850267, 0.0)),
+        particle.Pose(
+            angles_deg=(41.0, 70.0, -9.0),
+            subtomogram_deg=(6.0, 13.0, 22.0),
+            origin_A=(2.0, -5.0, 3.0),
+        ),
+    ],
+)
+def test_decimal_star_does_not_redefine_the_extraction_centre(options, pose):
+    parent = particle.Particle(
+        id="a" * 32,
+        root="a" * 32,
+        series="A",
+        specimen="A",
+        population="shells",
+        xyz_A=(1362.6154784080302, 301.35509250458017, 114.79004024970999),
+        observations=("b" * 32,),
+        centre_from="b" * 32,
+        pose=pose,
+        pose_from="b" * 32 if pose else None,
+    )
+    spec = sta_pixels.Extract(
+        representation="relion-pseudo3d", box=64, crop=32, binning=2.0, options=options
+    )
+    image = particle.Image(
+        revision="c" * 32,
+        role="one",
+        identity="d" * 64,
+        representation=spec.representation,
+        weights="pair",
+    )
+    native = sta_extraction.update({"TomoName": "A"}, parent, extract=spec)
+    delta = sta_extraction.particle_change(native, parent, image, spec)
+    child = selections._updated(parent, delta)
+    assert parent.position() == child.position()
+    assert child.image == image and child.observations == parent.observations
+    if (
+        not pose
+        or not pose.origin_A
+        and not options.get("apply_orientations")
+        or not spec.applied
+    ):
+        assert child.pose == pose and child.pose_from == parent.pose_from
+        assert delta.pose is None and delta.xyz_A is None
+    if pose:
+        np.testing.assert_allclose(
+            child.pose.matrix(), parent.pose.matrix(), atol=1e-10, rtol=0
+        )
+
+    def basis(row):
+        return sta_pixels.dependencies({}, spec, row, None, {})
+
+    assert basis(parent) == basis(child)
+    assert basis(parent) != basis(
+        parent.model_copy(update={"xyz_A": (1362.0, 301.0, 114.0)})
+    )
+
+
 def test_trajectory_and_effective_settings():
-    from wedgetomo import sta_extraction
 
     for angles in ((-42.0, 83.0, 52.0), (14.0, 0.0, -92.0), (92.0, 180.0, 0.0)):
         matrix = particle.rotation(angles)
-        mapped = sta_extraction._eulers(matrix)
+        mapped = particle.eulers(matrix)
         np.testing.assert_allclose(particle.rotation(mapped), matrix, rtol=0, atol=1e-7)
 
     def spec(rep, cutoff):

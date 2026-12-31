@@ -163,7 +163,7 @@ def coordinate(state: w.State, particle: p.Particle) -> r.Row:
     pose = particle.pose
     angles = sta_extraction.ZERO
     if pose and (pose.subtomogram_deg or pose.angles_deg):
-        angles = sta_extraction._eulers(pose.matrix())
+        angles = p.eulers(pose.matrix())
     row = dict(MicrographName=state.series + ".tomostar", ParticleName=particle.id)
     sta_extraction._put(row, r.POSITION, p.point(normalized))
     sta_extraction._put(row, r.ANGLES, angles)

@@ -132,6 +132,22 @@ def rotation(angles_deg: Point) -> Vector:
     )
 
 
+def eulers(matrix: Vector) -> Point:
+    b = math.acos(max(-1.0, min(1.0, float(matrix[2, 2]))))
+    if abs(math.sin(b)) < 1e-9:
+        sign = 1.0 if matrix[2, 2] > 0 else -1.0
+        a, g = math.atan2(sign * matrix[0, 1], sign * matrix[0, 0]), 0.0
+    else:
+        a = math.atan2(matrix[2, 1], matrix[2, 0])
+        g = math.atan2(matrix[1, 2], -matrix[0, 2])
+    result = math.degrees(a), math.degrees(b), math.degrees(g)
+    require(
+        np.allclose(rotation(result), matrix, atol=1e-7, rtol=0),
+        "ambiguous composed particle rotation",
+    )
+    return result
+
+
 class Pose(Record):
     convention: Literal["RELION-ZYZ-deg"] = "RELION-ZYZ-deg"
     subtomogram_deg: Point | None = None

@@ -39,6 +39,31 @@ class Extract(Record):
             "dont_apply_offsets"
         )
 
+    def transformed(self, row: p.Particle) -> tuple[Point, p.Pose | None]:
+        """The exact project state after absorbing requested origins and angles.
+
+        Preserve absent priors. The zeros required in a rectangular native
+        table do not constitute a new orientation measurement.
+        """
+        pose = row.pose
+        if not pose or not self.applied:
+            return row.xyz_A, pose
+        zero = (0.0, 0.0, 0.0)
+        if pose.origin_A and pose.origin_A != zero:
+            pose = pose.model_copy(update={"origin_A": zero})
+        if (
+            self.options.get("apply_orientations")
+            and pose.angles_deg
+            and pose.angles_deg != zero
+        ):
+            pose = pose.model_copy(
+                update={
+                    "subtomogram_deg": p.eulers(pose.matrix()),
+                    "angles_deg": zero,
+                }
+            )
+        return row.position(), pose
+
     def arguments(self) -> dict[str, JsonValue]:
         return dict(
             b=self.box,
@@ -225,7 +250,7 @@ def dependencies(
     trajectory: list[r.Row] | None,
     optics: r.Row,
 ) -> dict[str, str]:
-    center = row.position() if spec.applied else row.xyz_A
+    center, transformed = spec.transformed(row)
     result = dict(
         common,
         particle=r.key((row.id, row.series)),
@@ -249,14 +274,7 @@ def dependencies(
         ),
     )
     if not spec.flat:
-        pose = row.pose or p.Pose()
-        op = (
-            pose.matrix()
-            if spec.options.get("apply_orientations")
-            and (pose.angles_deg or pose.subtomogram_deg)
-            else pose.local()
-        )
-        result["orientation"] = r.key(op.tolist())
+        result["orientation"] = r.key((transformed or p.Pose()).local().tolist())
     return result
 
 

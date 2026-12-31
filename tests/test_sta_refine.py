@@ -216,6 +216,13 @@ def test_split_join(tmp_path):
     )
     assert final.curves[0].half2 == two.file.sha256
     assert not final.provenance["restartable"]
+    reference = next(n for n in final.maps if n.endswith("_class001.mrc"))
+    classify = new(second, names={"reference": reference}, options={"ini_high": 24})
+    selected = preview(moved, classify)
+    assert selected["assets"]["reference"]["revision"] == second
+    assert (
+        selected["assets"]["reference"]["sha256"] == final.maps[reference].file.sha256
+    )
     with pytest.raises(ValueError, match="joined optimiser"):
         preview(moved, restart(second, 4))
 

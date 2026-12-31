@@ -211,11 +211,11 @@ def project(temp):
     return source, root, origin
 
 
-def direct(source, program, *args, timeout=180):
+def direct(source, program, *args, timeout=180, environ=None):
     cmd = [str(Path(os.environ["WEDGE_STA_RELION"]) / ("relion_" + program)), *args]
-    env = dict(
-        os.environ, LD_LIBRARY_PATH=os.environ["WEDGE_STA_RELION_LIB"], HOME=str(source)
-    )
+    env = dict(os.environ, LD_LIBRARY_PATH=os.environ["WEDGE_STA_RELION_LIB"])
+    env.update(environ or {})
+    env["HOME"] = str(source)
     print(cmd, flush=True)
     subprocess.run(cmd, env=env, cwd=source, check=True, timeout=timeout)
 

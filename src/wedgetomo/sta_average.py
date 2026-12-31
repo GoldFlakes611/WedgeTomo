@@ -77,7 +77,7 @@ def density(
     name: str,
     grid: maps.Grid,
     frame: str,
-    sym: str,
+    sym: str | None,
     producer: str,
     *,
     half: p.Half | None = None,

@@ -216,6 +216,10 @@ def select(root: Path, pins: dict[str, str], *, spa: bool = False) -> Batch:
             virtual = _virtual(data, root)
     elif not spa:
         series = r.series_source(root, revision)
+        if series.detector and not data.detector:
+            # Extractions created before explicit detector propagation retain
+            # an unambiguous pin to the original motion sums.
+            data = data.model_copy(update={"detector": series.detector})
         active = {v.series for v in selected.rows.values()}
         names.update(series.required(active, images=False))
         # TomogramSet::loadTomogram(..., false) opens the first header for

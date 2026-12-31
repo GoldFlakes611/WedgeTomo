@@ -152,6 +152,10 @@ class Restart(Schedule):
 def inputs(
     root: Path, pins: dict[str, str], spec: Refine, batch: sta_observations.Batch
 ) -> dict[str, sta_assets.Asset]:
+    # A refinement revision may itself supply the selected reference map.
+    # The job graph pins a revision only once.
+    if "reference" in spec.names and "reference" not in pins:
+        pins = dict(pins, reference=batch.revision)
     labels = pins.keys() - {"particles", "data"}
     require(
         labels <= {"reference", "mask", "mask2"} and spec.names.keys() <= labels,

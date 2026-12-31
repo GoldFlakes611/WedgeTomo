@@ -221,6 +221,7 @@ class Call(Record):
 class _Setup(Record):
     worker: Name
     stem: Name
+    sta: bool = False
     env: dict[str, str]
     max_bytes: Size
     scratch_bytes: Size
@@ -239,6 +240,7 @@ def setup(
     parent_path: str,
     *,
     stem: str = "S4",
+    sta: bool = False,
     max_bytes: int = 64 << 20,
     scratch_bytes: int = 512 << 20,
 ) -> dict[str, str]:
@@ -271,6 +273,7 @@ def setup(
     settings = _Setup(
         worker=str(worker),
         stem=stem,
+        sta=sta,
         env=environment(root / "runtime", runtime),
         max_bytes=max_bytes,
         scratch_bytes=scratch_bytes,
@@ -389,7 +392,8 @@ def _entry(path: str, name: str) -> int:
     settings = _Setup.model_validate_json((root / "setup.json").read_bytes())
     worker = Path(settings.worker)
     stem = settings.stem
-    stage = worker / "proc/tiltstack" / stem
+    data, processing = ("tomostar", "tilt") if settings.sta else ("data", "proc")
+    stage = worker / processing / "tiltstack" / stem
     require(Path.cwd() == stage, "Etomo called outside this series")
     args = tuple(sys.argv[1:])
     directive = _argv(name, args, stage, stem)
@@ -407,8 +411,8 @@ def _entry(path: str, name: str) -> int:
         remaining = _copy(directive, called / "directive.adoc", remaining)
         for file in (
             worker / "tilt.settings",
-            worker / "data" / f"{stem}.tomostar",
-            worker / "proc" / f"{stem}.xml",
+            worker / data / f"{stem}.tomostar",
+            worker / processing / f"{stem}.xml",
         ):
             if file.is_file():
                 remaining = _copy(file, called / file.name, remaining)
@@ -440,7 +444,12 @@ def read_calls(root: Path, plans: tuple["Plan", ...]) -> tuple[Call, ...]:
 
     settings = _Setup.model_validate_json((root / "setup.json").read_bytes())
     _limits(root, settings)
-    stage = Path(settings.worker) / "proc/tiltstack" / settings.stem
+    stage = (
+        Path(settings.worker)
+        / ("tilt" if settings.sta else "proc")
+        / "tiltstack"
+        / settings.stem
+    )
     require(
         len(plans) in (1, 2)
         and len(list((root / "calls").iterdir())) == 2 * len(plans),

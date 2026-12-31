@@ -99,6 +99,10 @@ def inspect(root: Path, revision: str, series: str | None = None) -> s.Analysis:
 
 
 def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation.startswith("warp-"):
+        from . import sta_warp
+
+        return sta_warp.prepare(root, c, req)
     if req.operation == "relion-extract":
         from . import sta_extraction
 

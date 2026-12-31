@@ -1,0 +1,288 @@
+"""Physical landmarks in centered Å, Warp normalized picks and output pixels."""
+
+import os
+
+import mrcfile
+import numpy as np
+import pytest
+
+from wedgetomo import particles as p
+from wedgetomo import (
+    sta_devices,
+    sta_files,
+    sta_jobs,
+    sta_movies,
+    sta_warp_frames,
+    sta_warp_tilt,
+    storage,
+    warp_geometry,
+)
+from wedgetomo import sta_warp as w
+from wedgetomo import sta_warp_export as export
+from wedgetomo import sta_warp_particles as pick
+
+
+def source(tmp_path, native=False):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+
+    def link(path):
+        return sta_movies.Input(path=str(path), sha256=storage.digest(path))
+
+    movies = []
+    width, height = (1024, 1088) if native else (128, 96)
+    mdoc = f"PixelSpacing = 2.0\nImageFile = TS_1.mrc\nImageSize = {width} {height}\nDataMode = 1\n\n"
+    rng = np.random.default_rng(47)
+    gain = raw / "gain.mrc"
+    with mrcfile.new(gain) as out:
+        ramp = (
+            1
+            + np.linspace(-0.04, 0.04, height)[:, None]
+            + np.linspace(-0.01, 0.01, width)[None, :]
+        ).astype("f4")
+        out.set_data(ramp)
+        out.voxel_size = 2.0
+    for k, order in enumerate((1, 2, 0)):
+        path = raw / f"TS_1_{order:03d}.mrc"
+        with mrcfile.new(path) as out:
+            base = rng.normal(0.0, 1.0, (height, width))
+            if native:
+                y, x = np.fft.fftfreq(height, 2.0), np.fft.rfftfreq(width, 2.0)
+                power = x**2 + y[:, None] ** 2
+                # Weak-phase rings, different nominal defocus for each exposure.
+                transfer = np.sin(np.pi * 0.019687 * (20000.0 + 500 * k) * power)
+                base = np.fft.irfft2(np.fft.rfft2(base) * transfer)
+            data = np.array(
+                [
+                    (20.0 + np.roll(base, i, axis=1) + rng.normal(0, 0.4, base.shape))
+                    / ramp[::-1]
+                    for i in range(4)
+                ],
+                "f4",
+            )
+            out.set_data(data)
+            out.voxel_size = 2.0
+        movies.append(link(path))
+        mdoc += (
+            f"[ZValue = {k}]\nTiltAngle = {3 - k * 3}\n"
+            f"SubFramePath = C:\\Data\\{path.name}\nNumSubFrames = 4\nDateTime = 30-Nov-15  15:00:0{order}\n"
+            "StagePosition = 1.5 -2.7\nTargetDefocus = -2.0\nExposureDose = 3\n\n"
+        )
+    doc = raw / "TS_1.mrc.mdoc"
+    doc.write_text(mdoc)
+    return sta_movies.Acquisition(
+        mdoc=link(doc),
+        movies=tuple(movies),
+        gain=link(gain),
+        gain_flip_y=True,
+        calibration=sta_movies.Calibration(
+            pitch_A=2.0,
+            axis_deg=0.0,
+            dose_e_A2=3.0,
+            voltage_kV=300.0,
+            spherical_aberration_mm=2.7,
+            amplitude_contrast=0.07,
+            defocus_hand=None,
+            evidence="known detector and Y flip for synthetic rings",
+        ),
+    )
+
+
+def fixture(tmp_path):
+    series = sta_movies.read(source(tmp_path), "TS_1")
+    frame = p.Frame.relion(
+        "TS_1", "a" * 32, "TS_1", (128, 96, 48), 2.0, evidence="native grid"
+    )
+    rows = []
+    for i, (movie, tilt) in enumerate(
+        zip(series.exposures, [0.0, 30.0, -30.0], strict=True)
+    ):
+        binding = warp_geometry.Binding(
+            id=movie.name,
+            name=movie.name,
+            source_section=movie.section,
+            acquisition=i,
+            nominal_deg=tilt,
+            axis_deg=0.0,
+            prior_e_A2=3.0 * i,
+            dose_e_A2=3.0,
+            plane_sha256="e" * 64,
+        )
+        rows.append(
+            warp_geometry.Row(
+                source=binding,
+                tilt_deg=tilt,
+                axis_deg=0.0,
+                offset_A=(0.0, 0.0),
+                enabled=i != 1,
+            )
+        )
+    geom = warp_geometry.Geometry(
+        pitch_A=2.0, level_deg=(0.0, 0.0), inverted=False, rows=tuple(rows)
+    )
+    return w.State(
+        series="TS_1",
+        acquisition=series,
+        tree=sta_files.Tree(files={}),
+        grid_xyz=frame.grid_crs,
+        history=("fit",),
+        order=tuple(series.by_movie()),
+        geometry=geom,
+        frame=frame,
+        next_operations=("warp-extract",),
+    )
+
+
+def peak():
+    return dict(
+        MicrographName="TS_1.tomostar",
+        CoordinateX=".25",
+        CoordinateY=".75",
+        CoordinateZ=".125",
+        AngleRot="27.5",
+        AngleTilt="81",
+        AnglePsi="-16",
+        AutopickFigureOfMerit="3.18",
+    )
+
+
+def test_warp_fractions_angles_and_output_sampling(tmp_path):
+    state = fixture(tmp_path)
+    picks, scores = pick.observations(
+        [peak()], state.frame, "shell", "b" * 32, "c" * 32, "d" * 64
+    )
+    assert scores == [3.18]
+    (particle,) = p.from_picks(picks)
+    assert particle.xyz_A == (-64.5, 46.5, -36.25)
+    np.testing.assert_allclose(
+        particle.pose.angles_deg, [27.5, 81.0, -16.0], rtol=0, atol=1e-10
+    )
+    # Upper face of detector at Y=96 Å, particle radius 12 Å. Disabled middle tilt.
+    spec = export.Export(
+        representation="warp-stack2d", box=16, pitch_A=4.0, diameter_A=24
+    )
+    assert export.visibility(state, particle, spec) == (True, False, True)
+    assert (
+        export.visibility(
+            state, particle.model_copy(update={"xyz_A": (0.0, 84.0, 4.0)}), spec
+        )
+        == (False,) * 3
+    )
+    assert export.visibility(
+        state, particle.model_copy(update={"xyz_A": (110.0, 0.0, 44.0)}), spec
+    ) == (True, False, False)
+    row = export.coordinate(state, particle)
+    expected = dict(
+        peak(),
+        CoordinateX="15.875",
+        CoordinateY="35.625",
+        CoordinateZ="2.938",
+        TomoName="TS_1.tomostar",
+    )
+    export.check_row(expected, row, particle.id, state, spec)
+    for k, v in {
+        "CoordinateX": "16",
+        "AngleTilt": "-81",
+        "TomoName": "TS_2.tomostar",
+    }.items():
+        with pytest.raises(ValueError):
+            export.check_row({**expected, k: v}, row, particle.id, state, spec)
+    with pytest.raises(ValueError, match="another tilt series"):
+        pick.observations(
+            [{**peak(), "MicrographName": "other.tomostar"}],
+            state.frame,
+            "shell",
+            "b" * 32,
+            "c" * 32,
+            "d" * 64,
+        )
+    with pytest.raises(ValueError, match="register"):
+        export.coordinate(state, particle.model_copy(update={"specimen": "other"}))
+    assert sta_warp_tilt.dimensions((4400, 6000, 1000), 0.7894, 10.0) == (348, 474, 78)
+
+
+def test_warp_export_choices_and_boundaries(tmp_path):
+    state = fixture(tmp_path)
+    spec = export.Export(
+        representation="warp-stack2d", box=16, pitch_A=4.0, diameter_A=24
+    )
+    assert (
+        spec.effective() == spec.model_copy(update={"max_missing_tilts": 3}).effective()
+    )
+    for update, reason in [
+        ({"box": 17}, "even"),
+        ({"pitch_A": 1.0}, "even"),
+        ({"diameter_A": 64}, "even"),
+        ({"normalize_3d": False}, "volume normalization"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            export.plan_inputs(state, spec.model_copy(update=update))
+    with pytest.raises(ValueError, match="GPU assignment"):
+        export.invocation(spec)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    os.environ.get("WEDGE_STA_WARP_CONTROL") != "1",
+    reason="pinned Warp worker and physical GPU",
+)
+def test_warp_queue(tmp_path):
+    data = source(tmp_path, native=True)
+    root = tmp_path / "project"
+    storage.initialize(root, "tomography")
+
+    def run(job):
+        plan = sta_jobs.preview(root, job)
+        print("preview", job.parameters["operation"], plan.get("blocked"))
+        result = sta_jobs.submit(root, job)
+        if result["state"] != "succeeded":
+            with storage.transaction(root, reading=True) as db:
+                print(
+                    storage.one(
+                        db,
+                        "SELECT content FROM logs WHERE attempt=?",
+                        result["attempt"],
+                    )[0][-5500:]
+                )
+        assert result["state"] == "succeeded", result
+        return result["revision"]
+
+    setup = run(
+        sta_jobs.request(
+            "warp-settings",
+            "TS_1",
+            {},
+            w.Setup(acquisition=data, grid_xyz=(1024, 1088, 128)),
+        )
+    )
+    state = w.open_series(root, setup)
+    assert len(state.acquisition.exposures) == 3 and state.acquisition.gain_flip_y
+    devices = sta_devices.Request(layout=((0,),), vram_mib=4096)
+    request = sta_warp_frames.Frames(devices=devices)
+    films = run(
+        sta_jobs.request(
+            "warp-frames", "TS_1", {"series": setup}, request, timeout_s=240
+        )
+    )
+    after = w.open_series(root, films)
+    assert len(after.quality) == 3 and all(
+        after.tree.files[n] == ref for n, ref in state.tree.files.items()
+    )
+    assert all(
+        data["ctf_source"] == "aligned_average" for data in after.quality.values()
+    )
+    assert len([n for n in after.tree.files if n.endswith(".cuda.gz")]) >= 1
+    print("measured fit", [(n, q["fit"]) for n, q in after.quality.items()])
+    means = np.array([q["fit"]["mean_um"] for _, q in sorted(after.quality.items())])
+    truth = np.array([2.10, 2.00, 2.05])
+    assert max(abs(means - truth)) <= 0.02 < max(abs(means - np.roll(truth, 1)))
+    with pytest.raises(ValueError, match="repeated"):
+        sta_jobs.preview(
+            root, sta_jobs.request("warp-frames", "TS_1", {"series": films}, request)
+        )
+    quality = run(
+        sta_jobs.request(
+            "warp-quality", "TS_1", {"series": films}, sta_warp_frames.Quality()
+        )
+    )
+    assert w.open_series(root, quality).quality == after.quality

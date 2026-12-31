@@ -299,6 +299,12 @@ src/wedgetomo/sta_reservation.py
 src/wedgetomo/sta_reuse.py
 src/wedgetomo/sta_spheres.py
 src/wedgetomo/sta_views.py
+src/wedgetomo/sta_warp.py
+src/wedgetomo/sta_warp_export.py
+src/wedgetomo/sta_warp_frames.py
+src/wedgetomo/sta_warp_particles.py
+src/wedgetomo/sta_warp_tilt.py
+src/wedgetomo/sta_warp_worker.py
 src/wedgetomo/storage.py
 src/wedgetomo/streaming.py
 src/wedgetomo/subsets.py
@@ -422,6 +428,7 @@ tests/test_sta_movies.py
 tests/test_sta_preparation.py
 tests/test_sta_selections.py
 tests/test_sta_spheres.py
+tests/test_sta_warp.py
 tests/test_stage3_examples.py
 tests/test_stage4_controls.py
 tests/test_stage4_geometry.py

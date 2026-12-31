@@ -221,7 +221,7 @@ class Capture:
         self.folder.mkdir(parents=True, mode=0o700)
         self.baseline = self.group.before_launch()
         self.start = time.time_ns()
-        return dict(
+        env = dict(
             CUDA_VISIBLE_DEVICES=self.binding.visible,
             CUDA_INJECTION64_PATH=str(profiler()),
             CUDA_CACHE_DISABLE="1",
@@ -229,6 +229,12 @@ class Capture:
             WEDGE_TRACE_DIR=str(self.folder),
             WEDGE_GPU_FD=",".join(map(str, self.group.descriptors)),
         )
+        if argv[1:4] == ["-I", "-m", "wedgetomo.sta_warp_worker"]:
+            # process_guard consumes WEDGE_GPU_FD. The provisioner needs
+            # the inherited descriptor number to pass it on to WarpWorker2.
+            (lease,) = self.group.descriptors
+            env["WEDGE_WARP_GPU_FD"] = str(lease)
+        return env
 
     def sample(self) -> None:
         if not self.leader:

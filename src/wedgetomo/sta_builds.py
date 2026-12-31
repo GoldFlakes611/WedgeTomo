@@ -5,6 +5,7 @@ PINNED = {
     "MTools": "26ac8407130c062701a49f9b206b4ae866ca41fd13be0487fa09e291bb9e0ad3",
     "WarpTools": "a6581093a49bcffb2ad07fba6e217c191146cef870f52c9e2db4317bc094c4a2",
     "WarpWorker": "db8b4db7eaa20d34143931bd073c9990775f9bf26d186d244769bf617ec7c858",
+    "WarpWorker2": "262e21fd436339f7db78f75e0a5aae83d114d73557e97fe30d8dcf8b99469759",
     "mpiexec": "18e436afe968b4534a93555c10db82622375d3457f8827f9147d3f960e211a9e",
     "relion_convert_star": "309b3b5bcea8e03cfa409e493003ab4d2621c448c2ec57a459c32ee4081b5dcd",
     "relion_helix_toolbox": "b2bd8c24f47002a1e83dd019fb474e2c76e48a506b634b1b9d68330f8cb7ef7a",

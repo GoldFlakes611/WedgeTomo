@@ -201,6 +201,14 @@ def test_warp_fractions_angles_and_output_sampling(tmp_path):
     assert sta_warp_tilt.dimensions((4400, 6000, 1000), 0.7894, 10.0) == (348, 474, 78)
 
 
+def test_warp_integer_tilt_cutoff():
+    default = sta_warp_frames.Import(reason="keep the full exposure series")
+    saved = sta_warp_frames.Import.model_validate_json(default.model_dump_json())
+    assert type(saved.max_tilt_deg) is int and saved.max_tilt_deg == 90
+    with pytest.raises(ValueError, match="max_tilt_deg"):
+        sta_warp_frames.Import(reason="unsupported", max_tilt_deg=43.7)
+
+
 def test_warp_export_choices_and_boundaries(tmp_path):
     state = fixture(tmp_path)
     spec = export.Export(
@@ -286,3 +294,22 @@ def test_warp_queue(tmp_path):
         )
     )
     assert w.open_series(root, quality).quality == after.quality
+    imported = run(
+        sta_jobs.request(
+            "warp-import",
+            "TS_1",
+            {"series": quality},
+            sta_warp_frames.Import(reason="three valid tilts", axis_override_deg=0.0),
+        )
+    )
+    series = w.open_series(root, imported)
+    assert [series.acquisition.by_movie()[n].angle_deg for n in series.order] == [
+        -3.0,
+        0.0,
+        3.0,
+    ]
+    assert [series.acquisition.by_movie()[n].prior_e_A2 for n in series.order] == [
+        0.0,
+        6.0,
+        3.0,
+    ]

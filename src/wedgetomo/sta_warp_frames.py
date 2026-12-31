@@ -50,7 +50,7 @@ class Import(Record):
     reason: Name
     excluded: dict[Name, Name] = {}
     min_intensity: float = Field(default=0.3, ge=0, le=1)
-    max_tilt_deg: float = Field(default=90, gt=0, le=90)
+    max_tilt_deg: int = Field(default=90, gt=0, le=90)
     dont_invert: bool = True
     axis_override_deg: float | None = Field(default=None, ge=-180, le=180)
 

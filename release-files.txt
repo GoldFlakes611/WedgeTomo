@@ -282,6 +282,7 @@ src/wedgetomo/sta_builds.py
 src/wedgetomo/sta_cli.py
 src/wedgetomo/sta_devices.py
 src/wedgetomo/sta_files.py
+src/wedgetomo/sta_io.py
 src/wedgetomo/sta_jobs.py
 src/wedgetomo/sta_movies.py
 src/wedgetomo/sta_native.py
@@ -406,6 +407,7 @@ tests/test_snapshot.py
 tests/test_sta_assets.py
 tests/test_sta_devices.py
 tests/test_sta_inventory.py
+tests/test_sta_io.py
 tests/test_sta_movies.py
 tests/test_sta_preparation.py
 tests/test_sta_selections.py

@@ -372,6 +372,10 @@ def _run(
     with contextlib.ExitStack() as stack:
         reservation = None
         work_fd = None
+        if c.kind == "sta":
+            from . import sta_io
+
+            stack.enter_context(sta_io.validation())
         if c.kind in ("metadata-import", "intake"):
             from . import capacity, transfer
 

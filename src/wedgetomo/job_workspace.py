@@ -77,7 +77,12 @@ def collect(ctx: Execution, product: Product) -> None:
             os.fsync(stream.fileno())
         # The worker is finished. Publication rechecks these files against the
         # validated product digests at their final locations, inside the commit.
-        path.rename(stage / role)
+        if private:
+            from . import sta_io
+
+            sta_io.move(path, stage / role, product.hashes[role])
+        else:
+            path.rename(stage / role)
         ctx.receipts.pop(path.relative_to(directory).as_posix(), None)
         product.files[role] = stage / role
     sync_dir(directory)

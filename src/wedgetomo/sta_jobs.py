@@ -151,12 +151,15 @@ def plan(root: Path, c: Recipe, *, preview_only: bool = False) -> Document:
         inherited = catalog.inherit(root, db, c)
     req = AnalysisRequest.model_validate(c.parameters)
     step = _prepare(root, c, req)
+    from . import sta_io
+
     if not preview_only and step.preview.get("blocked"):
         raise ValueError(", ".join(step.preview["blocked"]))
     return {
         "commands": list(step.commands),
         "outputs": [[] for _ in step.commands],
         "sta_workspace": True,
+        "validation_mib_s": sta_io.bandwidth(),
         "software": {"wedgetomo": __version__, **step.software},
         "inherited": inherited,
         "working_files": ["record.json", *step.files],

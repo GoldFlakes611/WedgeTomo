@@ -241,8 +241,15 @@ class Work:
         return Tree(files=dict(sorted(self.files.items())))
 
     def _verify(self, source: Path, ref: File, name: str) -> None:
+        from . import sta_io
+
         self.ctx.check()
-        stamp = _check(source, ref, name, True)
+        stamp = _check(source, ref, name, False)
+        require(
+            sta_io.verify(source, self.ctx.check) == ref.sha256
+            and storage.version(source) == stamp,
+            f"changed {ref.kind} {name}, relink or restore its original contents",
+        )
         self.ctx.bound_files[source] = stamp
 
     def stage(self, name: str, source: Path, *, writable: bool = False) -> Path:
@@ -313,11 +320,14 @@ class Work:
         target = self.path / ".products" / role
         require(not target.exists(), f"duplicate output {name}")
         source.rename(target)
+        from . import sta_io
+
+        self.ctx.check()
         ref = File(
             revision=self.revision,
             role=role,
             kind=kind,
-            sha256=storage.digest(target),
+            sha256=sta_io.verify(target, self.ctx.check),
             size=target.stat().st_size,
         )
         self.output[role] = target

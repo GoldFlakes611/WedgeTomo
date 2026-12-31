@@ -25,7 +25,13 @@ def add(parser: argparse.ArgumentParser) -> None:
     check = group.add_parser("inspect")
     check.add_argument("root", type=Path)
     check.add_argument("revision")
-    check.add_argument("--series", required=True)
+    check.add_argument("--series")
+    for action in ("particles", "trace"):
+        command = group.add_parser(action)
+        command.add_argument("root", type=Path)
+        command.add_argument("revision")
+        if action == "trace":
+            command.add_argument("id")
 
 
 def dispatch(a: argparse.Namespace) -> object:
@@ -40,6 +46,12 @@ def dispatch(a: argparse.Namespace) -> object:
         }
     if a.action == "inspect":
         return sta_jobs.inspect(a.root, a.revision, a.series).model_dump(mode="json")
+    if a.action in ("particles", "trace"):
+        from . import sta_particles
+
+        if a.action == "trace":
+            return sta_particles.load(a.root, a.revision).trace(a.id)
+        return sta_particles.export(a.root, a.revision)
     c = requests.read(a.recipe, Recipe)
     if a.action == "preview":
         return sta_jobs.preview(a.root, c)

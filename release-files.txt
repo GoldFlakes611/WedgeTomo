@@ -270,6 +270,7 @@ src/wedgetomo/scheduler.py
 src/wedgetomo/schema.py
 src/wedgetomo/science.py
 src/wedgetomo/science_cli.py
+src/wedgetomo/selections.py
 src/wedgetomo/serialem.py
 src/wedgetomo/series.py
 src/wedgetomo/services.py
@@ -279,6 +280,7 @@ src/wedgetomo/snapshot.py
 src/wedgetomo/sta_cli.py
 src/wedgetomo/sta_jobs.py
 src/wedgetomo/sta_options.py
+src/wedgetomo/sta_particles.py
 src/wedgetomo/storage.py
 src/wedgetomo/streaming.py
 src/wedgetomo/subsets.py
@@ -394,6 +396,7 @@ tests/test_series.py
 tests/test_services.py
 tests/test_snapshot.py
 tests/test_sta_inventory.py
+tests/test_sta_selections.py
 tests/test_stage3_examples.py
 tests/test_stage4_controls.py
 tests/test_stage4_geometry.py

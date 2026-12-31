@@ -68,7 +68,7 @@ def request(
 
 
 def preview(root: Path, recipe: Recipe) -> Document:
-    return plan(root.resolve(strict=True), checked(recipe))
+    return plan(root.resolve(strict=True), checked(recipe), preview_only=True)
 
 
 def submit(
@@ -81,8 +81,16 @@ def submit(
     return saved if save else runner.run(root, saved["job"])
 
 
-def inspect(root: Path, revision: str, series: str) -> s.Analysis:
+def inspect(root: Path, revision: str, series: str | None = None) -> s.Analysis:
     with storage.transaction(root, reading=True) as db:
+        if series is None:
+            names = db.execute(
+                "SELECT series FROM science_members WHERE revision=? AND stage='analysis'",
+                (revision,),
+            ).fetchall()
+            if len(names) != 1:
+                raise ValueError(f"select a specific STA result for {revision}")
+            series = str(names[0][0])
         data = metadata.select(db, revision, series)
     if not data.member.analysis:
         raise ValueError(f"revision {revision} has no STA result for {series}")
@@ -90,6 +98,10 @@ def inspect(root: Path, revision: str, series: str) -> s.Analysis:
 
 
 def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation in ("observations", "select"):
+        from . import sta_particles
+
+        return sta_particles.prepare(root, c, req)
     if req.operation == "correct-reconstruction":
         from . import recovery
 
@@ -115,12 +127,14 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
     raise ValueError(f"unknown STA operation {req.operation}")
 
 
-def plan(root: Path, c: Recipe) -> Document:
+def plan(root: Path, c: Recipe, *, preview_only: bool = False) -> Document:
     require(c.kind == "sta", "expected an STA recipe")
     with storage.transaction(root, reading=True) as db:
         inherited = catalog.inherit(root, db, c)
     req = AnalysisRequest.model_validate(c.parameters)
     step = _prepare(root, c, req)
+    if not preview_only and step.preview.get("blocked"):
+        raise ValueError(", ".join(step.preview["blocked"]))
     return {
         "commands": list(step.commands),
         "outputs": [],

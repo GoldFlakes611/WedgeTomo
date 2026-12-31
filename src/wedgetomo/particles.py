@@ -24,7 +24,7 @@ from .storage import encode
 Vector = NDArray[np.float64]
 Triple = tuple[Size, Size, Size]
 Half = Literal[1, 2]
-Units = Literal["centered-A", "voxel", "fraction"]
+Units = Literal["centered-A", "voxel", "fraction", "warp-fraction"]
 Representation = Literal[
     "relion-stack2d", "relion-pseudo3d", "warp-stack2d", "warp-volume3d"
 ]
@@ -95,16 +95,18 @@ class Frame(Record):
         if units == "centered-A":
             return point(np.asarray(coordinates, dtype=float))
         require(
-            units in ("voxel", "fraction"),
+            units in ("voxel", "fraction", "warp-fraction"),
             "expected a physical, voxel or fractional coordinate",
         )
         vec = np.asarray(coordinates, dtype=float)
-        if units == "fraction":
+        if units in ("fraction", "warp-fraction"):
             require(
                 ((vec >= 0) & (vec <= 1)).all(),
                 "fractional coordinates must lie in [0,1]",
             )
-            vec = vec * np.asarray(self.grid_crs)
+            # Warp's particle exporter interprets the endpoints as the
+            # first and last *sample*, not the edges of the field.
+            vec = vec * (np.asarray(self.grid_crs) - int(units == "warp-fraction"))
         return point(self.linear() @ vec + np.asarray(self.origin_A))
 
     def voxel(self, xyz_A: Point) -> Point:
@@ -213,6 +215,8 @@ class Image(Record):
     index: Size | None = None
     representation: Representation
     identity: Sha
+    weights: Name | None = None
+    visibility: tuple[bool, ...] | None = None
 
 
 class Particle(Record):
@@ -321,6 +325,11 @@ class Delta(Record):
     pose_from: s.Identity | None = None
 
 
+class Copy(Record):
+    parent: s.Identity
+    operator: Name
+
+
 class Selection(Record):
     format: Literal["wedge.particle-selection/1"] = "wedge.particle-selection/1"
     population: Name
@@ -328,6 +337,7 @@ class Selection(Record):
     ids: tuple[s.Identity, ...]
     inherited: dict[s.Identity, s.Identity]
     changes: dict[s.Identity, Delta] = {}
+    copies: dict[s.Identity, Copy] = {}
     excluded: tuple[Exclusion, ...] = ()
     reason: Name
 
@@ -344,7 +354,8 @@ class Selection(Record):
         require(
             keep == self.inherited.keys()
             and set(self.inherited.values()) <= set(self.parents)
-            and self.changes.keys() <= keep,
+            and self.changes.keys() <= keep
+            and self.copies.keys() <= keep,
             "unknown particle inheritance",
         )
         require(

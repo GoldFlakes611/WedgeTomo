@@ -81,6 +81,57 @@ def test_inspect_slice_layout_and_exclusive_output(tmp_path: Path):
 
 
 def test_fiducial_settings_exclude_ignored_patch_thickness():
-    assert prep.Fiducials(diameter_nm=10.0).model_dump() == {"diameter_nm": 10.0}
+    assert prep.Fiducials(diameter_nm=10.0).prealignment_bin == 8
     with pytest.raises(ValueError, match="thickness_nm"):
         prep.Fiducials.model_validate(dict(diameter_nm=10.0, thickness_nm=150.0))
+
+
+def test_stream_fiducial_stack_in_nominal_order(tmp_path):
+    from hashlib import sha256
+
+    frames = []
+    data = {}
+    for i, tilt in enumerate((22, -16, 0)):
+        name = f"view{i}.mrc"
+        image = np.arange(24, dtype="f4").reshape(4, 6) + i * 100
+        with mrcfile.new(tmp_path / name) as f:
+            f.set_data(image)
+            f.voxel_size = 1.35
+        frames.append(dict(MicrographName=name, TomoNominalStageTiltAngle=str(tilt)))
+        data[name] = image
+    folder = tmp_path / "batch"
+    hashes = prep._stack_fiducials(
+        tmp_path,
+        folder,
+        "test",
+        frames,
+        (6, 4),
+        1.35,
+        85.0,
+        prep.Fiducials(diameter_nm=10.0),
+        lambda: None,
+    )
+    assert (folder / "test.rawtlt").read_text().splitlines() == ["-16", "0", "22"]
+    assert list(hashes) == ["view1.mrc", "view2.mrc", "view0.mrc"]
+    with mrcfile.open(folder / "test.mrc") as m:
+        assert m.data.shape == (3, 4, 6)
+        assert float(m.voxel_size.x) == pytest.approx(1.35, abs=1e-6)
+        for a, name in zip(m.data, hashes, strict=True):
+            np.testing.assert_array_equal(a, data[name])
+            assert sha256(a.tobytes()).hexdigest() == hashes[name]
+    directive = (folder / "batchDirective.adoc").read_text()
+    assert (
+        "newstack.BinByFactor = 8" in directive and "copyarg.pixel = 0.135" in directive
+    )
+    with pytest.raises(ValueError, match="ambiguous"):
+        prep._stack_fiducials(
+            tmp_path,
+            folder,
+            "test",
+            frames + frames[:1],
+            (6, 4),
+            1.35,
+            85.0,
+            prep.Fiducials(diameter_nm=10.0),
+            lambda: None,
+        )

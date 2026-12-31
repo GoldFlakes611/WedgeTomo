@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Literal
 
+import mrcfile
 from pydantic import Field, JsonValue
 
 from . import (
+    pixelio,
     relion_ctf,
+    relion_etomo,
     relion_movie,
     relion_options,
     relion_star,
     sta_files,
+    sta_io,
     sta_jobs,
     sta_movies,
     sta_native,
@@ -321,6 +327,63 @@ class Fiducials(Record):
     """
 
     diameter_nm: Positive
+    prealignment_bin: Literal[2, 8] = 8
+
+
+def _stack_fiducials(
+    root: Path,
+    base: Path,
+    series: str,
+    rows: list[dict[str, str]],
+    shape: tuple[int, int],
+    pitch: float,
+    axis: float,
+    spec: Fiducials,
+    check: Callable[[], None],
+) -> dict[str, str]:
+    """Stream RELION's tilt-sorted stack into the private batchruntomo folder.
+
+    The C++ manager's full-field stack is a double-precision allocation
+    followed by a float32 write. The input images are already float32.
+    Write a single plane at a time with identical samples, then let the
+    manager join the completed IMOD solution with --only_do_unfinished.
+    """
+    views = sorted(rows, key=lambda r: float(r["TomoNominalStageTiltAngle"]))
+    names = [sta_files.relative(r["MicrographName"]) for r in views]
+    angles = [float(r["TomoNominalStageTiltAngle"]) for r in views]
+    require(len(set(names)) == len(set(angles)) == len(views), "ambiguous tilt stack")
+    base.mkdir(parents=True)
+    directive = relion_etomo.TEMPLATE.replace(
+        b"newstack.BinByFactor = 2",
+        f"newstack.BinByFactor = {spec.prealignment_bin}".encode(),
+    )
+    directive += (
+        f"setupset.copyarg.rotation = {axis:.9g}\n"
+        f"setupset.copyarg.pixel = {pitch / 10:.9g}\n"
+        f"setupset.copyarg.gold = {spec.diameter_nm:.9g}\n"
+    ).encode()
+    (base / "batchDirective.adoc").write_bytes(directive)
+    (base / (series + ".rawtlt")).write_text("".join(f"{v:.6g}\n" for v in angles))
+
+    def planes() -> Iterator[pixelio.Plane]:
+        for name in names:
+            check()
+            with (
+                sta_io.plane_read(root / name, check),
+                mrcfile.mmap(root / name, mode="r") as f,
+            ):
+                require(
+                    int(f.header.mode) == 2
+                    and relion_movie.within(float(f.voxel_size.x), pitch)
+                    and relion_movie.within(float(f.voxel_size.y), pitch),
+                    "invalid aligned input precision or sampling",
+                )
+                yield f.data
+
+    hashes = pixelio.write_stack(
+        base / (series + ".mrc"), shape, len(views), pitch, planes()
+    )
+    return dict(zip(names, hashes, strict=True))
 
 
 def _projection(
@@ -367,7 +430,6 @@ def _projection(
 def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
     import os
     import re
-    from dataclasses import replace
 
     from . import science as s
     from . import warp_etomo_env as etomo
@@ -383,6 +445,7 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             imod_fiducials=True,
             fiducial_diameter=spec.diameter_nm,
             batchtomo_exe="batchruntomo",
+            only_do_unfinished=True,
         ),
     )
     launch = sta_native.relion(native, delegates=("gs", "alignlog"))
@@ -400,7 +463,6 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             sha256=storage.digest(Path(directory) / "bin/etomo.jar"),
         ),
     )
-    launch = replace(launch, builds=launch.builds + extra)
     included = {e.name for e in state.acquisition.exposures} - state.excluded.keys()
     images = {
         "Motion/" + str(Path(k).with_suffix("")).replace(".", "_") + ".mrc"
@@ -412,24 +474,51 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
     )
     table = "Align/aligned_tilt_series.star"
     folder = "Align/external/" + state.series + "/"
+    args = (
+        "-DirectiveFile",
+        folder + "batchDirective.adoc",
+        "-CurrentLocation",
+        folder,
+        "-RootName",
+        state.series,
+        "-EndingStep",
+        "6",
+    )
+    direct = sta_native.Call(
+        s.Command(program="batchruntomo", arguments=args),
+        [str(batch), *args],
+        launch.env,
+        extra,
+    )
 
     def run(work: sta_files.Work) -> State:
         _base(work, state, images)
         env = etomo.environment(work.path / "etomo", runtime)
         for variable in ("LD_LIBRARY_PATH", "PATH"):
             env[variable] = env[variable] + os.pathsep + launch.env[variable]
-        work.command({**launch.env, **env})
         base = work.path / folder
-        if not (base / "log.txt").is_file():
-            raise ValueError("missing IMOD batch output")
-        log = (base / "log.txt").read_text(errors="replace")
+        _, _, inputs = sta_movies.tables(work.path, state.table, state.series)
+        check_views(inputs, state)
+        hashes = _stack_fiducials(
+            work.path,
+            base,
+            state.series,
+            inputs,
+            (shape[0], shape[1]),
+            state.pitch_A,
+            state.acquisition.calibration.axis_deg,
+            spec,
+            work.ctx.check,
+        )
+        native_env = {**launch.env, **env}
+        log = work.command(native_env)
+        (base / "log.txt").write_text(log)
         if not (
             "Completed dataset " + state.series + " through step 6" in log
             and "Batch run finished; no failures occurred" in log
             and "ABORT SET:" not in log
         ):
             # Preserve native failure diagnostics before the private tree is released.
-            work.ctx.append(log[-8000:].encode())
             for filename in (
                 "align.log",
                 "track.log",
@@ -440,6 +529,18 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
                 if path.is_file():
                     work.ctx.append(path.read_bytes()[-2000:])
             raise ValueError("IMOD batch stopped before alignment, see the attempt log")
+        require(
+            all(
+                (base / (state.series + ext)).is_file()
+                for ext in (".xf", ".tlt", ".edf")
+            ),
+            "missing IMOD solution for RELION continuation",
+        )
+        joined = work.command(native_env)
+        require(
+            "skipping all tomograms" in joined and "  * " + state.series not in joined,
+            "RELION did not reuse the IMOD solution",
+        )
         report = (base / "align.log").read_text(errors="replace")
         metrics = re.findall(
             r"Residual error mean and sd:\s+([0-9.eE+-]+)\s+([0-9.eE+-]+)", report
@@ -470,6 +571,7 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             )
             worst = max(worst, deviation)
             quality[movie(v, state)].update(
+                aligned_input_sha256=hashes[v["MicrographName"]],
                 xf=xf,
                 tilt_deg=float(tlt),
                 angle_offset_deg=offset,
@@ -513,12 +615,15 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
     return sta_native.step(
         {
             "accepted": len(images),
+            "stack_mode": "stream-float32",
+            "prealignment_bin": spec.prealignment_bin,
+            "diameter_nm": spec.diameter_nm,
             "axis_deg": state.acquisition.calibration.axis_deg,
             "blocked": state.tree.preview(root, [*references(state), *images]),
             "applied": list(state.history),
             "next": ["relion-reconstruct"],
         },
-        [launch],
+        [direct, launch],
         run,
         retained=128 * MIB,
         scratch=8 * 1024 * MIB,

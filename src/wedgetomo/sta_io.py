@@ -27,6 +27,24 @@ def bandwidth() -> int | None:
     return limit
 
 
+@contextmanager
+def plane_read(path: Path, check: Callable[[], None]) -> Iterator[None]:
+    """Pace stack construction using the same limit as source verification."""
+    rate = bandwidth()
+    size = path.stat().st_size
+    if not rate or size < MINIMUM:
+        yield
+        return
+    end = time.monotonic() + size / (rate * MIB)
+    yield
+    if hasattr(os, "posix_fadvise"):
+        with suppress(OSError), path.open("rb") as src:
+            os.posix_fadvise(src.fileno(), 0, size, os.POSIX_FADV_DONTNEED)
+    while (remaining := end - time.monotonic()) > 0:
+        time.sleep(min(0.5, remaining))
+        check()
+
+
 class Validation:
     """One attempt, including its commit. Never use this table across retries."""
 

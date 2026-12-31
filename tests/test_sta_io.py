@@ -54,3 +54,20 @@ def test_bounded_private_publication(tmp_path, monkeypatch):
         sta_io.bandwidth()
     with pytest.raises(ValueError, match="at least"):
         asset.file.locate(root, asset.name, verify=True)
+
+
+def test_stream_read_pacing_keeps_cancellation_responsive(tmp_path, monkeypatch):
+    file = tmp_path / "example"
+    file.write_bytes(b"1234")
+    monkeypatch.setattr(sta_io, "MINIMUM", 1)
+    monkeypatch.setattr(sta_io, "MIB", 1)
+    monkeypatch.setenv("WEDGE_STA_READ_MIB_S", "8")
+    now = [0.0]
+    calls = []
+    monkeypatch.setattr(sta_io.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        sta_io.time, "sleep", lambda dt: now.__setitem__(0, now[0] + dt)
+    )
+    with sta_io.plane_read(file, lambda: calls.append(True)):
+        now[0] = 0.2
+    assert calls == [True] and now[0] == 0.5

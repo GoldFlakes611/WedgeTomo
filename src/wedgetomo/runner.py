@@ -109,6 +109,10 @@ def finish(
         from . import gpu_lease
 
         gpu_lease.verify(directory(root, attempt), saved["gpu"]["board"]["uuid"])
+    if "sta_gpu" in saved:
+        from . import sta_reservation
+
+        sta_reservation.verify(directory(root, attempt), saved["sta_gpu"])
     if "work_owner" in saved and state != "succeeded":
         from . import job_workspace, transfer
 
@@ -166,6 +170,22 @@ def reconcile(root: Path, job: int) -> Record:
         try:
             with locked(lease, blocking=False), contextlib.ExitStack() as stack:
                 saved = json.loads(row["snapshot"])
+                if "sta_gpu" in saved:
+                    from . import device, gpu_lease, sta_reservation
+
+                    work = directory(root, attempt)
+                    process_guard.verify(work)
+                    try:
+                        group = stack.enter_context(
+                            sta_reservation.reserve(
+                                work, saved["sta_gpu"], 0, recover=True
+                            )
+                        )
+                        group.complete()
+                    except device.ERRORS as exc:
+                        raise gpu_lease.RecoveryPending(
+                            f"STA device cleanup pending: {exc}"
+                        ) from exc
                 if "gpu" in saved:
                     from . import device, gpu_lease
 
@@ -367,15 +387,35 @@ def _run(
             from .dispatch import admit
 
             admit(db, job, number, retry)
-    plan = _plan(root, c, attempt)
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
+        # Plan after a concurrent producer has published its per-particle
+        # index or released the incomplete private workspace.
+        if (
+            isinstance(c, Recipe)
+            and c.kind == "sta"
+            and c.parameters.get("operation") in ("relion-extract", "warp-extract")
+        ):
+            stack.enter_context(
+                locked(root / "runs" / "sta-extraction.lock", create=True)
+            )
+        plan = _plan(root, c, attempt)
         reservation = None
+        sta_group = None
         work_fd = None
         if c.kind == "sta":
             from . import sta_io
 
             stack.enter_context(sta_io.validation())
+            if "sta_gpu" in plan:
+                from . import capacity, sta_reservation
+
+                memory = (
+                    plan["work_budget"]["working"] + capacity.MIB - 1
+                ) // capacity.MIB
+                sta_group = stack.enter_context(
+                    sta_reservation.reserve(d, plan["sta_gpu"], memory)
+                )
         if c.kind in ("metadata-import", "intake"):
             from . import capacity, transfer
 
@@ -477,6 +517,14 @@ def _run(
                         "underfunded GPU reservation",
                     )
                     plan["local_queue"].update(gpus=1, vram_mib=reservation.vram_mib)
+                if sta_group is not None:
+                    require(
+                        queued["memory_mib"] >= sta_group.leases[0].memory_mib,
+                        "underfunded STA reservation",
+                    )
+                    plan["local_queue"].update(
+                        gpus=len(sta_group.leases), vram_mib=sta_group.binding.vram_mib
+                    )
                 db.execute(
                     "UPDATE local_queue SET state='started' WHERE ticket=?", (ticket,)
                 )
@@ -497,6 +545,7 @@ def _run(
             plan,
             time.monotonic() + c.resources.timeout_s,
             gpu=reservation,
+            sta_group=sta_group,
             work_fd=work_fd,
         )
         try:
@@ -517,6 +566,17 @@ def _run(
                     )
                 finally:
                     reservation.complete()
+            elif sta_group is not None:
+                try:
+                    sta_group.start()
+                    product = _execute(ctx, c)
+                    require(
+                        tuple(e["step"] for e in ctx.device_evidence)
+                        == sta_group.steps,
+                        "missing STA GPU activity",
+                    )
+                finally:
+                    sta_group.complete()
             else:
                 product = _execute(ctx, c)
             require(ctx.index == len(plan["commands"]), "missing native steps")

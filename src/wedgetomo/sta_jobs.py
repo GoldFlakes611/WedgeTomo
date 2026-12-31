@@ -99,6 +99,22 @@ def inspect(root: Path, revision: str, series: str | None = None) -> s.Analysis:
 
 
 def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
+    if req.operation == "relion-extract":
+        from . import sta_extraction
+
+        return sta_extraction.prepare(root, c, req)
+    if req.operation == "relion-result":
+        from . import sta_import
+
+        return sta_import.prepare(root, c, req)
+    if req.operation == "spheres":
+        from . import sta_spheres
+
+        return sta_spheres.prepare(root, c, req)
+    if req.operation in ("denoise-train", "denoise-predict"):
+        from . import sta_denoise
+
+        return sta_denoise.prepare(root, c, req)
     if req.operation in ("map-import", "map-prepare"):
         from . import sta_assets
 
@@ -159,6 +175,11 @@ def plan(root: Path, c: Recipe, *, preview_only: bool = False) -> Document:
         "commands": list(step.commands),
         "outputs": [[] for _ in step.commands],
         "sta_workspace": True,
+        **(
+            {"sta_gpu": step.preview["accelerator"]}
+            if step.preview.get("accelerator")
+            else {}
+        ),
         "validation_mib_s": sta_io.bandwidth(),
         "software": {"wedgetomo": __version__, **step.software},
         "inherited": inherited,

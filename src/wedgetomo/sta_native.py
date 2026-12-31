@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
@@ -27,6 +28,9 @@ from .execution import Execution
 from .geometry import require
 from .measured import Record
 from .storage import Record as Document
+
+if TYPE_CHECKING:
+    from . import sta_activity
 
 RELION = "5.1.1 e7823d2"
 WARP = "2.0.0dev41 9984e1e"
@@ -111,6 +115,7 @@ class Call:
     argv: list[str]
     env: dict[str, str]
     builds: tuple[s.Build, ...]
+    acceleration: sta_activity.Route | None = None
 
     def run(self, work: sta_files.Work) -> str:
         require(
@@ -183,9 +188,12 @@ def manager(tool: str, values: dict[str, JsonValue]) -> s.Command:
 
 
 def command(tool: str, *, mpi: bool = False, **values: JsonValue) -> s.Command:
-    opts = sta_options.Options(tool=tool, mpi=mpi, values=values)
+    return native_arguments(sta_options.Options(tool=tool, mpi=mpi, values=values))
+
+
+def native_arguments(opts: sta_options.Options) -> s.Command:
     return s.Command(
-        program=sta_options.executable(tool, mpi), arguments=opts.arguments()
+        program=sta_options.executable(opts.tool, opts.mpi), arguments=opts.arguments()
     )
 
 
@@ -198,31 +206,74 @@ def step(
     scratch: int = 64 * MIB,
     memory: int = 256 * MIB,
     effective: tuple[s.Setting, ...] = (),
+    threads: int = 1,
 ) -> sta_jobs.Step:
+    from . import sta_activity
+
+    accelerator = sta_activity.plan(
+        {i: c.acceleration for i, c in enumerate(calls, 1) if c.acceleration}
+    )
     builds = {build.name: build for call in calls for build in call.builds}
     commands = tuple(call.command for call in calls)
 
     def run(ctx: Execution) -> sta_jobs.Result:
         work = sta_files.Work(ctx)
         value = execute(work)
+        resources = [s.Setting(name="threads", value=threads)]
+        if accelerator:
+            require(hasattr(value, "tree"), "missing GPU evidence bindings")
+            for event in ctx.device_evidence:
+                number = str(event["step"])
+                folder = work.path / ".activity" / number
+                summary = folder / "summary.json"
+                summary.write_text(storage.encode(event) + "\n")
+                for file in [summary, *sorted(folder.glob("*.cuda.gz"))]:
+                    work.collect(
+                        f"Activity/{work.revision}/{number}/{file.name}",
+                        "diagnostic",
+                        path=file,
+                    )
+                resources.extend(
+                    [
+                        s.Setting(
+                            name="gpu_devices_" + number,
+                            value=tuple(event["peak_board_bytes"]),
+                        ),
+                        s.Setting(
+                            name="gpu_peak_board_" + number,
+                            value=tuple(event["peak_board_bytes"].values()),
+                            unit="B",
+                        ),
+                        s.Setting(
+                            name="gpu_wall_" + number, value=event["wall_s"], unit="s"
+                        ),
+                    ]
+                )
+            value = value.model_copy(update={"tree": work.tree})
         return sta_jobs.Result(
             value,
             work.output,
             tuple(builds.values()),
             commands,
             effective,
-            (s.Setting(name="threads", value=1),),
+            tuple(resources),
             commands[-1].program if commands else "wedgetomo",
         )
 
     return sta_jobs.Step(
         {
             **preview,
+            **({"accelerator": accelerator} if accelerator else {}),
             "commands": [c.model_dump(mode="json") for c in commands],
             "builds": [b.model_dump(mode="json") for b in builds.values()],
         },
         run,
-        job_budget.Cost(retained, scratch, 64 * MIB, memory),
+        job_budget.Cost(
+            retained + (128 * MIB if accelerator else 0),
+            scratch + (MIB * 1024 if accelerator else 0),
+            64 * MIB,
+            memory,
+        ),
         commands=tuple(c.argv for c in calls),
         software={k: str(b.sha256) for k, b in builds.items()},
     )

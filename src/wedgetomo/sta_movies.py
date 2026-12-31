@@ -447,16 +447,24 @@ def motion(root: Path, state: State, req: AnalysisRequest) -> sta_jobs.Step:
             ]
             if cfg.grouping_for_ps:
                 planes.append(("CtfPowerSpectrum", "_PS", "power"))
+            flat_products: list[JsonValue] = []
             for key, suffix, kind in planes:
                 image = stem + suffix + ".mrc"
                 relion_movie.check(view, **{key: image})
-                relion_movie.image(
+                _, flat = relion_movie.inspect_image(
                     work.path,
                     image,
                     (ps, ps) if kind == "power" else output,
                     spectrum_A if kind == "power" else pitch,
                 )
+                if flat:
+                    flat_products.append(kind)
                 work.collect(image, kind)
+            if flat_products:
+                # A grid bar can obscure a real exposure. Keep its dose and
+                # diagnostics, but never use an empty split in reconstruction.
+                quality[e.name]["flat_products"] = flat_products
+                quality[e.name]["exclusion_required"] = True
         for text in (table, name):
             work.collect(text, "table")
         if (work.path / "Motion/logfile.pdf").is_file():

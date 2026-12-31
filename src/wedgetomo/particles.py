@@ -317,6 +317,7 @@ class Exclusion(Record):
 class Delta(Record):
     """Changed fields only. All other fields resolve by UID in the pinned parent."""
 
+    xyz_A: Point | None = None
     pose: Pose | None = None
     class_id: Size | None = None
     half: Half | None = None

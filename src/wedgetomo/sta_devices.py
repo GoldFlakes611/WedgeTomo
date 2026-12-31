@@ -230,6 +230,13 @@ def launcher(
             "GPU execution requires a device assignment",
         )
     call = sta_native.relion(command)
+    if binding:
+        from . import sta_activity
+
+        worker = sta_activity.target(
+            command.program, sta_native.executable(command.program)[0]
+        )
+        call = replace(call, acceleration=sta_activity.Route(binding, (worker,)))
     env = {
         **call.env,
         "OMP_THREAD_LIMIT": str(threads),

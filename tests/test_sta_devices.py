@@ -134,3 +134,109 @@ def test_unsupported_assignments_rejected_before_launch(recording):
     (recording / "mpiexec").unlink()
     with pytest.raises(ValueError, match="missing native executable"):
         gpu.launcher(command(result), 3, 2, result)
+
+
+def test_cancelled_recording_group_releases_both_simulated_devices(
+    recording, monkeypatch
+):
+    """An isolated fixture with no driver, no activity claims and a real job cancel."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from wedgetomo import (
+        device,
+        gpu_lease,
+        jobs,
+        process_guard,
+        runner,
+        selections,
+        sta_activity,
+        sta_jobs,
+        sta_reservation,
+        storage,
+    )
+
+    project = recording / "project"
+    storage.initialize(project, "two devices")
+    marker = recording / "worker-entered"
+    worker = recording / "relion_refine_mpi"
+    worker.write_text(
+        f"#!{sys.executable}\nfrom pathlib import Path\nimport time\nPath({str(marker)!r}).touch()\ntime.sleep(45)\n"
+    )
+
+    class Simulation:
+        def __init__(self, board, index, binding):
+            self.device = device.Device(
+                board.uuid,
+                board.name,
+                board.driver,
+                board.total_mib * device.MIB,
+                binding.visible,
+                None,
+                board.index,
+                index,
+            )
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def identity(self):
+            return self.device
+
+        def sample(self):
+            return device.Usage(
+                time.time_ns(), 7 * 1024**3, 1024**3, {}, 6 * 1024**3, 0.0
+            )
+
+    monkeypatch.setattr(gpu_lease, "_home", lambda: recording / "test-only-locks")
+    monkeypatch.setattr(sta_reservation, "Observer", Simulation)
+    monkeypatch.setattr(
+        sta_activity, "profiler", lambda: recording / "unused-CPU-control"
+    )
+    physical = boards(2)
+    assignment = gpu.resolve(gpu.Request(), physical, refinement=mode())
+    call = gpu.launcher(command(assignment), 3, 2, assignment)
+
+    def fixture(root, c, req):
+        def perform(work):
+            call.run(work)
+            raise AssertionError("recording group should be cancelled")
+
+        return sta_native.step({}, [call], perform)
+
+    monkeypatch.setattr(sta_jobs, "_prepare", fixture)
+    config = sta_jobs.request(
+        "relion-extract",
+        "test",
+        {},
+        selections.Edit(reason="bounded cancellation"),
+        timeout_s=80,
+    )
+    job = sta_jobs.submit(project, config, save=True)["job"]
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        task = executor.submit(runner.run, project, job)
+        deadline = time.monotonic() + 15
+        while not marker.exists() and not task.done() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if task.done():
+            pytest.fail(str(task.result()))
+        try:
+            assert marker.is_file()
+            for board in physical:
+                with pytest.raises(gpu_lease.Busy):
+                    gpu_lease._available(board.uuid)
+        finally:
+            jobs.cancel(project, job)
+        result = task.result(timeout=35)
+    assert result["state"] == "cancelled"
+    work = runner.directory(project, result["attempt"])
+    events = process_guard.verify(work)
+    assert any(ev["event"] == "stop" for ev in events)
+    assert any(ev["event"] == "verified" and ev["empty"] for ev in events)
+    assert not (work / "sta-work").exists()
+    for board in physical:
+        gpu_lease._available(board.uuid)
+    assert not list((recording / "test-only-locks").glob("*.pending"))

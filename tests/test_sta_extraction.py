@@ -1,0 +1,452 @@
+"""Generate from known coordinates, no WedgeTomo processing dependency."""
+
+import math
+import os
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import mrcfile
+import numpy as np
+import pytest
+
+from wedgetomo import particles as particle
+from wedgetomo import (
+    selections,
+    sta_builds,
+    sta_files,
+    sta_import,
+    sta_jobs,
+    sta_particles,
+    sta_pixels,
+    sta_relion,
+    storage,
+)
+
+points = [
+    (-19, 10, 4),
+    (13, -16, -6),
+    (10, 15, 9),
+    (-14, -14, 0),
+    (40, 0, 0),
+    (0, 36, 0),
+]
+tilts = range(-60, 61, 15)
+
+
+def table(name, rows):
+    cols = list(rows[0])
+    assert all(list(i) == cols for i in rows)
+    return (
+        "data_"
+        + name
+        + "\n\nloop_\n"
+        + "".join("_rln" + k + " #" + str(i + 1) + "\n" for i, k in enumerate(cols))
+        + "".join(" ".join(str(v) for v in r.values()) + "\n" for r in rows)
+        + "\n"
+    )
+
+
+def project(x, y, z, degree):
+    a = math.radians(degree)
+    return 48 + x * math.cos(a) + z * math.sin(a), 48 + y
+
+
+def seen(r):
+    return [int(all(12 < x < 84 for x in project(*r, t))) for t in tilts]
+
+
+def create(root):
+    optics = dict(
+        OpticsGroupName="group1",
+        OpticsGroup=1,
+        Voltage=300,
+        SphericalAberration=2.7,
+        AmplitudeContrast=0.1,
+        TomoTiltSeriesPixelSize=3,
+    )
+    (root / "global.star").write_text(
+        table(
+            "global",
+            [
+                dict(
+                    TomoName="A",
+                    TomoTiltSeriesStarFile="views.star",
+                    TomoSizeX=96,
+                    TomoSizeY=96,
+                    TomoSizeZ=64,
+                    TomoTomogramBinning=1,
+                    TomoHand=-1,
+                    TomoImportFractionalDose=2,
+                    **optics,
+                )
+            ],
+        )
+    )
+    frames = []
+    yy, xx = np.indices((96, 96))
+    for i, angle in enumerate(tilts):
+        k = [8, 6, 4, 2, 0, 1, 3, 5, 7][i]
+        path = f"frame{i}.mrc"
+        frame = np.cos((3 * xx + yy * 5) / 6 + i) * 0.02
+        for p in points:
+            for delta, amp, width in [
+                ((0, 0, 0), -1.0, 2.1),
+                ((4, 2, -1), -0.6, 1.1),
+                ((-2, -3, 3), -0.75, 1.45),
+            ]:
+                x, y = project(*(u + v for u, v in zip(p, delta, strict=True)), angle)
+                frame += amp * np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * width**2))
+        with mrcfile.new(root / path) as f:
+            f.set_data(frame.astype("<f4"))
+            f.voxel_size = 3
+            f.header.label[:] = b""
+            f.header.nlabl = 0
+        frames.append(
+            dict(
+                MicrographName=path,
+                MicrographPreExposure=2 * k,
+                TomoNominalStageTiltAngle=angle,
+                TomoNominalTiltAxisAngle=0,
+                TomoNominalDefocus=-1.5,
+                DefocusU=14500 + 100 * k,
+                DefocusV=14500 + 100 * k,
+                DefocusAngle=15,
+                PhaseShift=0,
+                TomoXTilt=0,
+                TomoYTilt=angle,
+                TomoZRot=0,
+                TomoXShiftAngst=0,
+                TomoYShiftAngst=0,
+                OpticsGroup=1,
+            )
+        )
+    (root / "views.star").write_text(table("A", frames))
+    rows = [
+        dict(
+            TomoName="A",
+            TomoParticleName=f"A/p{i}",
+            OpticsGroup=1,
+            RandomSubset=1 + i % 2,
+            CenteredCoordinateXAngst=3 * x,
+            CenteredCoordinateYAngst=3 * y,
+            CenteredCoordinateZAngst=3 * z,
+            OriginXAngst=0,
+            OriginYAngst=0,
+            OriginZAngst=0,
+            AngleRot=0,
+            AngleTilt=0,
+            AnglePsi=0,
+            TomoSubtomogramRot=0,
+            TomoSubtomogramTilt=0,
+            TomoSubtomogramPsi=0,
+        )
+        for i, (x, y, z) in enumerate(points)
+    ]
+    (root / "particles.star").write_text(
+        "data_general\n\n_rlnTomoSubTomosAre2DStacks 0\n\n"
+        + table("optics", [optics])
+        + table("particles", rows)
+    )
+    (root / "set.star").write_text(
+        "data_\n\n_rlnTomoParticlesFile particles.star\n_rlnTomoTomogramsFile global.star\n\n"
+    )
+
+
+def run(root, stack):
+    out = "flat" if stack else "vol"
+    exe = Path(os.environ["WEDGE_STA_RELION"]) / "relion_tomo_subtomo"
+    args = [
+        str(exe),
+        "--i",
+        "set.star",
+        "--o",
+        out + "/",
+        "--b",
+        "32",
+        "--crop",
+        "24",
+        "--bin",
+        "1",
+        "--min_frames",
+        "2",
+        "--j",
+        "1",
+    ]
+    if stack:
+        args.append("--stack2d")
+    print(args, flush=True)
+    subprocess.run(
+        args,
+        cwd=root,
+        check=True,
+        env=dict(os.environ, LD_LIBRARY_PATH=os.environ["WEDGE_STA_RELION_LIB"]),
+    )
+    return root / out
+
+
+def submit(project, recipe):
+    reply = sta_jobs.submit(project, recipe)
+    assert reply["state"] == "succeeded", reply["detail"]
+    return reply["revision"]
+
+
+def selected(root, entry="set.star", **extra):
+    spec = sta_import.Import(
+        directory=str(root),
+        entry=entry,
+        source="session-1",
+        population="unit",
+        kind="optimisation-set",
+        history=("global motion", "per-tilt CTF estimation", "rigid alignment"),
+        **extra,
+    )
+    return sta_jobs.request("relion-result", "A", {}, spec)
+
+
+def extract(revision, settings, picks=None):
+    return sta_jobs.request(
+        "relion-extract",
+        "A",
+        {"series": revision, **({"particles": picks} if picks else {})},
+        settings,
+    )
+
+
+def control(temp):
+    source = temp / "inputs"
+    source.mkdir()
+    create(source)
+    project = temp / "project"
+    storage.initialize(project, "small")
+    return source, project
+
+
+def compare(first, second):
+    with mrcfile.open(first) as actual, mrcfile.open(second) as reference:
+        a, b = actual.data.astype(float), reference.data.astype(float)
+        assert a.shape == b.shape
+        assert np.isfinite(a).all()
+        scaled = np.max(np.abs(a - b)) / max(1.0, np.max(np.abs(b)))
+        relative = np.linalg.norm(a - b) / np.linalg.norm(b)
+        print(
+            second.name, "shape", a.shape, "scaled max", scaled, "relative L2", relative
+        )
+        assert scaled <= 2e-5
+        assert relative <= 1e-5
+        assert np.allclose(
+            [float(actual.voxel_size[k]) for k in "xyz"],
+            [float(reference.voxel_size[k]) for k in "xyz"],
+            atol=1.0e-6,
+            rtol=0,
+        )
+
+
+def preview(project, recipe):
+    return sta_jobs.preview(project, recipe)["product"]["metadata"]["preview"]
+
+
+def test_selected_import_metadata_links_and_reordering(tmp_path):
+    source, project = control(tmp_path)
+    path = source / "particles.star"
+    text = path.read_text().replace(
+        "_rlnTomoSubtomogramPsi #16", "_rlnTomoSubtomogramPsi #16\n_rlnLabCustom #17"
+    )
+    lines = [
+        a + " 'two words'" if a.startswith("A A/") else a for a in text.splitlines()
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    (source / "set.star").write_text(
+        (source / "set.star").read_text()
+        + "_rlnTomoReferenceMaskFile missing-mask.mrc\n"
+    )
+    (source / "frame3.mrc").rename(source / "other.mrc")
+    before = {p: storage.digest(p) for p in source.iterdir()}
+    recipe = selected(source)
+    flags = preview(project, recipe)
+    assert flags["optional"] == {"missing-mask.mrc": "mask"}
+    assert flags["required_for_processing"] == {"frame3.mrc": "view"}
+    first = submit(project, recipe)
+    assert "relion-extract" not in sta_relion.load(project, first).next_operations
+    one = sta_particles.load(project, first)
+    assert all(
+        o.observation.native["LabCustom"] == "two words" for o in one.sources.values()
+    )
+    assert {p: storage.digest(p) for p in source.iterdir()} == before
+    indexes = [i for i, line in enumerate(lines) if line.startswith("A A/")]
+    assert len(indexes) == len(points)
+    for i, row in zip(indexes, [lines[j] for j in reversed(indexes)], strict=True):
+        lines[i] = row
+    path.write_text("\n".join(lines) + "\n")
+    fixed = selected(source, relink={"frame3.mrc": str(source / "other.mrc")})
+    second = submit(project, fixed)
+    two = sta_particles.load(project, second)
+    assert list(two.rows) == list(reversed(one.rows)) and two.rows == one.rows
+    assert "relion-extract" in sta_relion.load(project, second).next_operations
+    bad = tmp_path / "invalid"
+    bad.mkdir()
+    create(bad)
+    m = bad / "particles.star"
+    raw = m.read_text()
+    m.write_text(raw.replace("group1 1 300 2.7 0.1 3", "group1 1 300 2.7 0.1 5"))
+    with pytest.raises(ValueError, match="PixelSize"):
+        preview(project, selected(bad))
+    m.write_text(raw.replace("_rlnCenteredCoordinateXAngst", "_rlnCoordinateX"))
+    with pytest.raises(ValueError, match="vector|ambiguous"):
+        preview(project, selected(bad))
+    assert (
+        storage.digest(
+            sta_files.tree(project, first)
+            .need("particles.star")
+            .locate(project, "particles.star")
+        )
+        == before[path]
+    )
+
+
+def test_trajectory_and_effective_settings():
+    from wedgetomo import sta_extraction
+
+    for angles in ((-42.0, 83.0, 52.0), (14.0, 0.0, -92.0), (92.0, 180.0, 0.0)):
+        matrix = particle.rotation(angles)
+        mapped = sta_extraction._eulers(matrix)
+        np.testing.assert_allclose(particle.rotation(mapped), matrix, rtol=0, atol=1e-7)
+
+    def spec(rep, cutoff):
+        return sta_pixels.Extract(
+            representation=rep,
+            box=32,
+            crop=24,
+            binning=1.0,
+            options={"cutoff_fract": cutoff},
+        )
+
+    assert (
+        spec("relion-stack2d", 0.3).effective()
+        == spec("relion-stack2d", 0.001).effective()
+    )
+    assert (
+        spec("relion-pseudo3d", 0.3).effective()
+        != spec("relion-pseudo3d", 0.001).effective()
+    )
+    with pytest.raises(ValueError, match="even"):
+        sta_pixels.Extract(
+            representation="relion-pseudo3d", box=33, crop=24, binning=1.0
+        )
+
+
+native = pytest.mark.skipif(
+    os.environ.get("WEDGE_INTEGRATION") != "1", reason="pinned RELION native extraction"
+)
+
+
+@native
+@pytest.mark.integration
+@pytest.mark.parametrize("flat", [True, False])
+def test_native_paired_pixels_and_reuse(tmp_path, flat):
+    source, project = control(tmp_path)
+    direct = run(source, flat)
+    first = submit(project, selected(source))
+    rep = "relion-stack2d" if flat else "relion-pseudo3d"
+    spec = sta_pixels.Extract(
+        representation=rep, box=32, crop=24, binning=1.0, min_frames=2
+    )
+    recipe = extract(first, spec)
+    predicted = preview(project, recipe)
+    assert predicted["accepted"] == 5 and len(predicted["excluded"]) == 1
+    assert predicted["reuse"]["write"] == 5 and len(predicted["commands"]) == 1
+    branch = submit(project, recipe)
+    original = sta_relion.load(project, branch)
+    assert original.representation == rep
+    base = sta_particles.load(project, first)
+    found = sta_particles.load(project, branch)
+    assert list(found.rows) == list(base.rows)[:5]
+    assert set(original.entries) == set(found.rows)
+    for k, uid in enumerate(found.rows):
+        record = original.entries[uid]
+        assert record.native_id == f"A/p{k}"
+        assert found.rows[uid].half == 1 + k % 2
+        assert tuple(map(int, record.visible)) == tuple(seen(points[k]))
+        for name in record.names():
+            compare(
+                original.tree.need(name).locate(project, name),
+                direct / "Subtomograms" / "A" / Path(name).name,
+            )
+    assert len(original.particles.selection.excluded) == 1
+    print(rep, "native pixels, weights, membership and visibility pass", original.reuse)
+    moved = tmp_path / "moved"
+    shutil.move(project, moved)
+    pair = (list(found.rows)[3], list(found.rows)[0])
+    edit = selections.Edit(reason="reorder", ids=pair, labels={pair[0]: 3})
+    chosen = submit(moved, sta_jobs.request("select", "A", {"selected": branch}, edit))
+    reused = extract(first, spec, chosen)
+    plan = preview(moved, reused)
+    assert not plan["commands"] and plan["reuse"]["incremental_image_bytes"] == 0
+    second = submit(moved, reused)
+    after = sta_relion.load(moved, second)
+    assert list(sta_particles.load(moved, second).rows) == list(pair)
+    assert set(after.entries) == set(pair)
+    assert plan["partial_fields_kept_in_project"] == ["ClassNumber"]
+    assert all("ClassNumber" not in x.row for x in after.entries.values())
+    revised = sta_particles.load(moved, second)
+    assert [r.class_id for r in revised.rows.values()] == [3, None]
+    assert after.reuse["incremental_image_bytes"] == 0
+    assert (
+        sta_particles.load(moved, second).rows[pair[0]].image
+        == found.rows[pair[0]].image
+    )
+    store = tmp_path / "export"
+    sta_files.export(moved, second, store)
+    for row in after.entries.values():
+        for name in row.names():
+            assert storage.digest(store / name) == original.tree.need(name).sha256
+    changed = spec.model_copy(update={"box": 40})
+    assert preview(moved, extract(first, changed, chosen))["reuse"]["write"] == 2
+    # Reuse after import requires evidence of the extractor and settings.
+    linked = selected(
+        source,
+        (direct / "optimisation_set.star").relative_to(source).as_posix(),
+        extraction=spec,
+        producer_sha256=sta_builds.PINNED["relion_tomo_subtomo"],
+    )
+    imported = submit(moved, linked)
+    assert preview(moved, extract(imported, spec))["reuse"]["shared"] == 5
+    damaged = Path(
+        direct
+        / "Subtomograms"
+        / "A"
+        / ("p0_stack2d.mrcs" if flat else "p0_weights.mrc")
+    )
+    damaged.write_bytes(damaged.read_bytes()[:-4])
+    check = preview(moved, extract(imported, spec))
+    assert check["reuse"]["write"] == 1 and check["reuse"]["shared"] == 4
+    repaired = submit(moved, extract(imported, spec))
+    assert sta_relion.load(moved, repaired).reuse["write"] == 1
+    assert sta_relion.load(moved, branch) == original
+
+
+@native
+@pytest.mark.integration
+def test_simultaneous_identical_extraction(tmp_path):
+    source, project = control(tmp_path)
+    inputs = submit(project, selected(source))
+    recipe = extract(
+        inputs,
+        sta_pixels.Extract(
+            representation="relion-stack2d", box=32, crop=24, binning=1.0, min_frames=2
+        ),
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        revs = list(pool.map(lambda _: submit(project, recipe), range(2)))
+    datasets = [sta_relion.load(project, x) for x in revs]
+    assert sorted(d.reuse["write"] for d in datasets) == [0, 5]
+    assert (
+        len(
+            {
+                next(iter(sta_particles.load(project, x).rows.values())).image.revision
+                for x in revs
+            }
+        )
+        == 1
+    )

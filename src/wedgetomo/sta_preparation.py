@@ -241,6 +241,11 @@ class Review(Record):
 
 def _select(root: Path, state: State, spec: Review) -> sta_jobs.Step:
     remaining = state.acquisition.by_movie().keys() - spec.excluded.keys()
+    flat = sorted(n for n in remaining if state.quality[n].get("exclusion_required"))
+    require(
+        not flat,
+        f"exclude tilts with empty motion products before alignment: {', '.join(flat)}",
+    )
     require(
         len(remaining) >= 3 and spec.excluded.keys() <= state.quality.keys(),
         "choose three or more included tilts and name only original movies",

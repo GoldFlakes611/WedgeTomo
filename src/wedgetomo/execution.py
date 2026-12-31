@@ -22,8 +22,11 @@ from .science import Member, Missing, Pin, Resource, Source
 from .storage import Record, digest, encode, one, regular, transaction, verified
 
 if TYPE_CHECKING:
+    from . import sta_reservation
     from .gpu_lease import Lease
+    from .gpu_run import Capture as DeviceCapture
     from .pixelio import GeneratedStack
+    from .sta_activity import Capture as ActivityCapture
 
 
 def probe_plan(config: Config, attempt: str) -> Record:
@@ -87,6 +90,7 @@ class Execution:
     captured: bytearray = field(default_factory=bytearray)
     validated_output: str | None = None
     gpu: "Lease | None" = None
+    sta_group: "sta_reservation.Reservation|None" = None
     device_evidence: list[Record] = field(default_factory=list)
     expected: dict[str, "str | GeneratedStack"] = field(default_factory=dict)
     work_fd: int | None = None
@@ -246,7 +250,7 @@ class Execution:
                     WEDGE_STA_WORK="1",
                 )
                 self.check_receipts()
-            capture = None
+            capture: DeviceCapture | ActivityCapture | None = None
             descriptors: tuple[int, ...] = (self.lease,)
             if self.work_fd is not None:
                 descriptors = (*descriptors, self.work_fd)
@@ -267,6 +271,20 @@ class Execution:
                 descriptors = (*descriptors, self.gpu.fd)
                 self.check()
                 self.check_receipts()
+            if self.sta_group and self.index in self.sta_group.steps:
+                from . import sta_activity
+
+                require(
+                    native_env
+                    and env["CUDA_VISIBLE_DEVICES"] == self.sta_group.binding.visible,
+                    "STA device allocation changed",
+                )
+                capture = sta_activity.Capture(
+                    self.sta_group, self.index, self.plan["sta_gpu"]
+                )
+                env.update(capture.begin(argv))
+                descriptors = (*descriptors, *self.sta_group.descriptors)
+                self.check()
             with (stdin or Path(os.devnull)).open("rb") as inp:
                 proc = subprocess.Popen(
                     [

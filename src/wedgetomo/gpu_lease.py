@@ -209,11 +209,13 @@ class Lease:
             pending.unlink()
             sync_dir(pending.parent)
 
-    def _drain(self, events: list[process_guard.Event]) -> list[device.Usage]:
+    def _drain(
+        self, events: list[process_guard.Event], *, assignment: str | None = None
+    ) -> list[device.Usage]:
         require(self.monitor.identity() == self.board, "GPU changed during cleanup")
         require(
             all(
-                r.get("device") == self.board.uuid
+                r.get("device") == (assignment or self.board.uuid)
                 for r in events
                 if r["event"] == "starting"
             ),

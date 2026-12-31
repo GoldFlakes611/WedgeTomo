@@ -18,7 +18,7 @@ from wedgetomo import (
 )
 
 
-def acquisition(tmp_path, *, large=False):
+def acquisition(tmp_path, *, large=False, blank=False):
     source = tmp_path / "raw"
     source.mkdir()
 
@@ -29,7 +29,7 @@ def acquisition(tmp_path, *, large=False):
     text = (
         "PixelSpacing = 8.0\nImageFile = TS_1.mrc\nImageSize = 32 32\nDataMode = 1\n\n"
     )
-    for k, number in enumerate([1, 2, 0]):
+    for k, number in enumerate([1, 2, 0, 3] if blank else [1, 2, 0]):
         path = source / f"TS_1_{number:03d}.mrc"
         with mrcfile.new(path) as out:
             rng = np.random.default_rng(k)
@@ -37,6 +37,8 @@ def acquisition(tmp_path, *, large=False):
             sample = rng.normal(0, 1, (4, *shape))
             if large:
                 sample += rng.normal(0, 2, shape)
+            if blank and number == 1:
+                sample[1::2] = 0
             out.set_data(sample.astype("f4"))
             out.voxel_size = 0.675 if large else 2.0
         movies.append(link(path))
@@ -149,7 +151,8 @@ def test_frequency_crop_does_not_change_image_pitch():
 @pytest.mark.skipif(
     os.environ.get("WEDGE_INTEGRATION") != "1", reason="real movie correction"
 )
-def test_motion_spectrum_ctf_chain(tmp_path):
+@pytest.mark.parametrize("blank", [False, True])
+def test_motion_spectrum_ctf_chain(tmp_path, blank):
     from wedgetomo import sta_preparation as prep
 
     root = tmp_path / "project"
@@ -163,7 +166,7 @@ def test_motion_spectrum_ctf_chain(tmp_path):
         assert result["state"] == "succeeded", result["detail"]
         return result["revision"]
 
-    imported = perform("relion-import", acquisition(tmp_path, large=True))
+    imported = perform("relion-import", acquisition(tmp_path, large=True, blank=blank))
     cfg = relion_motion.Options(
         bin_factor=2, even_odd_split=True, grouping_for_ps=2, ps_size=256
     )
@@ -176,6 +179,34 @@ def test_motion_spectrum_ctf_chain(tmp_path):
             root, sta_jobs.request("relion-motion", "TS_1", {"series": corrected}, cfg)
         )
     fitted = perform("relion-ctf", prep.Ctf(Box=256), corrected)
+    if blank:
+        key = "frames/TS_1_001.mrc"
+        # RELION splits by zero-based frame index. Frames 1 and 3 were blank.
+        assert state["quality"][key]["flat_products"] == ["odd"]
+        with pytest.raises(ValueError, match="empty motion products"):
+            sta_jobs.preview(
+                root,
+                sta_jobs.request(
+                    "tilt-selection",
+                    "TS_1",
+                    {"series": fitted},
+                    prep.Review(reason="all", excluded={}),
+                ),
+            )
+        reviewed = perform(
+            "tilt-selection",
+            prep.Review(reason="inspect splits", excluded={key: "flat odd split"}),
+            fitted,
+        )
+        data = sta_jobs.inspect(root, reviewed).result
+        assert [r["prior_e_A2"] for r in data["acquisition"]["exposures"]] == [
+            0,
+            3,
+            6,
+            9,
+        ]
+        assert data["excluded"] == {key: "flat odd split"}
+        return
     removed = "frames/TS_1_000.mrc"
     select = sta_jobs.request(
         "tilt-selection",
@@ -193,3 +224,20 @@ def test_motion_spectrum_ctf_chain(tmp_path):
     result = sta_jobs.inspect(root, selected).result
     assert result["history"][-3:] == ["motion", "ctf-estimate", "selection"]
     assert len(result["quality"]) == 3
+
+
+def test_flat_split_is_review_only(tmp_path):
+    from wedgetomo import relion_movie
+
+    name = "empty_EVN.mrc"
+    with mrcfile.new(tmp_path / name) as image:
+        image.set_data(np.zeros((16, 12), dtype="f4"))
+        image.voxel_size = 1.35
+    _, flat = relion_movie.inspect_image(tmp_path, name, (12, 16), 1.35)
+    assert flat
+    with pytest.raises(ValueError, match="flat RELION image"):
+        relion_movie.image(tmp_path, name, (12, 16), 1.35)
+    with mrcfile.open(tmp_path / name, mode="r+") as image:
+        image.data[0, 0] = np.inf
+    with pytest.raises(ValueError, match="nonfinite"):
+        relion_movie.inspect_image(tmp_path, name, (12, 16), 1.35)

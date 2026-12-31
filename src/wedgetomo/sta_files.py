@@ -194,6 +194,17 @@ def register(
         require(not ctx.sta_external, "missing external input records")
         return
     view = Tree.model_validate_json(storage.encode(result["tree"]))
+    entries = result.get("entries")
+    if isinstance(entries, dict):
+        for pid, record in entries.items():
+            if isinstance(record, dict) and record.get("fingerprint"):
+                require(
+                    record["particle"] == pid, "image index conflicts with particle"
+                )
+                db.execute(
+                    "INSERT INTO sta_extractions VALUES(?,?,?)",
+                    (record["fingerprint"], revision, pid),
+                )
     managed = set()
     registered = set()
     for name, ref in view.files.items():

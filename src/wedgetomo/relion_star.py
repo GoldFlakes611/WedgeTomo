@@ -17,7 +17,7 @@ from .fields import MAX_BLOCK
 from .geometry import require
 
 Tables = dict[str, list[dict[str, str]]]
-_NAME = re.compile(r"[a-zA-Z0-9_.+-]*")
+_NAME = re.compile(r"[a-zA-Z0-9_.+/-]*")
 _KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _SPECIAL = ("_", "data_", "loop_", "stop_", "save_", "global_", ";")
 

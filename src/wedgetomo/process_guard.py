@@ -230,10 +230,11 @@ def supervise(step: int, lease: int, deadline: float, argv: list[str]) -> None:
         if soft == resource.RLIM_INFINITY or limit < soft:
             resource.setrlimit(resource.RLIMIT_FSIZE, (limit, hard))
     if value := os.environ.pop("WEDGE_GPU_FD", None):
-        fd = int(value)
-        if fd <= 2 or fd == lease or not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("unsafe GPU lease descriptor")
-        descriptors = (*descriptors, fd)
+        for item in value.split(","):
+            fd = int(item)
+            if fd <= 2 or fd in descriptors or not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("unsafe GPU lease descriptor")
+            descriptors = (*descriptors, fd)
         extra["device"] = os.environ["CUDA_VISIBLE_DEVICES"]
     event(work, step, "starting", guardian=os.getpid(), **extra)
     if stop.exists() or time.monotonic() > deadline:

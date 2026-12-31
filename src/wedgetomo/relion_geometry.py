@@ -89,15 +89,8 @@ class Projection(Record):
 
     def project_A(self, xyz_A: Point, *, tilt_offset_deg: float = 0) -> Pair:
         """From the physical tomogram center to the detector center, before binning."""
-        x, y, z = xyz_A
-        a, b, c = map(
-            math.radians, (self.x_deg, self.y_deg + tilt_offset_deg, self.z_deg)
-        )
-        y, z = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
-        x = x * math.cos(b) + z * math.sin(b)
-        return (
-            x * math.cos(c) - y * math.sin(c) + self.shift_A[0],
-            x * math.sin(c) + y * math.cos(c) + self.shift_A[1],
+        return project(
+            xyz_A, self.x_deg, self.y_deg + tilt_offset_deg, self.z_deg, self.shift_A
         )
 
     def focus(self, role: str) -> s.Focus:
@@ -350,3 +343,16 @@ def attached(root: Path, m: s.Member) -> Input:
     if not doc.native or doc.native.profile != PROFILE:
         raise ValueError("missing native RELION projection tables")
     return read(m, native_input.Files(doc.native, root, m.resources()))
+
+
+def project(
+    xyz_A: Point, x_deg: float, y_deg: float, z_deg: float, shift_A: Pair
+) -> Pair:
+    x, y, z = xyz_A
+    a, b, c = map(math.radians, (x_deg, y_deg, z_deg))
+    y, z = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+    x = x * math.cos(b) + z * math.sin(b)
+    return (
+        x * math.cos(c) - y * math.sin(c) + shift_A[0],
+        x * math.sin(c) + y * math.cos(c) + shift_A[1],
+    )

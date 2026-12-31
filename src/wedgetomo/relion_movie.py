@@ -266,6 +266,20 @@ def image(
     expected_plane: str | None = None,
 ) -> Asset:
     """Check native one-plane float products. The out-of-plane pitch is immaterial."""
+    asset, flat = inspect_image(folder, name, xy, pitch, expected_plane=expected_plane)
+    require(expected_plane is not None or not flat, f"flat RELION image {name}")
+    return asset
+
+
+def inspect_image(
+    folder: Path,
+    name: str,
+    xy: XY,
+    pitch: float | None,
+    *,
+    expected_plane: str | None = None,
+) -> tuple[Asset, bool]:
+    """Return byte identity and flatness for explicit tilt review."""
     path = folder / name
     with path.open("rb") as f:
         header = f.read(1024)
@@ -301,9 +315,7 @@ def image(
             require(
                 plane.hexdigest() == expected_plane, "incorrect RELION gain orientation"
             )
-        else:
-            require(high > low, f"flat RELION image {name}")
-    return Asset(path=name, sha256=digest.hexdigest())
+    return Asset(path=name, sha256=digest.hexdigest()), high == low
 
 
 def pdf(folder: Path, name: str) -> Asset:

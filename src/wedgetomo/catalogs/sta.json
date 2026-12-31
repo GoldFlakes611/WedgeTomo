@@ -1033,7 +1033,7 @@
    "auto_mask": [
     "flag",
     false,
-    "advanced",
+    "excluded",
     ""
    ],
    "autob_highres": [
@@ -1051,7 +1051,7 @@
    "extend_inimask": [
     "float",
     3.0,
-    "common",
+    "excluded",
     "px"
    ],
    "filter_edge_width": [
@@ -1087,7 +1087,7 @@
    "inimask_threshold": [
     "float",
     0.02,
-    "advanced",
+    "excluded",
     "intensity"
    ],
    "interpolate": [
@@ -1213,7 +1213,7 @@
    "width_mask_edge": [
     "float",
     6.0,
-    "advanced",
+    "excluded",
     "px"
    ]
   },
@@ -1868,7 +1868,7 @@
    "pad_ctf": [
     "flag",
     false,
-    "advanced",
+    "excluded",
     ""
    ],
    "particle_diameter": [
@@ -2486,7 +2486,7 @@
     "order"
    ],
    "pad": [
-    "float",
+    "int",
     "OLD",
     "advanced",
     "factor"
@@ -2494,7 +2494,7 @@
    "pad_ctf": [
     "flag",
     false,
-    "advanced",
+    "excluded",
     ""
    ],
    "particle_diameter": [

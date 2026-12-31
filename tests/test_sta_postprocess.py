@@ -236,3 +236,22 @@ def test_postprocess_pair_mismatch(tmp_path):
             post.inputs(root, dict(half1=h1, half2=half(2, **variant)), spec)
     with pytest.raises(ValueError, match="threshold"):
         post.Postprocess(options=dict(randomize_at_A=8.0, randomize_at_fsc=0.4))
+
+    h2 = half(2)
+    pair = dict(half1=h1, half2=h2)
+    mask = folder / "shifted-mask.mrc"
+    save(mask, rng.integers(2, size=(32, 32, 32)))
+    with mrcfile.open(mask, mode="r+") as m:
+        m.header.origin.x = 4
+    shifted = registered(root, mask, "mask")
+    with pytest.raises(ValueError, match="shifted"):
+        post.inputs(root, dict(pair, mask=shifted), spec)
+
+    path = locate(post.inputs(root, pair, spec)["half2"], root)
+    removed = path.rename(tmp_path / "disconnected.mrc")
+    try:
+        with pytest.raises(ValueError, match="missing.*restore"):
+            post.inputs(root, pair, spec)
+    finally:
+        removed.rename(path)
+    assert locate(post.inputs(root, pair, spec)["half2"], root) == path

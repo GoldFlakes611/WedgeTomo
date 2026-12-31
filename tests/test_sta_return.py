@@ -1,10 +1,12 @@
 """An explicit RELION classification, tracked return, refinement and second handoff."""
 
+import json
 import os
 import subprocess
 from collections import Counter
 from pathlib import Path
 
+import mrcfile
 import numpy as np
 import pytest
 from test_sta_extraction import native, preview, submit
@@ -118,9 +120,44 @@ def check(project, revision, directory, name, labels=True):
         assert data.tree.need(row["ImageName"]).sha256 == particle.image.identity
 
 
+def cli(*args):
+    return json.loads(subprocess.check_output(["wedge", "sta", *args], timeout=300))
+
+
 @native
 @pytest.mark.integration
-def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interface", ["python", "cli"])
+def test_native_return_selection_and_next_job(tmp_path, monkeypatch, interface):
+    def run(root, recipe):
+        if interface == "python":
+            return submit(root, recipe)
+        step = recipe.parameters["operation"]
+        path = tmp_path / f"{step}.json"
+        with path.open("x") as output:
+            output.write(recipe.model_dump_json(indent=2))
+        expected = sta_jobs.preview(root, recipe)
+        previewed = cli("preview", root, path)
+        for key in ("product", "storage", "commands"):
+            assert previewed[key] == json.loads(json.dumps(expected[key]))
+        result = cli("run", root, path)
+        assert result["state"] == "succeeded", result["detail"]
+        revision = result["revision"]
+        print(step, revision, previewed["storage"])
+        assert cli("inspect", root, revision) == sta_jobs.inspect(
+            root, revision
+        ).model_dump(mode="json")
+        return revision
+
+    def export(root, revision, target):
+        if interface == "python":
+            record = sta_files.export(root, revision, target)
+        else:
+            record = cli("export", root, revision, target)
+        assert record["revision"] == revision
+        assert record["bytes"] == sum(
+            (target / name).stat().st_size for name in record["files"]
+        )
+
     for key in list(os.environ):
         if key.startswith(
             (
@@ -136,10 +173,10 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
     root, data, reference = case(tmp_path, dont_apply_offsets=True)
     first = sta_relion.load(root, data)
     folder = tmp_path / "outside"
-    sta_files.export(root, data, folder)
+    export(root, data, folder)
     check(root, data, folder, first.particle_file, False)
     asset = sta_assets.load(root, reference)
-    sta_files.export(root, reference, folder / "Reference")
+    export(root, reference, folder / "Reference")
     direct(folder, first.optimisation_set, "Reference/" + asset.name, "Class/run")
     broken = folder / "Other/job998"
     broken.mkdir(parents=True)
@@ -200,7 +237,9 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
         failure["state"] == "failed"
         and "differs from its pinned export" in failure["detail"]
     )
-    linked = submit(root, imported(folder, data))
+    linked = run(root, imported(folder, data))
+    if interface == "cli":
+        assert cli("particles", root, linked) == sta_particles.export(root, linked)
     returned = same(root, data, linked, fixed=True)
     check(root, linked, folder, external.particle_file)
     assert returned.native_ids == first.native_ids
@@ -223,7 +262,7 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
             reason="Select populated class with observations from both independent halves",
         ),
     )
-    chosen = submit(root, decision)
+    chosen = run(root, decision)
     selected = sta_particles.load(root, chosen).rows
     assert len(selected) == counts[k, 1] + counts[k, 2] and all(
         p.class_id == k for p in selected.values()
@@ -232,7 +271,7 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
     root.rename(relocated)
     # The pinned return is usable with the native export offline.
     moved = folder.rename(tmp_path / "external-offline")
-    first_fit = submit(
+    first_fit = run(
         relocated, new(linked, reference, mode="auto", pins={"particles": chosen})
     )
     first_model = sta_relion.load(relocated, first_fit)
@@ -244,15 +283,30 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
             relocated,
             restart(first_fit, ranks=3, checkpoint="Class/run_it002_optimiser.star"),
         )
-    last = submit(
+    last = run(
         relocated,
         restart(first_fit, ranks=3, checkpoint=split["path"], force_converge=True),
     )
     fit = same(relocated, chosen, last)
     a, b = sta_average.pair(fit.maps)
     assert (fit.curves[0].half1, fit.curves[0].half2) == (a.file.sha256, b.file.sha256)
+    assert len(fit.maps) == 3
+    for name, item in fit.maps.items():
+        pixels = mrcfile.read(item.file.locate(relocated, name, verify=True))
+        assert pixels.shape == (32, 32, 32) and item.grid().angpix == 4
+        assert np.all(np.isfinite(pixels)) and pixels.std() > 0
+        print(
+            "map",
+            name,
+            item.registration.half,
+            pixels.shape,
+            item.grid().angpix,
+            item.file.sha256,
+        )
     tracked = next(iter(selected))
     history = sta_particles.load(relocated, last).trace(tracked)
+    if interface == "cli":
+        assert cli("trace", relocated, last, tracked) == json.loads(json.dumps(history))
     print(
         "particle",
         tracked,
@@ -264,7 +318,7 @@ def test_native_return_selection_and_next_job(tmp_path, monkeypatch):
     assert {data, linked, chosen, first_fit, last} <= history["history"].keys()
     assert len(history["sources"]) == 1
     final = tmp_path / "next"
-    sta_files.export(relocated, last, final)
+    export(relocated, last, final)
     check(relocated, last, final, fit.particle_file)
     reference = next(name for name in fit.maps if name.endswith("_class001.mrc"))
     direct(final, fit.optimisation_set, reference, "Next/run")

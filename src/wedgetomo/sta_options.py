@@ -73,6 +73,7 @@ NOTES = {
     "s_div": "Spatial correlation length of motion in Å. Native code also multiplies by frame dose unless --abs_params is selected.",
     "abs_params": "Use both motion sigmas in Å without native frame-dose scaling.",
     "aniso": "Parsed but unused by the pinned tomography alignment program.",
+    "pad_ctf": "Disabled by both native refinement parsers in this RELION build.",
     "per_tilt_aniso": "Parsed but unused by the pinned tomography alignment program.",
     "freq_cutoff": "Explicit resolution cutoff in Å. A negative value disables it.",
     "multiply_constant": "Multiply sample intensities by this dimensionless factor.",
@@ -80,10 +81,64 @@ NOTES = {
     "bfactor": "Apply a B factor in square ångströms.",
     "adhoc_bfac": "Sharpen using the selected B factor in square ångströms.",
     "molweight": "Molecular mass of the ordered component in kDa.",
+    "angpix": "Pixel size in Å for the image supplied to this program.",
+    "low_resol_join_halves": "Share low frequencies across halves up to this resolution in Å. Interpret the FSC accordingly.",
+    "free_gpu_memory": "Device memory to leave free per worker share in decimal MB. Scheduler admission uses MiB.",
+    "force_converge": "Join split halves in one terminal pass. This does not establish numerical convergence.",
+    "ini_high": "Limit the initial reference to this resolution in Å.",
+    "auto_refine": "Refine one class and update the search grid automatically.",
+    "auto_local_healpix_order": "HEALPix order at which automatic refinement switches to local searches.",
+    "healpix_order": "HEALPix order before oversampling. Orders 2 and 3 correspond to approximately 15° and 7.5°.",
+    "oversampling": "Refine the coarse search by a factor of two per order. Zero keeps the coarse step.",
+    "psi_step": "In-plane angular increment in degrees before oversampling.",
+    "sigma_ang": "Standard deviation in degrees for each of the three angular priors.",
+    "offset_range": "Translation search radius in samples. Native sampling files report Å.",
+    "offset_step": "Coarse translation step in samples. Native sampling files report Å.",
+    "offset": "Standard deviation of the translation prior in Å.",
+    "particle_diameter": "Diameter of the particle mask in Å.",
+    "tau2_fudge": "Regularisation factor. Increasing it gives the data greater weight.",
+    "zero_mask": "Set the background outside the particle mask to zero.",
+    "solvent_correct_fsc": "Estimate the effect of masking on the half-map FSC using the registered solvent mask.",
+    "auto_bfac": "Fit a sharpening B factor from the selected resolution interval. Omit a fixed B factor.",
+    "mtf_angpix": "Sampling of the original detector images in Å per pixel for the supplied MTF.",
+    "randomize_at_A": "Start phase randomisation at a chosen resolution in Å. Use one threshold.",
+    "randomize_at_fsc": "Start phase randomisation where the FSC drops below this value. Use one threshold.",
+    "force_mask": "Keep the chosen mask even if the unmasked estimate gives a finer resolution.",
+    "filter_edge_width": "Width of the low-pass cosine taper in Fourier shells.",
+    "half_maps": "Save the two postprocessed halves as additional derivatives.",
+    "random_seed": "Set a reproducible initial state for the native random number generator.",
     "continue": "Read the chosen optimiser and its dependencies before resolving inherited settings.",
     "only_do_unfinished": "A native file-presence check cannot establish reusable extraction provenance.",
     "no_writing": "Diagnostic only. Suppresses products required for publication.",
     "pipeline_control": "The project owns status, cancellation and publication.",
+}
+
+_REMOVED_MASK = {"auto_mask", "inimask_threshold", "extend_inimask", "width_mask_edge"}
+_TOOL_NOTES = {
+    "postprocess": {
+        "i": "First unfiltered half-map of the selected pair.",
+        "i2": "Second unfiltered half-map on the same physical grid.",
+        "mask": "Registered binary or soft solvent mask with values between 0 and 1.",
+        "low_pass": "Final low-pass resolution in Å. Zero disables filtering. Negative uses the 0.143 FSC threshold.",
+        **dict.fromkeys(
+            _REMOVED_MASK,
+            "Native automatic masking was removed. Prepare a registered mask with mask_create first.",
+        ),
+    },
+    "refine": {
+        "iter": "Limit the run to this absolute iteration, including previous iterations on restart.",
+        "pad": "Fourier padding factor for reference volumes. Continuation requires an integer.",
+        "scale": "Correct relative intensity between groups. Disabled for a single group.",
+        "norm": "Request normalisation correction. Disabled for tomography and 3D observations.",
+        "grad_write_iter": "Interval between saved gradient iterations.",
+        "ref": "Reference density in the selected particle frame and at the image sampling.",
+    },
+    "tomo_reconstruct_particle": {
+        "SNR": "Use reciprocal signal-to-noise weighting when positive. Otherwise use the native heuristic.",
+        "taper": "Width in pixels of the spherical taper applied during cropping.",
+        "j_in": "Threads within each accumulation task.",
+        "j_out": "Concurrent accumulation tasks. The memory limit may reduce the effective count.",
+    },
 }
 
 
@@ -241,7 +296,9 @@ def discover(
     for key, (kind, default, coverage, unit) in _rows(tool, mode, mpi).items():
         if name is not None and name != key:
             continue
-        summary = NOTES.get(key, key.replace("_", " ").replace("-", " "))
+        summary = _TOOL_NOTES.get(tool, {}).get(
+            key, NOTES.get(key, key.replace("_", " ").replace("-", " "))
+        )
         if tool == "refine" and key == "gpu" and not mpi:
             summary = "Assign visible GPU indices to threads with commas inside the serial worker."
         if tool in PYTHON and key == "gpu":

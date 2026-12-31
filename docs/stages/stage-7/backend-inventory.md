@@ -136,3 +136,26 @@ All 158 stable entries in the six additional serial interfaces below round-tripp
 | `denoise cryoCARE:predict` | 7 | The resulting model with explicit tile and device selection |
 
 Program-wide parameter access includes operations outside a particular project product. For example, the image utility can write colour images, the extractor can generate diagnostic sums and the mask tool can start without a density. Such options can be rendered or checked at the parser without implying a verified volume, paired weight or other publishable result. Use the project operation to establish the supported role and its scientific dependencies. Consult [the Stage 6 RELION guide](../stage-6/relion.md) for the original manager interfaces.
+
+## 7C implementation and validation
+
+The [operator guide](averaging.md) maps jobs to the settings classes, required revision roles, restart rules and execution examples. The current inventory adds `align_symmetry` (17 options) to the 7A baseline. The two anisotropy flags parsed by `src/jaz/tomography/programs/align.cpp` lines 72–73 have no downstream use in the pinned code. Both refinement parsers reject `--pad_ctf` at `src/ml_optimiser.cpp` lines 445 and 824. The pinned postprocessor raises an error when asked for automatic masking (`src/postprocessing.cpp` lines 209–210). Its three seed and edge settings also have no effect. All eight entries remain discoverable and excluded from execution. The resulting denominator is 732 across 20 tools, with 197 common, 489 advanced and 46 excluded entries. Fresh and resumed refinement are separate parsers. This count includes inventory-only tools.
+
+| Native interface | Common and advanced entries | Project scope and depth of evidence |
+|---|---:|---|
+| `tomo_reconstruct_particle` | 25 | Detector reconstruction. Synthetic validation against a chiral target and direct CPU control. TS_01 staged reconstructions. |
+| `refine` fresh, serial or MPI | 149 | Synthetic initial model, pose recovery, classification, 3D pseudo-volume and half-set checks. TS_01 model, classification and refinements. TS_1 stacked observations. |
+| `refine` continuation | 86 | Last complete checkpoints, explicit terminal join, manual classification sampling. Split and joined TS_01 runs on one physical board. |
+| `align_symmetry` | 16 | C1 gradient model followed by point-group alignment for the initial reference. Keep sparse unassigned rows distinct. |
+| `particle_symmetry_expand` | 12 | Synthetic validation for C2 with tomographic stacks. Distinct expanded IDs, common images and original halves consumed in off-centre masked classification. The helical expansion protocol remains outside this operation. |
+| `postprocess` | 30 | Global half-pair and optional mask, detector MTF, FSC, sharpening, phase-randomisation and low-pass controls. Synthetic validation and TS_01. Local-resolution mode has a different output contract. |
+| `tomo_refine_ctf` | 35 | Synthetic validation and TS_01 for per-view scales and regularised defocus. No experimental validation of the high-order aberration fit. |
+| `tomo_align` | 45 | Synthetic validation and TS_01 for geometry and dose-scaled motion. Nonrigid deformation is outside the rigid export and visibility path. |
+
+### Limits on options
+
+The typed CLI/Python option document covers native parameter spellings. Job recipes own the revision bindings, inputs, file names, workers and fields that determine the scientific product. Initial, classification, split and continuation modes set the dependent optimiser flags. Use native keys in `options` for the sampling, regularisation, priors, precision, solvent and performance controls compatible with that mode. A native argument outside a product remains discoverable with its native type and default. Do not treat rendering as a successful project job.
+
+A 2D stack has per-view visibility. A paired 3D pseudo-volume has its local orientation baked into its weights. For the latter a change to local axes requires a new extraction. Warp 3D real-space reconstructions use a separate image and CTF pair in conventional 3D refinement. A virtual stack tomogram does not contain the original measured images required by a tomography detector fit.
+
+Keep the [subtraction and multi-body deferrals](#physical-compatibility-and-validation-allocation) in effect. A helical specimen would require its own rise, twist, assignment and prior tests. Local symmetry, external reconstruction, learned regularisation and body-specific masks require additional input and output roles or external dependencies. They have no experimental qualification in these two particle workflows. Automatic scratch reuse in the native optimiser would bypass the project's recorded image decisions, so job recipes manage their own data placement. Diagnostic and display commands remain distinct from data-producing steps.

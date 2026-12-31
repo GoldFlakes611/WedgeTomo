@@ -30,6 +30,7 @@ ROOT_FILES = {
     "docs/stages/stage-6/qualification.md",
     "docs/stages/stage-6/relion.md",
     "docs/stages/stage-6/warp.md",
+    "docs/stages/stage-7/averaging.md",
     "docs/stages/stage-7/backend-inventory.md",
     "docs/stages/stage-7/particles.md",
     "docs/stages/stage-7/reconstruction.md",

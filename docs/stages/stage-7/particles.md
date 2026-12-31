@@ -1,5 +1,7 @@
 # Working with particles and extractions
 
+For reconstruction, refinement, continuation and half-map analysis, see [Averaging and refinement](averaging.md).
+
 Use a local project with the [required native tools](backend-inventory.md). A saved recipe uses `wedge.job/1` with kind `sta` and parameters `wedge.sta/1`. Each input role points to a published revision. Copy IDs from the latest successful job report for the desired branch. A re-run produces a new revision while the previous one remains available.
 
 ## A first selection

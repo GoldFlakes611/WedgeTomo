@@ -11,6 +11,24 @@ from wedgetomo import sta_options as native
 
 
 def test_native_refinement_constraints_are_visible():
+    with pytest.raises(ValueError, match="--pad requires int"):
+        native.Options(
+            tool="refine",
+            mode="resume",
+            values={"pad": 1.5, "continue": "input.star"},
+        )
+    for mode in ("new", "resume"):
+        field = native.discover("refine", mode=mode, name="pad_ctf")["options"][0]
+        assert field["coverage"] == "excluded" and "Disabled" in field["summary"]
+        with pytest.raises(ValueError, match="outside the executable profile"):
+            native.Options(
+                tool="refine",
+                mode=mode,
+                values={
+                    "pad_ctf": True,
+                    **({"continue": "input.star"} if mode == "resume" else {}),
+                },
+            )
     for mpi in (False, True):
         for mode in ("new", "resume"):
             entry = native.discover("refine", mpi=mpi, mode=mode, name="gpu")[
@@ -42,6 +60,24 @@ def test_native_refinement_constraints_are_visible():
     for skip in ("skip_align", "skip_rotate"):
         with pytest.raises(ValueError, match="disables GPU"):
             check(threads=1, ranks=1, gpu=True, **{skip: True})
+
+
+def test_native_mask_creation_is_a_separate_step():
+    for key in ("auto_mask", "inimask_threshold", "width_mask_edge", "extend_inimask"):
+        row = native.discover("postprocess", name=key)["options"][0]
+        assert row["coverage"] == "excluded" and "mask_create" in row["summary"]
+        with pytest.raises(ValueError, match="outside the executable profile"):
+            native.Options(
+                tool="postprocess", values={key: True if key == "auto_mask" else 3.0}
+            )
+    assert native.Options(
+        tool="mask_create", values={"extend_inimask": 3.0}
+    ).arguments() == (
+        "--extend_inimask",
+        "3.0",
+    )
+    step = native.discover("refine", mode="resume", name="offset_step")["options"][0]
+    assert step["units"] == "px" and "Å" in step["summary"]
 
 
 def test_native_units_by_quantity():

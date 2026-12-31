@@ -58,8 +58,10 @@ def executable(name: str) -> tuple[Path, s.Build]:
         if name in ("WarpTools", "WarpWorker", "WarpWorker2", "MTools", "MCore"):
             path = Path(variable("WEDGE_STA_WARP")) / "bin" / name
             version = WARP
-        elif name == "mpiexec":
+        elif name in ("mpiexec", "hydra_pmi_proxy"):
             path = Path(variable("WEDGE_STA_MPI"))
+            if name == "hydra_pmi_proxy":
+                path = path.with_name(name)
             version = "MPICH 5.0.2"
         elif (
             name.startswith("relion_python_tomo_")

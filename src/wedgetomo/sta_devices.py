@@ -246,10 +246,11 @@ def launcher(
     if ranks == 1:
         return replace(call, env=env)
     path, build = sta_native.executable("mpiexec")
+    _, proxy = sta_native.executable("hydra_pmi_proxy")
     env.update(HYDRA_LAUNCHER="fork", UCX_TLS="self,sm")
     return replace(
         call,
         argv=[str(path), "-n", str(ranks), *call.argv],
         env=env,
-        builds=(*call.builds, build),
+        builds=(*call.builds, build, proxy),
     )

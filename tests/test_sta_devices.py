@@ -50,6 +50,7 @@ print(json.dumps([os.environ.get('TEST_RANK'),sys.argv[1:],os.environ['CUDA_VISI
 """,
     }
     programs["relion_refine"] = programs["relion_refine_mpi"]
+    programs["hydra_pmi_proxy"] = ""
     for name, script in programs.items():
         path = tmp_path / name
         path.write_text(f"#!{sys.executable}\n" + script)
@@ -262,3 +263,48 @@ def test_relion_gpu_headroom(recording, monkeypatch, ranks, device_count, expect
     for values, value in (({}, expected), ({"free_gpu_memory": 1800}, "1800")):
         call = sta_refine._launch(spec, settings, values, resume=False)
         assert call.argv[call.argv.index("--free_gpu_memory") + 1] == value
+
+
+@pytest.mark.integration
+def test_native_rank_proxy(tmp_path):
+    import os
+
+    if os.environ.get("WEDGE_INTEGRATION") != "1":
+        pytest.skip("needs qualified local MPICH")
+    program = """
+import json, os
+from wedgetomo import sta_activity, cuda_events
+worker, _ = cuda_events.identity(os.getpid())
+proxy, _ = cuda_events.identity(worker.parent)
+try:
+    sta_activity._mpi_parent(worker, worker.pid)
+except ValueError:
+    pass
+else:
+    raise AssertionError("expected launcher mismatch")
+assert sta_activity._mpi_parent(worker, proxy.parent) == proxy
+print(json.dumps([os.environ['PMI_RANK'],proxy.parent,proxy.pid,worker.pid,worker.session]))
+"""
+    path, _ = sta_native.executable("mpiexec")
+    with subprocess.Popen(
+        [str(path), "-n", "3", sys.executable, "-c", program],
+        env=dict(
+            os.environ,
+            HYDRA_LAUNCHER="fork",
+            CUDA_VISIBLE_DEVICES="",
+            UCX_TLS="self,sm",
+            LD_LIBRARY_PATH=os.environ["WEDGE_STA_GPU_LIB"],
+        ),
+        cwd=tmp_path,
+        start_new_session=True,
+        text=True,
+        stdout=subprocess.PIPE,
+    ) as proc:
+        out, _ = proc.communicate(timeout=45)
+        assert proc.returncode == 0
+    rows = [json.loads(line) for line in out.splitlines()]
+    print("MPI linkage", proc.pid, rows)
+    assert sorted(r[0] for r in rows) == ["0", "1", "2"]
+    assert {r[1] for r in rows} == {proc.pid}
+    assert len({r[2] for r in rows}) == 1
+    assert all(r[3] == r[4] for r in rows)

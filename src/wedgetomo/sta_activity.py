@@ -198,6 +198,21 @@ def _coverage(binding: sta_devices.Binding, workers: list[Document]) -> None:
         )
 
 
+def _mpi_parent(worker: cuda_events.Worker, leader: int) -> cuda_events.Worker:
+    """MPICH Hydra starts its proxy and each rank in separate sessions."""
+    path, _ = sta_native.executable("hydra_pmi_proxy")
+    info = path.stat()
+    parent, _ = cuda_events.identity(worker.parent)
+    require(
+        parent.parent == leader
+        and parent.file_device == info.st_dev
+        and parent.inode == info.st_ino
+        and parent.start_ticks <= worker.start_ticks,
+        "GPU rank outside the owned MPI launcher",
+    )
+    return parent
+
+
 class Capture:
     """Bind each native trace to a live owned executable and the physical devices."""
 
@@ -212,6 +227,7 @@ class Capture:
         self.folder = self.work / "sta-work" / ".activity" / str(index)
         self.leader: int | None = None
         self.workers: dict[int, cuda_events.Worker] = {}
+        self.proxies: dict[int, cuda_events.Worker] = {}
         self.observed: set[int] = set()
         self.high: dict[str, int] = {}
         self.samples = 0
@@ -258,12 +274,16 @@ class Capture:
                     identity, _ = cuda_events.identity(pid)
                 except (FileNotFoundError, ProcessLookupError):
                     continue
-                require(
-                    identity.session == self.leader
-                    or identity.parent == self.leader
-                    or identity.parent in self.workers,
-                    "GPU activity outside the native worker group",
-                )
+                if self.binding.ranks > 1:
+                    proxy = _mpi_parent(identity, self.leader)
+                    self.proxies[proxy.pid] = proxy
+                else:
+                    require(
+                        identity.session == self.leader
+                        or identity.parent == self.leader
+                        or identity.parent in self.workers,
+                        "GPU activity outside the native worker group",
+                    )
                 self.workers[pid] = identity
         now = time.monotonic()
         if now < self.next_nvml:
@@ -361,6 +381,7 @@ class Capture:
             leader=leader,
             guardian=guardian,
             workers=logs,
+            mpi_proxies=[asdict(worker) for worker in self.proxies.values()],
             binding=self.binding.model_dump(mode="json"),
             wall_s=(end["time_ns"] - start["time_ns"]) * 1.0e-9,
             baseline_board_bytes=[u.board_bytes for u in self.baseline],

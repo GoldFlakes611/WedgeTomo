@@ -52,6 +52,7 @@ Kind = Literal[
     "fsc",
     "diagnostic",
     "intermediate",
+    "placeholder",
     "selection",
 ]
 
@@ -75,6 +76,13 @@ class File(Record):
     sha256: Sha
     size: int
     external: bool = False
+
+    def removable(self, name: str) -> bool:
+        # The native Warp dummy MRC is a required member of its optimisation
+        # set. Early exports used the same role as the optional IMOD stack.
+        return (
+            self.kind == "intermediate" and name.endswith(".st") and not self.external
+        )
 
     def path(self, root: Path, db: sqlite3.Connection, name: str) -> Path:
         keys = self.revision, self.role

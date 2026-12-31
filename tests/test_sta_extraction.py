@@ -521,3 +521,66 @@ def test_simultaneous_identical_extraction(tmp_path):
         )
         == 1
     )
+
+
+@native
+@pytest.mark.integration
+def test_cancel_extraction_after_native_write_then_retry(tmp_path, monkeypatch):
+    """Cancel in the real private output tree, before scientific publication."""
+    from threading import Event
+
+    from wedgetomo import jobs, runner, sta_cleanup, sta_native
+
+    source, root = control(tmp_path)
+    inputs = submit(root, selected(source))
+    spec = sta_pixels.Extract(
+        representation="relion-stack2d", box=32, crop=24, binning=1.0, min_frames=2
+    )
+    first = submit(root, extract(inputs, spec))
+    view = sta_relion.load(root, first)
+    files = [item.image for item in view.entries.values()]
+    before = view.tree.inputs(root, files, verify=True)
+    assert not sta_cleanup.cleanup(root, first)["files"]
+    export = tmp_path / "external"
+    sta_files.export(root, first, export, files)
+    other = spec.model_copy(update={"representation": "relion-pseudo3d"})
+    job = sta_jobs.submit(root, extract(inputs, other), save=True)["job"]
+    completed = Event()
+    go = Event()
+    run_native = sta_native.Call.run
+
+    def checkpoint(call, work):
+        execution = run_native(call, work)
+        assert list(work.path.rglob("*_weights.mrc"))
+        completed.set()
+        assert go.wait(12)
+        work.ctx.check()
+        return execution
+
+    with monkeypatch.context() as hook, ThreadPoolExecutor(max_workers=1) as pool:
+        hook.setattr(sta_native.Call, "run", checkpoint)
+        result = pool.submit(runner.run, root, job)
+        try:
+            assert completed.wait(12)
+            attempt = jobs.status(root, job)["attempts"][-1]
+            temp = root / "runs" / attempt["id"] / "sta-work"
+            assert temp.exists()
+            jobs.cancel(root, job)
+            assert temp.exists()
+        finally:
+            go.set()
+        assert result.result(timeout=10)["state"] == "cancelled"
+    assert not temp.exists()
+    assert preview(root, extract(inputs, other))["reuse"]["shared"] == 0
+    assert view.tree.inputs(root, files, verify=True) == before
+    retry = runner.run(root, job, retry=True)
+    assert retry["state"] == "succeeded", retry
+    pair = sta_relion.load(root, retry["revision"])
+    assert all(x.weights for x in pair.entries.values()) and pair.reuse["write"] == 5
+    with pytest.raises(FileExistsError):
+        sta_files.export(root, retry["revision"], export, [pair.particle_file])
+    assert all(
+        storage.digest(export / name) == view.tree.need(name).sha256 for name in files
+    )
+    assert preview(root, extract(inputs, spec))["reuse"]["shared"] == 5
+    assert sta_relion.load(root, first) == view

@@ -445,7 +445,7 @@ def raw(
         image = check_tomogram(path(tomo), state, spec)
         # The pinned exporter emits a placeholder to support refinement of
         # existing stacks. Never offer it as input for projection extraction.
-        dummy = preserve(image, "intermediate")
+        dummy = preserve(image, "placeholder")
         tomos = preserve(tomo, "table")
         preserve(opt, "table")
     else:

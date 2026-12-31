@@ -196,7 +196,11 @@ def bind(
         if n.endswith((".xml", ".star", ".tomostar", ".settings", ".mdoc"))
     }
     work.bind(state.tree, keys, copies=private.union(copies or []))
-    work.files.update(state.tree.files)
+    # Keep the alignment stack at its owner. Carry it forward only if an
+    # operation actually binds it, otherwise it acquires false consumers.
+    work.files.update(
+        {name: ref for name, ref in state.tree.files.items() if not ref.removable(name)}
+    )
 
 
 def frame_paths(key: str, *, image: bool = False, halves: bool = False) -> list[str]:

@@ -26,6 +26,11 @@ def add(parser: argparse.ArgumentParser) -> None:
     check.add_argument("root", type=Path)
     check.add_argument("revision")
     check.add_argument("--series")
+    cleanup = group.add_parser("cleanup")
+    cleanup.add_argument("root", type=Path)
+    cleanup.add_argument("revision")
+    cleanup.add_argument("--file", action="append", dest="names")
+    cleanup.add_argument("--confirm", help="digest from the preview of these files")
     view = group.add_parser("views")
     view.add_argument("root", type=Path)
     view.add_argument("revision")
@@ -60,6 +65,10 @@ def dispatch(a: argparse.Namespace) -> object:
         }
     if a.action == "inspect":
         return sta_jobs.inspect(a.root, a.revision, a.series).model_dump(mode="json")
+    if a.action == "cleanup":
+        from . import sta_cleanup
+
+        return sta_cleanup.cleanup(a.root, a.revision, names=a.names, confirm=a.confirm)
     if a.action == "views":
         from . import sta_views
 

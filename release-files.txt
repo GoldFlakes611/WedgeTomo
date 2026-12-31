@@ -280,6 +280,7 @@ src/wedgetomo/snapshot.py
 src/wedgetomo/sta_activity.py
 src/wedgetomo/sta_assets.py
 src/wedgetomo/sta_builds.py
+src/wedgetomo/sta_cleanup.py
 src/wedgetomo/sta_cli.py
 src/wedgetomo/sta_denoise.py
 src/wedgetomo/sta_devices.py
@@ -424,6 +425,7 @@ tests/test_series.py
 tests/test_services.py
 tests/test_snapshot.py
 tests/test_sta_assets.py
+tests/test_sta_cleanup.py
 tests/test_sta_devices.py
 tests/test_sta_extraction.py
 tests/test_sta_inventory.py

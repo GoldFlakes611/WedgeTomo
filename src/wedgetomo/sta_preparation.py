@@ -315,8 +315,12 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
 
 
 class Fiducials(Record):
+    """RELION's IMOD fiducial mode only forwards the gold diameter.
+
+    The tomogram thickness option is consumed in other alignment modes.
+    """
+
     diameter_nm: Positive
-    thickness_nm: Positive = 300.0
 
 
 def _projection(
@@ -379,7 +383,6 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             imod_fiducials=True,
             fiducial_diameter=spec.diameter_nm,
             batchtomo_exe="batchruntomo",
-            tomogram_thickness=spec.thickness_nm,
         ),
     )
     launch = sta_native.relion(native, delegates=("gs", "alignlog"))

@@ -78,3 +78,9 @@ def test_inspect_slice_layout_and_exclusive_output(tmp_path: Path):
     with pytest.raises(ValueError, match="outside"):
         sta_views.render(project, rev, tmp_path / "bad", names=[name], z=[30])
     assert not (tmp_path / "bad").exists()
+
+
+def test_fiducial_settings_exclude_ignored_patch_thickness():
+    assert prep.Fiducials(diameter_nm=10.0).model_dump() == {"diameter_nm": 10.0}
+    with pytest.raises(ValueError, match="thickness_nm"):
+        prep.Fiducials.model_validate(dict(diameter_nm=10.0, thickness_nm=150.0))

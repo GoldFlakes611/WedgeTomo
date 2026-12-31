@@ -56,6 +56,18 @@ def own(root: Path) -> Iterator[str]:
 
 
 def _demand(config: Record) -> Record:
+    if config["kind"] == "sta":
+        # Persist the request, never the submitting host's visible ordinals.
+        # An automatic layout needs at least one slot. Recheck the resolved
+        # worker allocation before claiming devices.
+        devices = config["parameters"]["settings"].get("devices")
+        if devices is None:
+            return {}
+        from . import sta_devices
+
+        request = sta_devices.Request.model_validate_json(encode(devices))
+        names = {str(name) for group in request.layout for name in group}
+        return {"gpus": max(1, len(names)), "vram_mib": request.vram_mib}
     if config["kind"] != "process":
         return {}
     from . import profiles
@@ -95,6 +107,10 @@ def enqueue(
             demand = _demand(config.model_dump())
             requested = max(memory_mib, demand.get("memory_mib", 0))
             if limits is not None:
+                require(
+                    demand.get("gpus", 0) <= 1,
+                    "local master supports one GPU, run multi-GPU STA jobs directly",
+                )
                 require(
                     demand.get("gpus", 0) <= limits.gpus,
                     "start the local master with --gpus 1 for physical GPU work",

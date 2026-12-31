@@ -16,6 +16,7 @@ from wedgetomo import (
     local_queue,
     runner,
     sta_cleanup,
+    sta_devices,
     sta_files,
     sta_jobs,
     sta_native,
@@ -26,6 +27,10 @@ from wedgetomo.measured import Record
 
 class Product(Record):
     tree: sta_files.Tree
+
+
+class Allocation(Record):
+    devices: sta_devices.Request
 
 
 STACK = "IMOD/input.st"
@@ -107,6 +112,51 @@ def preview(root, rev):
 
 def apply(root, rev, token):
     return sta_cleanup.cleanup(root, rev, names=[STACK], confirm=token)
+
+
+@pytest.mark.parametrize("layout", [(), ((1,),), ((1,), (0,))])
+def test_queue_owns_slots_before_planning_on_worker(sample, layout):
+    root, rev, *_ = sample
+    spec = Allocation(devices=sta_devices.Request(layout=layout))
+    job = sta_jobs.request("test-consumer", "A", {"series": rev}, spec)
+    number = sta_jobs.submit(root, job, save=True)["job"]
+    cpu = local_queue.Limits(memory_mib=4096)
+    gpu = local_queue.Limits(memory_mib=4096, gpus=1)
+    with local_queue.own(root), ThreadPoolExecutor(max_workers=1) as pool:
+        queue = local_queue.Coordinator(root, cpu, pool, paused=True)
+        with pytest.raises(ValueError, match="GPU|gpus"):
+            queue.submit([number], 4096, False)
+        assert not local_queue.entries(root)
+        queue = local_queue.Coordinator(root, gpu, pool, paused=True)
+        if len(layout) > 1:
+            with pytest.raises(ValueError, match="multi-GPU"):
+                queue.submit([number], 4096, False)
+            assert not local_queue.entries(root)
+            return
+        queue.submit([number], 4096, False)
+    with local_queue.own(root), ThreadPoolExecutor(max_workers=1) as pool:
+        queue = local_queue.Coordinator(root, cpu, pool, paused=False)
+        queue.pause(False)
+        queue.tick()
+        (item,) = local_queue.entries(root)
+        assert item["gpus"] == 1 and item["vram_mib"] == 4096
+        assert item["state"] == "queued" and not queue.work
+
+
+def test_queued_sta_memory_floor_before_worker(sample):
+    root, rev, _, started, *_ = sample
+    number = sta_jobs.submit(root, consumer(rev), save=True)["job"]
+    with local_queue.own(root), ThreadPoolExecutor(max_workers=1) as pool:
+        limits = local_queue.Limits(memory_mib=512)
+        queue = local_queue.Coordinator(root, limits, pool, paused=False)
+        (ticket,) = queue.submit([number], 16, False)
+        queue.tick()
+        assert queue.work[ticket][0].result(timeout=5) is None
+        queue.tick()
+        (item,) = local_queue.entries(root)
+        assert item["state"] == "rejected" and "256 MiB" in item["detail"]
+        assert not started.is_set() and not jobs.status(root, number)["attempts"]
+        assert not runner.directory(root, ticket).exists()
 
 
 def test_confirm_specific_stack_only_and_regenerate(sample, tmp_path):

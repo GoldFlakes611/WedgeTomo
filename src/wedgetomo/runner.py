@@ -404,15 +404,27 @@ def _run(
         sta_group = None
         work_fd = None
         if c.kind == "sta":
-            from . import sta_io
+            from . import capacity, sta_io
 
             stack.enter_context(sta_io.validation())
+            memory = (plan["work_budget"]["working"] + capacity.MIB - 1) // capacity.MIB
+            if ticket is not None:
+                require(
+                    queued["memory_mib"] >= memory,
+                    f"underfunded STA reservation, request at least {memory} MiB",
+                )
             if "sta_gpu" in plan:
-                from . import capacity, sta_reservation
+                from . import sta_reservation
 
-                memory = (
-                    plan["work_budget"]["working"] + capacity.MIB - 1
-                ) // capacity.MIB
+                if ticket is not None:
+                    from . import local_queue
+
+                    required = local_queue._demand(c.model_dump())
+                    binding = sta_reservation.binding_from(plan["sta_gpu"])
+                    require(
+                        len(binding.boards) == required.get("gpus") == 1,
+                        "local master requires one GPU, specify its ID or run directly",
+                    )
                 sta_group = stack.enter_context(
                     sta_reservation.reserve(d, plan["sta_gpu"], memory)
                 )
@@ -518,10 +530,6 @@ def _run(
                     )
                     plan["local_queue"].update(gpus=1, vram_mib=reservation.vram_mib)
                 if sta_group is not None:
-                    require(
-                        queued["memory_mib"] >= sta_group.leases[0].memory_mib,
-                        "underfunded STA reservation",
-                    )
                     plan["local_queue"].update(
                         gpus=len(sta_group.leases), vram_mib=sta_group.binding.vram_mib
                     )

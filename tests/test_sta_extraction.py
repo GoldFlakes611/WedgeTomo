@@ -584,3 +584,105 @@ def test_cancel_extraction_after_native_write_then_retry(tmp_path, monkeypatch):
     )
     assert preview(root, extract(inputs, spec))["reuse"]["shared"] == 5
     assert sta_relion.load(root, first) == view
+
+
+def motion_file(folder, *, short=False, wrong_name=False):
+    path = folder / "shifts.star"
+    blocks = []
+    for i in range(len(points)):
+        rows = []
+        for j in range(len(tilts)):
+            rows.append(
+                dict(
+                    OriginXAngst=0,
+                    OriginYAngst=(-6 if j % 2 == 0 else 3) if i == 5 else 0,
+                    OriginZAngst=0,
+                )
+            )
+        name = "A/missing" if wrong_name and i == 5 else f"A/p{i}"
+        blocks.append(table(name, rows[:-1] if short and i == 5 else rows))
+    path.write_text("data_general\n\n_rlnParticleNumber 6\n\n" + "".join(blocks[::-1]))
+    return path
+
+
+@native
+@pytest.mark.integration
+def test_reordered_trajectory_visibility_and_linked_references(tmp_path):
+    from test_sta_assets import density
+
+    source, root = control(tmp_path)
+    track = motion_file(source)
+    chosen = source / "set.star"
+    chosen.write_text(chosen.read_text() + "_rlnTomoTrajectoriesFile shifts.star\n")
+    direct = run(source, True)
+    # Select one job. Keep additional references and settings and move the
+    # external trajectory independently of the project.
+    density(source / "half1.mrc")
+    density(source / "half2.mrc", mirror=True)
+    (source / "settings.txt").write_text("motion correction and named trajectories\n")
+    chosen.write_text(
+        chosen.read_text()
+        + "_rlnTomoReferenceMap1File half1.mrc\n_rlnTomoReferenceMap2File half2.mrc\n"
+    )
+    path = source / "particles.star"
+    lines = path.read_text().splitlines()
+    particle_rows = [v for v in lines if v.startswith("A A/")]
+    path.write_text(
+        "\n".join([v for v in lines if v not in particle_rows] + particle_rows[::-1])
+        + "\n"
+    )
+    moved = tmp_path / "motion.star"
+    track.rename(moved)
+    broken = submit(root, selected(source))
+    assert sta_relion.load(root, broken).missing["shifts.star"] == "trajectory"
+    spec = sta_pixels.Extract(
+        representation="relion-stack2d", box=32, crop=24, binning=1.0, min_frames=2
+    )
+    assert len(sta_particles.load(root, broken).rows) == 6
+    with pytest.raises(ValueError, match="relink|restore"):
+        preview(root, extract(broken, spec))
+    good = submit(
+        root,
+        selected(
+            source, settings=("settings.txt",), relink={"shifts.star": str(moved)}
+        ),
+    )
+    relocated = tmp_path / "relocated"
+    root.rename(relocated)
+    inputs = sta_relion.load(relocated, good)
+    assert inputs.motion == "shifts.star"
+    for name in ("half1.mrc", "half2.mrc", "settings.txt", "shifts.star"):
+        assert inputs.tree.need(name).sha256 == storage.digest(
+            moved if name == "shifts.star" else source / name
+        )
+    branch = submit(relocated, extract(good, spec))
+    dataset = sta_relion.load(relocated, branch)
+    assert len(dataset.entries) == 6 and dataset.motion == "shifts.star"
+    assert dataset.tree.need(dataset.motion) == inputs.tree.need(inputs.motion)
+    uid = next(k for k, item in dataset.entries.items() if item.native_id == "A/p5")
+    visible = dataset.entries[uid].visible
+    assert visible == (True, False, True, False, True, False, True, False, True)
+    assert not any(seen(points[5]))
+    for entry in dataset.entries.values():
+        compare(
+            dataset.tree.need(entry.image).locate(relocated, entry.image),
+            direct / "Subtomograms" / (entry.native_id + "_stack2d.mrcs"),
+        )
+    assert preview(relocated, extract(good, spec, branch))["reuse"]["shared"] == 6
+    assert storage.digest(moved) == inputs.tree.need(dataset.motion).sha256
+
+
+@pytest.mark.parametrize("fault", ["short", "missing", "unnamed"])
+def test_incomplete_tracks_block_extraction_before_dispatch(tmp_path, fault):
+    source, root = control(tmp_path)
+    manifest = source / "set.star"
+    manifest.write_text(manifest.read_text() + "_rlnTomoTrajectoriesFile shifts.star\n")
+    path = motion_file(source, short=fault == "short", wrong_name=fault == "missing")
+    if fault == "unnamed":
+        path.write_text(path.read_text().replace("data_A/p5", "data_0"))
+    with pytest.raises(ValueError, match="trajectory|trajectories"):
+        first = submit(root, selected(source))
+        spec = sta_pixels.Extract(
+            representation="relion-stack2d", box=32, crop=24, binning=1.0, min_frames=2
+        )
+        preview(root, extract(first, spec))

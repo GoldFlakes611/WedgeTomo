@@ -103,3 +103,36 @@ Warp's normalized input maps 0 and 1 to the first and last pixel centres. Multip
 For RELION, `subtomo.cpp` lines 907–1025 multiply the signed Fourier observation by **c = CTF × dose weight** and accumulate **c²** on the normal CTF route. The no-CTF branch starts from unit weights and applies the contrast sign. Optical aberration corrections and requested whitening act before writing. The 2D stack keeps the compact cropped observations. The tomography optimiser reconstructs the observation model using the linked tilt and particle tables. The 3D branch backprojects data, squared weights and multiplicity at the selected orientation. Its normal cropped companion has dimensions (N/2+1, N, 2N) in file XYZ. Do not interpret that grid as a real-space map at the particle pitch. The 3D optimiser needs the corresponding CTF and multiplicity layout. Never compensate for omitted corrections by simply changing a flag in the STAR file.
 
 For Warp 2D, `--dont_premultiply` changes the samples and the premultiplication flag. `--max_missing_tilts` controls eligibility for the compact series. `--n_tilts` restricts lowest-dose inputs. The intended downstream program is tomography-mode `relion_refine` with the exported set. For Warp 3D, `--dont_normalize_3d` controls volume normalization. Its image and separate CTF belong to the conventional 3D-image refinement path, using a compatible image/optics STAR after any required conversion. Its consumer is unverified in this inventory. The shared `--dont_normalize_input` affects the initial field. Reuse within the same verified representation only. Native extraction and subsequent optimiser consumption require separate tests for each path.
+
+## 7B implementation and validation
+
+The [particle guide](particles.md) gives the installed Python and CLI operations. The capability inventory above records the starting point at 7A. This table separates implemented routes from evidence for a particular representation. The [tutorials](tutorials.md) specify the full native workflows.
+
+| Route | Delivered at 7B | Validation and limits |
+|---|---|---|
+| Project selections | Observations, import by job, merge, order, class, pose and half edits, duplicate preview, removal, trace, export, recovery | Synthetic validation of independent frames, distance boundaries, ambiguity, parent preservation, moved projects, missing files and shared images. No project discovery or pipeline editing. |
+| Registration and preparation | Map and mask role, geometry, symmetry and history, RELION image handler and mask creation | Synthetic validation of asymmetric landmarks, immutable derivatives, header conflicts and unavailable payloads. TS_1 also uses a registered EMD-15854 template. |
+| RELION acquisition and picking | MDOC import, movie correction, CTFFIND, exposure review, sampling, IMOD alignment, reconstruction, cryoCARE training and prediction, sphere observations | Experimental TS_01. 41 movies, one excluded blank exposure, 40 aligned views, 10 Å reconstruction. GPU training and prediction supplied the annotation volume. The extractor reads the aligned observations. |
+| RELION extraction | Native 2D stacks or 3D pseudo-subtomograms with their linked tables and weights, import and per-particle reuse | Experimental TS_01, 128 stacks at 8.10 Å. Synthetic validation of both modes, edge visibility, named motion, change of box and independent native controls. The pinned extractor runs on CPU. |
+| PyTom Match Pick | A basic GPU search and registration of poses, scores and locations followed by RELION extraction | Synthetic validation on a single RTX 2080, including input from a relocated Stage 6 project. |
+| Warp preparation and picking | Motion, quality, tilt import, alignment, hand, CTF, reconstruction, matching, threshold and half assignment | Experimental TS_1, 41 views, 10 Å reconstruction. Recorded decisions include the EMD-15854 search, flipped control and 326 retained particles. |
+| Warp extraction | Isolated 2D particle series or 3D particles and CTFs, native import and reuse | Experimental TS_1, single GPU. 326 series and a six-particle 3D branch at 4 Å. Separate native controls and restored-project reuse in each format. |
+| RELION extraction from Warp picks | Register actual motion-corrected detector images and rigid pre-M geometry with `warp-relion-views`, then `relion-extract` | Experimental TS_1, six particles and 41 views per particle at 3.1576 Å. The separate Warp particle export uses virtual projections and a placeholder. Never give that placeholder to an extractor. |
+| Retained intermediates | Confirmed removal of unused, reproducible IMOD input stacks | Synthetic validation of queue, cancellation, recovery and shared references. Required images, restart files and external inputs remain protected. |
+
+The two experimental rows of input data are single-series workstation runs. Multi-series processing and physical multi-device scaling remain unmeasured. Extraction alone qualifies neither a downstream optimiser nor a transfer to M. The next milestones check those consumers independently.
+
+### Parameter checks through extraction
+
+All 158 stable entries in the six additional serial interfaces below round-tripped through typed settings into the pinned native parsers. The same renderer is available through `wedge sta render`. The C++ checks read the public parameter fields after parsing and test the optimiser-set file indirection. The Python checks read the original command context before a callback. No composite probe represents a recommended scientific job.
+
+| Native interface | Common and advanced entries checked | Project execution exercised |
+|---|---:|---|
+| `tomo_subtomo` | 41 | 2D stacks and 3D pseudo-subtomograms with combined weights |
+| `image_handler` | 77 | Individual map preparation steps, including filtering, resampling and reboxing |
+| `mask_create` | 22 | Density threshold, extension and optional soft edge |
+| `get_particle_poses spheres` | 4 | Recorded sphere inputs and physical spacing |
+| `denoise cryoCARE:train` | 7 | The selected training halves and a bounded model |
+| `denoise cryoCARE:predict` | 7 | The resulting model with explicit tile and device selection |
+
+Program-wide parameter access includes operations outside a particular project product. For example, the image utility can write colour images, the extractor can generate diagnostic sums and the mask tool can start without a density. Such options can be rendered or checked at the parser without implying a verified volume, paired weight or other publishable result. Use the project operation to establish the supported role and its scientific dependencies. Consult [the Stage 6 RELION guide](../stage-6/relion.md) for the original manager interfaces.

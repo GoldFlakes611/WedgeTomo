@@ -1,13 +1,14 @@
 """Physical landmarks in centered Å, Warp normalized picks and output pixels."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import mrcfile
 import numpy as np
 import pytest
 
-from wedgetomo import particles as p
 from wedgetomo import (
+    local_queue,
     sta_devices,
     sta_files,
     sta_jobs,
@@ -19,6 +20,7 @@ from wedgetomo import (
     warp_geometry,
     warp_management,
 )
+from wedgetomo import particles as p
 from wedgetomo import sta_warp as w
 from wedgetomo import sta_warp_export as export
 from wedgetomo import sta_warp_particles as pick
@@ -349,6 +351,54 @@ def test_warp_export_choices_and_boundaries(tmp_path):
         export.invocation(spec)
 
 
+def test_warp_limited_dose_then_visibility_in_tomogram_order(tmp_path, monkeypatch):
+    state = fixture(tmp_path)
+    first = state
+    original = state.geometry.rows
+    # First two exposures by dose are at positions 2 and 0 in this order.
+    rows = tuple(
+        row.model_copy(
+            update={"source": row.source.model_copy(update={"prior_e_A2": prior})}
+        )
+        for row, prior in zip(original, (3.0, 6.0, 0.0), strict=True)
+    )
+    state = state.model_copy(
+        update={"geometry": state.geometry.model_copy(update={"rows": rows})}
+    )
+    spec = export.Export(
+        representation="warp-stack2d",
+        box=16,
+        pitch_A=4.0,
+        diameter_A=24,
+        n_tilts=2,
+        devices=sta_devices.Request(),
+    )
+    assert export.selected_views(state, spec) == (rows[0], rows[2])
+    assert spec.effective() != spec.model_copy(update={"n_tilts": None}).effective()
+    assert (
+        spec.effective(views=2) == spec.model_copy(update={"n_tilts": None}).effective()
+    )
+    picks, _ = pick.observations(
+        [peak()], state.frame, "shell", "b" * 32, "c" * 32, "d" * 64
+    )
+    (particle,) = p.from_picks(picks)
+    edge = particle.model_copy(update={"xyz_A": (110.0, 0.0, 44.0)})
+    assert export.visibility(state, edge, spec) == (True, False)
+    assert export.visibility(first, particle, spec) == (True, False)
+    monkeypatch.setattr(w, "call", lambda arguments, devices: arguments)
+    argv = export.invocation(spec)
+    assert argv[argv.index("--n_tilts") + 1] == "2"
+    with pytest.raises(ValueError, match="all tilts enabled"):
+        export.selected_views(
+            state, spec.model_copy(update={"representation": "warp-volume3d"})
+        )
+    with pytest.raises(ValueError, match="more tilts"):
+        export.selected_views(state, spec.model_copy(update={"n_tilts": 4}))
+    tied = state.geometry.model_copy(update={"rows": (rows[0], original[1], rows[2])})
+    with pytest.raises(ValueError, match="ambiguous dose"):
+        export.selected_views(state.model_copy(update={"geometry": tied}), spec)
+
+
 def test_join_subsets_and_reordered_warp_exports_by_stable_id():
     a, b = "a" * 32, "b" * 32
     rows = [
@@ -417,7 +467,22 @@ def test_warp_queue(tmp_path):
     def run(job):
         plan = sta_jobs.preview(root, job)
         print("preview", job.parameters["operation"], plan.get("blocked"))
-        result = sta_jobs.submit(root, job)
+        if "sta_gpu" in plan:
+            number = sta_jobs.submit(root, job, save=True)["job"]
+            limits = local_queue.Limits(memory_mib=4096, gpus=1)
+            with local_queue.own(root), ThreadPoolExecutor(max_workers=1) as pool:
+                queue = local_queue.Coordinator(root, limits, pool, paused=False)
+                (ticket,) = queue.submit([number], 3072, False)
+                queue.tick()
+                task, memory, gpus = queue.work[ticket]
+                assert (memory, gpus) == (3072, 1)
+                assert task.result(timeout=265) is None
+                queue.tick()
+                assert not queue.work
+                result = local_queue.entries(root)[-1]
+                assert result["state"] == "succeeded", result
+        else:
+            result = sta_jobs.submit(root, job)
         if result["state"] != "succeeded":
             with storage.transaction(root, reading=True) as db:
                 print(

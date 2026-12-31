@@ -13,7 +13,7 @@ from typing import Literal
 
 import mrcfile
 import numpy as np
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from . import particles as p
 from . import (
@@ -65,6 +65,7 @@ class Export(Record):
     pitch_A: Positive
     diameter_A: Size
     max_missing_tilts: int = Field(default=5, ge=0)
+    n_tilts: Size | None = None
     normalize: bool = True
     premultiply: bool = True
     normalize_3d: bool = True
@@ -74,7 +75,7 @@ class Export(Record):
     def flat(self) -> bool:
         return self.representation == "warp-stack2d"
 
-    def effective(self) -> storage.Record:
+    def effective(self, *, views: int | None = None) -> storage.Record:
         return dict(
             representation=self.representation,
             box=self.box,
@@ -82,11 +83,41 @@ class Export(Record):
             diameter_A=self.diameter_A,
             normalize=self.normalize,
             **(
+                {"n_tilts": self.n_tilts}
+                if self.n_tilts and self.n_tilts != views
+                else {}
+            ),
+            **(
                 {"premultiply": self.premultiply}
                 if self.flat
                 else {"normalize_3d": self.normalize_3d}
             ),
         )
+
+
+def selected_views(state: w.State, spec: Export) -> tuple[warp_geometry.Row, ...]:
+    """Select by prior dose, then restore native row order before visibility."""
+    if not state.geometry:
+        raise ValueError("missing tilt model")
+    rows = state.geometry.rows
+    require(len(rows) == len(state.order), "incomplete Warp tilt associations")
+    n = spec.n_tilts
+    if n is None:
+        return rows
+    require(n <= len(rows), "requested more tilts than are available")
+    # In the pinned 3D worker the limited-dose gate indexes UseTilt by
+    # rank rather than by tilt ID. A disabled projection can gate another.
+    require(
+        spec.flat or all(row.enabled for row in rows),
+        "limited-dose Warp volumes need all tilts enabled in this build",
+    )
+    if n == len(rows):
+        return rows
+    dose = [float(np.float32(row.source.prior_e_A2)) for row in rows]
+    ranked = sorted(dose)
+    # XML dose validation admits 0.00005 e-/A² on either side.
+    require(ranked[n] - ranked[n - 1] > 0.0001, "ambiguous dose at the tilt cutoff")
+    return tuple(row for row, d in zip(rows, dose, strict=True) if d <= ranked[n - 1])
 
 
 def plan_inputs(state: w.State, spec: Export) -> dict[str, str]:
@@ -106,6 +137,7 @@ def plan_inputs(state: w.State, spec: Export) -> dict[str, str]:
         or (not spec.flat and spec.premultiply and spec.max_missing_tilts == 5),
         "premultiplication and missing-tilt filtering apply to stacks, volume normalization to 3D",
     )
+    selected_views(state, spec)
     xml = state.tree.need(state.xml)
     stars = state.tree.need(state.tomostar)
     if old := spec.existing:
@@ -136,7 +168,7 @@ def plan_inputs(state: w.State, spec: Export) -> dict[str, str]:
     return dict(
         manager=sta_builds.PINNED["WarpTools"],
         worker=sta_builds.PINNED["WarpWorker2"],
-        settings=r.key(spec.effective()),
+        settings=r.key(spec.effective(views=len(state.order))),
         views=r.key(inputs),
         tomostar=stars.sha256,
         tilt=xml.sha256,
@@ -178,7 +210,7 @@ def visibility(state: w.State, particle: p.Particle, spec: Export) -> tuple[bool
     xy = np.asarray(state.acquisition.grid_xy) * state.acquisition.calibration.pitch_A
     limits = xy / 2 - radius
     result = []
-    for row in state.geometry.rows:
+    for row in selected_views(state, spec):
         if not row.enabled:
             result.append(False)
             continue
@@ -216,6 +248,7 @@ def invocation(spec: Export) -> sta_native.Call:
             ),
             *([] if spec.normalize else ["--dont_normalize_input"]),
             *([] if spec.premultiply else ["--dont_premultiply"]),
+            *(["--n_tilts", str(spec.n_tilts)] if spec.n_tilts else []),
             *([] if spec.normalize_3d else ["--dont_normalize_3d"]),
             "--device_list",
             "0",
@@ -289,10 +322,11 @@ def check_tomogram(path: Path, state: w.State, spec: Export) -> str:
     name = state.series + ".tomostar"
     if not state.geometry:
         raise ValueError("missing tilt model")
+    views = selected_views(state, spec)
     require(
         set(tables) == {"global", name}
         and len(tables["global"]) == 1
-        and len(tables[name]) == len(state.order),
+        and len(tables[name]) == len(views),
         "incomplete Warp tomogram association",
     )
     info = tables["global"][0]
@@ -304,7 +338,7 @@ def check_tomogram(path: Path, state: w.State, spec: Export) -> str:
     relion_movie.check(
         info,
         TomoName=name,
-        TomoFrameCount=len(state.order),
+        TomoFrameCount=len(views),
         TomoSizeX=shape[0],
         TomoSizeY=shape[1],
         TomoSizeZ=shape[2],
@@ -314,7 +348,7 @@ def check_tomogram(path: Path, state: w.State, spec: Export) -> str:
         SphericalAberration=cal.spherical_aberration_mm,
         AmplitudeContrast=cal.amplitude_contrast,
     )
-    for row, view in zip(tables[name], state.geometry.rows, strict=True):
+    for row, view in zip(tables[name], views, strict=True):
         check_view(row, view, state.geometry.level_deg)
     return sta_files.relative(info["TomoTiltSeriesName"])
 
@@ -472,7 +506,7 @@ def raw(
             {n: path(n) for n in names},
             group,
             spec.representation,
-            frames=len(state.order),
+            frames=spec.n_tilts or len(state.order),
         )
         for name in names:
             with mrcfile.mmap(path(name), mode="r") as image:
@@ -501,6 +535,7 @@ def prepare(root: Path, c: Recipe, state: w.State, spec: Export) -> sta_jobs.Ste
     parent = c.pins["particles"]
     data = sta_particles.load(root, parent)
     common = plan_inputs(state, spec)
+    selected: list[JsonValue] = [view.source.id for view in selected_views(state, spec)]
     assert state.frame
     frame = state.frame
     inputs = {}
@@ -698,6 +733,7 @@ def prepare(root: Path, c: Recipe, state: w.State, spec: Export) -> sta_jobs.Ste
                 particles=parent,
                 dummy=dummy,
                 source=spec.existing.source if spec.existing else None,
+                selected_views=selected,
                 extraction=spec.model_dump(mode="json"),
                 applied=spec.effective(),
                 premultiplied=spec.flat and spec.premultiply,
@@ -727,6 +763,7 @@ def prepare(root: Path, c: Recipe, state: w.State, spec: Export) -> sta_jobs.Ste
             applied=list(state.history),
             source_revisions=c.pins,
             extraction=spec.effective(),
+            selected_views=selected,
             accepted=len(inputs),
             excluded=removed,
             reuse=report,

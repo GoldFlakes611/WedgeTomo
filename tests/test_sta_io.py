@@ -9,7 +9,7 @@ from wedgetomo import sta_io, storage
 
 def test_reuse_within_one_validation_and_invalidate_after_change(tmp_path, monkeypatch):
     source = tmp_path / "a"
-    body = b"1234" * sta_io.BLOCK
+    body = b"12" * sta_io.BLOCK
     source.write_bytes(body)
     expected = hashlib.sha256(body).hexdigest()
     target = tmp_path / "b"

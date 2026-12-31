@@ -15,7 +15,8 @@ from .capacity import MIB
 from .geometry import require
 
 BLOCK = 4 * MIB
-MINIMUM = 16 * MIB
+# Include a 2x reduced TS_01 detector plane (about 13.6 MiB).
+MINIMUM = 8 * MIB
 
 
 def bandwidth() -> int | None:

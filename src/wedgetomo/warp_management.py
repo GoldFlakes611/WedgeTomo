@@ -9,6 +9,8 @@ covers single SerialEM series with known uniform exposures and unbinned images.
 
 import math
 import os
+from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 from xml.etree import ElementTree as ET
@@ -608,6 +610,25 @@ def _summary(path: Path) -> list[dict[str, Any]]:
     return list(records)
 
 
+def check_measurements(
+    filename: str, targets: Sequence[float], numbers: Sequence[float]
+) -> None:
+    """Compare the decimal TOMOSTAR fields, including the printed threshold."""
+    # The float32 product 27 * 2.64 prints as 71.28001. Subtracting 71.28
+    # in binary64 rounds the exact 0.00001 difference just above the limit.
+    for key, want, got, limit in zip(
+        ("tilt", "axis", "prior dose", "median intensity", "mask fraction"),
+        targets,
+        numbers,
+        ("0.0051", "0.00051", "0.00001", "0.00051", "0.00051"),
+        strict=True,
+    ):
+        require(
+            abs(Decimal(str(want)) - Decimal(str(got))) <= Decimal(limit),
+            f"TOMOSTAR {key} differs for {filename}: expected {want}, read {got}",
+        )
+
+
 def _read_import(root: Path, request: Plan, path: Path) -> Report:
     info = path.parent / "processed_items.json"
     products = (_asset(root, path), _asset(root, info))
@@ -623,7 +644,6 @@ def _read_import(root: Path, request: Plan, path: Path) -> Report:
         relative = os.path.relpath(folder / view.filename, path.parent)
         require(line[0] == relative, "wrong TOMOSTAR movie association or order")
         numbers = [warp_native.number(x) for x in line[1:]]
-        labels = ("tilt", "axis", "prior dose", "median intensity", "mask fraction")
         targets = (
             view.tilt_deg,
             view.axis_deg,
@@ -633,16 +653,7 @@ def _read_import(root: Path, request: Plan, path: Path) -> Report:
         )
         # Two angle decimals, three for axis, intensity and mask, full native
         # single-precision prior dose. A missing source mask remains unknown.
-        for key, want, got, tol in zip(
-            labels,
-            targets,
-            numbers,
-            (0.0051, 0.00051, 1.0e-5, 0.00051, 0.00051),
-            strict=True,
-        ):
-            require(
-                abs(want - got) <= tol, f"TOMOSTAR {key} differs for {view.filename}"
-            )
+        check_measurements(view.filename, targets, numbers)
         tilt, axis, dose, median, mask = numbers
         measured.append(
             Row(

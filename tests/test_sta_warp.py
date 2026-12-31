@@ -16,6 +16,7 @@ from wedgetomo import (
     sta_warp_tilt,
     storage,
     warp_geometry,
+    warp_management,
 )
 from wedgetomo import sta_warp as w
 from wedgetomo import sta_warp_export as export
@@ -207,6 +208,20 @@ def test_warp_integer_tilt_cutoff():
     assert type(saved.max_tilt_deg) is int and saved.max_tilt_deg == 90
     with pytest.raises(ValueError, match="max_tilt_deg"):
         sta_warp_frames.Import(reason="unsupported", max_tilt_deg=43.7)
+
+
+def test_native_float32_dose_on_printed_boundary():
+    target = [-26.0, -93.5, 27 * 2.64, 3.7, 0.0]
+    printed = float(str(np.float32(27) * np.float32(2.64)))
+    assert printed == 71.28001
+    warp_management.check_measurements(
+        "28.tif", target, [*target[:2], printed, *target[3:]]
+    )
+    for wrong in (71.280011, 71.279989, 28 * 2.64):
+        with pytest.raises(ValueError, match="prior dose"):
+            warp_management.check_measurements(
+                "28.tif", target, [*target[:2], wrong, *target[3:]]
+            )
 
 
 def test_warp_export_choices_and_boundaries(tmp_path):

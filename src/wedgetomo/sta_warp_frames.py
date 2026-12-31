@@ -314,16 +314,9 @@ def import_tilts(root: Path, state: w.State, spec: Import) -> sta_jobs.Step:
                 warp_native.number(quality[key]["median"]),
                 0,
             ]
-            for label, x, y, t in zip(
-                columns[1:],
-                expected,
-                row[1:],
-                (0.0051, 0.00051, 1.0e-5, 0.00051, 0.00051),
-                strict=True,
-            ):
-                require(
-                    abs(x - warp_native.number(y)) <= t, f"unexpected {label} for {key}"
-                )
+            warp_management.check_measurements(
+                key, expected, [warp_native.number(value) for value in row[1:]]
+            )
             quality[key]["tomostar"] = dict(zip(columns, row, strict=True))
         for key in spec.excluded:
             work.collect(w.frame_paths(key)[0], "metadata")

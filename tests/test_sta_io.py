@@ -52,3 +52,5 @@ def test_bounded_private_publication(tmp_path, monkeypatch):
     monkeypatch.setenv("WEDGE_STA_READ_MIB_S", "0")
     with pytest.raises(ValueError, match="at least"):
         sta_io.bandwidth()
+    with pytest.raises(ValueError, match="at least"):
+        asset.file.locate(root, asset.name, verify=True)

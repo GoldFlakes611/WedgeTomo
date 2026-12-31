@@ -109,13 +109,15 @@ class File(Record):
 
 
 def _check(path: Path, ref: File, name: str, verify: bool) -> storage.FileVersion:
+    from . import sta_io
+
     stamp = storage.version(path)
     repair = "relink" if ref.external else "restore or regenerate"
     label = f"{ref.kind} {name} ({ref.revision}/{ref.role})"
     if not stamp:
         raise ValueError(f"missing {label}, {repair}")
     require(
-        stamp.size == ref.size and (not verify or storage.digest(path) == ref.sha256),
+        stamp.size == ref.size and (not verify or sta_io.verify(path) == ref.sha256),
         f"incomplete or changed {label}, {repair}",
     )
     return stamp

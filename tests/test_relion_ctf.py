@@ -10,6 +10,14 @@ from wedgetomo import relion_ctf as ctf
 from wedgetomo import relion_movie as film
 
 
+def test_signed_angle_uses_the_manager_writer_precision():
+    assert ctf.star_value(-0.197748) == -0.19775
+    assert ctf.star_value(0.197748) == 0.197748
+    assert ctf.star_value(-0.0003126789) == -0.000312679
+    with pytest.raises(ValueError, match="DefocusAngle"):
+        film.check({"DefocusAngle": "-0.19774"}, DefocusAngle=ctf.star_value(-0.197748))
+
+
 @pytest.mark.parametrize(
     "params",
     [

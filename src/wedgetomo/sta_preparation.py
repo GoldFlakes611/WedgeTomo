@@ -194,8 +194,8 @@ def _ctf(root: Path, state: State, spec: Ctf) -> sta_jobs.Step:
                 v,
                 DefocusU=fit.u_A,
                 DefocusV=fit.v_A,
-                DefocusAngle=fit.azimuth_deg,
-                CtfFigureOfMerit=fit.correlation,
+                DefocusAngle=relion_ctf.star_value(fit.azimuth_deg),
+                CtfFigureOfMerit=relion_ctf.star_value(fit.correlation),
             )
             quality[key].update(
                 fit=fit.model_dump(mode="json"),

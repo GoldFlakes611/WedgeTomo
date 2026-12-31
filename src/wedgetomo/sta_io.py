@@ -94,8 +94,11 @@ def validation() -> Iterator[Validation]:
         _current.reset(token)
 
 
-def verify(path: Path, check: Callable[[], None]) -> str:
+def verify(path: Path, check: Callable[[], None] | None = None) -> str:
     current = _current.get()
+    if current is None and bandwidth() is not None:
+        # Interactive reads (views, individual exports) have no attempt cache.
+        return Validation().digest(path, check)
     return storage.digest(path) if current is None else current.digest(path, check)
 
 

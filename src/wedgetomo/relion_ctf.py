@@ -174,6 +174,17 @@ class Fit(Record):
         return self.u_A * math.cos(phi) ** 2 + self.v_A * math.sin(phi) ** 2
 
 
+def star_value(value: float) -> float:
+    """Predict the pinned manager's CTFFIND textToFloat and STAR serialization.
+
+    RELION metadata_table.cpp reserves one of twelve characters for a minus
+    sign. Keep the independent, unrounded CTFFIND report in Fit.
+    """
+    v = float(np.float32(value))
+    style = "e" if 0 < abs(v) < 0.001 or abs(v) > 100000 else "f"
+    return float(format(v, f".{5 if v < 0 else 6}{style}"))
+
+
 class Fit5(Fit):
     """Raw columns 8–10 in CTFFIND 5.0.2. All three searches are disabled."""
 
@@ -516,8 +527,8 @@ class Plan:
             DefocusU=fit.u_A,
             DefocusV=fit.v_A,
             CtfAstigmatism=abs(fit.u_A - fit.v_A),
-            DefocusAngle=fit.azimuth_deg,
-            CtfFigureOfMerit=fit.correlation,
+            DefocusAngle=star_value(fit.azimuth_deg),
+            CtfFigureOfMerit=star_value(fit.correlation),
             CtfIceRingDensity=density,
             CtfMaxResolution=min(fit.resolution_A or 999.0, 25.0),
         )

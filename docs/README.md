@@ -4,6 +4,7 @@ Start with the [source installation guide](../README.md) or the [0.6.0 Ubuntu qu
 
 ## Average subtomograms
 
+- Read the [independent release decision](../evidence/stage-7/7E/round-1/review.md) and [local report with the completed checklist](stages/stage-7/STAGE_7_MORNING_REPORT.md) before resuming the two resource-blocked jobs.
 - [Replay the two single-series tutorials](stages/stage-7/replay.md) and check the [scope of validation](stages/stage-7/qualification.md).
 - [Recover a reconstruction](stages/stage-7/reconstruction.md), [track particles and manage shared images](stages/stage-7/particles.md) or [check native options](stages/stage-7/backend-inventory.md).
 - [Refine and continue in RELION](stages/stage-7/averaging.md) or [transfer into M and return](stages/stage-7/m-refinement.md).

@@ -6,7 +6,7 @@ WedgeTomo is a Python command-line tool for electron tomography. It tracks input
 
 ## Release status
 
-**0.6.0 is the last independently approved release.** Independent reviewers approved 7A–7D. During the clean [0.7.0 candidate](STAGE_7_UBUNTU_QUICKSTART.md) replay, workstation limits stopped TS_01 at resampling and TS_1 during frame correction. Both lower-demand retries stopped at the same safeguards. Preserve the completed jobs and resume the affected steps only under materially different resource conditions. See the [qualification record](evidence/stage-7/7E/README.md) and [review ledger](docs/stages/stage-7/STAGE_7_DEVELOPMENT_PLAN.md#review-ledger).
+**0.6.0 remains the last approved release.** Independent reviewers approved 7A–7D. [7E is blocked](evidence/stage-7/7E/round-1/review.md) on two incomplete tutorial replays. Workstation limits stopped TS_01 at resampling after 4 of 45 jobs and TS_1 at frame correction after 1 of 34 jobs. Both used their one permitted lower-demand retry. Preserve the completed jobs. Resume the affected steps only after a material improvement in resources. See the [review ledger](docs/stages/stage-7/STAGE_7_DEVELOPMENT_PLAN.md#review-ledger).
 
 | Stage | Result | Limits |
 |---|---|---|
@@ -84,6 +84,8 @@ The [backend guide](docs/stages/stage-6/backends.md) covers 1,453 named settings
 The [direct comparison](docs/stages/stage-6/warp.md#compare-direct-alignments) uses Warp motion correction once and fits IMOD and AreTomo3 independently on the same 31-view synthetic stack. Both fits passed on 124 projected landmarks each, with 0.290 px RMS error for IMOD and 0.435 px for AreTomo3. Warp's [native wrappers](docs/stages/stage-6/warp.md#run-a-wrapper-on-the-same-stack) preserve separate results. On measured L1T1 only the explicit reduced-bandwidth preparation passed the IMOD CPU/GPU limit. A controlled demonstration does not authorize general interchange between programs.
 
 ## Stage 7
+
+The [0.7.0 candidate](STAGE_7_UBUNTU_QUICKSTART.md) passed [2,828 eligible installed tests](evidence/stage-7/7E/matrix5.json) and the separate RELION continuation through Python and the CLI. The two runs produced identical voxels in the joined map and both half-maps. The [qualification record](evidence/stage-7/7E/README.md) distinguishes the earlier pilot studies from the stopped clean runs. A release still requires both tutorials from empty projects through final products on suitable hardware and fresh independent sign-off.
 
 Start with the [upgrade procedure](STAGE_7_UBUNTU_QUICKSTART.md#upgrade-from-060) before saving an STA job in a previous project. The [particle guide](docs/stages/stage-7/particles.md) explains how observations, half assignments, selections and pose edits reference earlier revisions. The [reconstruction guide](docs/stages/stage-7/reconstruction.md) describes how to recover an existing density and its usable metadata.
 

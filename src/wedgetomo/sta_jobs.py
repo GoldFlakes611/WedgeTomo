@@ -127,6 +127,10 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_postprocess
 
         return sta_postprocess.prepare(root, c, req)
+    if req.operation == "relion-expand":
+        from . import sta_expand
+
+        return sta_expand.prepare(root, c, req)
     if req.operation in ("relion-refine", "relion-spa-refine", "relion-continue"):
         from . import sta_refine
 

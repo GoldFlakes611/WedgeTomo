@@ -117,6 +117,21 @@ class Batch:
             reason="Use the selected original observations and any paired weights at their recorded centres",
         )
 
+    def registration(self, table: str | None) -> storage.Record:
+        data = self.data
+        provenance: storage.Record = {}
+        for key in ("dummy", "series", "warp_registration"):
+            if key in data.provenance:
+                provenance[key] = data.provenance[key]
+        if self.virtual:
+            provenance["warp_registration"] = dict(
+                original=data.tomograms,
+                virtual=table,
+                origin="physical centre in Angstrom, extraction shift absorbed",
+                hand="opposite of raw Warp export for RELION defocus at the extracted centre",
+            )
+        return provenance
+
     def carry(self, work: sta_files.Work) -> None:
         # A later tomography operation can request the original detector planes.
         # For 2D refinement only the first image header is needed.

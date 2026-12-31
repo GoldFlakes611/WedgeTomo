@@ -343,16 +343,7 @@ def publish(
         pose_symmetry=settings.symmetry,
         assets=bindings,
     )
-    for key in ("dummy", "series", "warp_registration"):
-        if key in data.provenance:
-            provenance[key] = data.provenance[key]
-    if batch.virtual:
-        provenance["warp_registration"] = dict(
-            original=data.tomograms,
-            virtual=table,
-            origin="physical centre in Angstrom, extraction shift absorbed",
-            hand="opposite of raw Warp export for RELION defocus at the extracted centre",
-        )
+    provenance.update(batch.registration(table))
     next_ops = ["relion-spa-refine" if batch.spa else "relion-refine"]
     if not state.joined:
         next_ops.append("relion-continue")

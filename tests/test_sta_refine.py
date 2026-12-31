@@ -33,10 +33,10 @@ def registered(root, path, role="reference", **extra):
     return submit(root, sta_jobs.request("map-import", "A", {}, spec))
 
 
-def case(tmp, rep="relion-stack2d"):
+def case(tmp, rep="relion-stack2d", **options):
     source, root, original = project(tmp)
     spec = sta_pixels.Extract(
-        representation=rep, box=48, crop=32, binning=1.0, min_frames=7
+        representation=rep, box=48, crop=32, binning=1.0, min_frames=7, options=options
     )
     data = submit(root, extract(original, spec))
     reference = registered(root, source / "target.mrc")
@@ -218,3 +218,47 @@ def test_split_join(tmp_path):
     assert not final.provenance["restartable"]
     with pytest.raises(ValueError, match="joined optimiser"):
         preview(moved, restart(second, 4))
+
+
+@native
+@pytest.mark.integration
+def test_gradient_unassigned_rows_keep_poses_not_old_classes(tmp_path):
+    from wedgetomo import selections, sta_observations
+
+    root, data, _ = case(tmp_path)
+    prior = sta_particles.load(root, data)
+    edit = selections.Edit(
+        labels=dict.fromkeys(prior.rows, 5), reason="Class 5 in the preceding job"
+    )
+    labeled = submit(root, sta_jobs.request("select", "A", {"source": data}, edit))
+    plan = new(
+        data,
+        mode="initial",
+        iterations=4,
+        pins={"particles": labeled},
+        options=dict(
+            grad_ini_subset=3, grad_fin_subset=3, grad_write_iter=4, oversampling=0
+        ),
+    )
+    rev = submit(root, plan)
+    result = sta_relion.load(root, rev)
+    final = sta_particles.load(root, rev)
+    unassigned = set(result.provenance["unassigned"])
+    assert 12 <= len(unassigned) < 24
+    assert final.rows.keys() == prior.rows.keys()
+    for uid, row in final.rows.items():
+        assert row.image == prior.rows[uid].image and row.half == prior.rows[uid].half
+        if uid in unassigned:
+            assert row.class_id is None and row.pose == prior.rows[uid].pose
+            assert result.entries[uid].row["ClassNumber"] == "0"
+        else:
+            assert row.class_id == 1
+    assert all(
+        row.class_id == 5 for row in sta_particles.load(root, labeled).rows.values()
+    )
+    with pytest.raises(ValueError, match="invalid class assignment"):
+        sta_observations.result_rows(
+            sta_observations.select(root, {"data": data}),
+            [e.row for e in result.entries.values()],
+            1,
+        )

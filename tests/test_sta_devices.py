@@ -240,3 +240,25 @@ def test_cancelled_recording_group_releases_both_simulated_devices(
     for board in physical:
         gpu_lease._available(board.uuid)
     assert not list((recording / "test-only-locks").glob("*.pending"))
+
+
+@pytest.mark.parametrize(
+    "ranks,device_count,expected", [(1, 1, "4294"), (3, 1, "2147"), (3, 2, "4294")]
+)
+def test_relion_gpu_headroom(recording, monkeypatch, ranks, device_count, expected):
+    from wedgetomo import sta_checkpoint, sta_refine
+
+    monkeypatch.setattr(gpu, "inventory", lambda: boards(device_count))
+    spec = sta_refine.Schedule(iterations=3, ranks=ranks, devices=gpu.Request())
+    settings = sta_checkpoint.Settings(
+        mode="auto" if ranks > 1 else "initial",
+        classes=1,
+        symmetry="C1",
+        skip_align=False,
+        skip_rotate=False,
+        spa=False,
+        diameter_A=100.0,
+    )
+    for values, value in (({}, expected), ({"free_gpu_memory": 1800}, "1800")):
+        call = sta_refine._launch(spec, settings, values, resume=False)
+        assert call.argv[call.argv.index("--free_gpu_memory") + 1] == value

@@ -437,6 +437,7 @@ tests/test_sta_extraction.py
 tests/test_sta_inventory.py
 tests/test_sta_io.py
 tests/test_sta_movies.py
+tests/test_sta_poses.py
 tests/test_sta_preparation.py
 tests/test_sta_pytom.py
 tests/test_sta_recovered.py

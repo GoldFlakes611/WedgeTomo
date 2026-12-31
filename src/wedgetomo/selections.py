@@ -125,6 +125,8 @@ def _sources(parents: dict[str, Resolved]) -> dict[str, Source]:
 
 def _updated(row: p.Particle, delta: p.Delta) -> p.Particle:
     fields = delta.model_dump(exclude_none=True)
+    if delta.class_id == "unassigned":
+        fields["class_id"] = None
     if delta.pose is not None:
         # A refined pose is supplied by this revision. It need not represent
         # the picker's angle or have an observation as its supplier.

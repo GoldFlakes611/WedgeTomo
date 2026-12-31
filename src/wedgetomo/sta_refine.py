@@ -212,6 +212,19 @@ def _launch(
             spec.devices, sta_devices.inventory(), refinement=mode
         )
         values["gpu"] = binding.relion
+        # RELION reserves decimal MB per GPU share then allocates the
+        # balance. The default zero reserve can consume the whole board.
+        shares = min(
+            sum(i in group for group in binding.indices)
+            for i in range(len(binding.boards))
+        )
+        reserve = max(
+            2400,
+            (max(board.total_mib for board in binding.boards) - binding.vram_mib)
+            * MIB
+            // 1_000_000,
+        )
+        values.setdefault("free_gpu_memory", (reserve + shares - 1) // shares)
     options = sta_options.Options(
         tool="refine",
         mode="resume" if resume else "new",
@@ -305,6 +318,16 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         else:
             values["ios"] = start + "/optimisation_set.star"
         if spec.mode == "initial":
+            for row in batch.rows.values():
+                # A previous model's assignments cannot describe an
+                # observation this gradient optimiser has yet to visit.
+                for label in (
+                    "ClassNumber",
+                    "LogLikeliContribution",
+                    "MaxValueProbDistribution",
+                    "NrOfSignificantSamples",
+                ):
+                    row.pop(label, None)
             values.update(grad=True, denovo_3dref=True)
             if spec.align is not None:
                 aligned = (folder + "/initial_model.mrc", spec.symmetry.upper())

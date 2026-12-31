@@ -335,7 +335,9 @@ class Delta(Record):
 
     xyz_A: Point | None = None
     pose: Pose | None = None
-    class_id: Size | None = None
+    # None inherits the previous label. An unsampled mini-batch row has
+    # no class in the new model, even if it had one in an earlier run.
+    class_id: Size | Literal["unassigned"] | None = None
     half: Half | None = None
     image: Image | None = None
     observations: tuple[s.Identity, ...] | None = None

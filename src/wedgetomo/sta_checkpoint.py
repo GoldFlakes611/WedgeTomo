@@ -223,9 +223,13 @@ def publish(
     path = state.prefix + "_optimiser.star"
     data = batch.data
     rows, changes = sta_observations.result_rows(
-        batch, state.particles["particles"], settings.classes
+        batch,
+        state.particles["particles"],
+        settings.classes,
+        gradient=settings.mode == "initial",
     )
     counts = Counter(int(row["ClassNumber"]) for row in rows.values())
+    require(counts[0] < len(rows), "no particles assigned in the selected model")
     frame = batch.selected.population
     split = len(state.models) == 2
     assets: dict[str, sta_assets.Asset] = {}
@@ -325,6 +329,7 @@ def publish(
         selection=batch.parent,
         half_counts=batch.halves,
         class_counts={str(k): counts[k] for k in range(1, settings.classes + 1)},
+        unassigned=[k for k, row in rows.items() if row["ClassNumber"] == "0"],
         checkpoint=checkpoint.model_dump(mode="json"),
         continued=continued,
         restartable=not state.joined,

@@ -270,7 +270,7 @@ def select(root: Path, pins: dict[str, str], *, spa: bool = False) -> Batch:
 
 
 def result_rows(
-    batch: Batch, rows: list[r.Row], classes: int
+    batch: Batch, rows: list[r.Row], classes: int, *, gradient: bool = False
 ) -> tuple[dict[str, r.Row], dict[str, p.Delta]]:
     ids = {r0[batch.identifier]: uid for uid, r0 in batch.rows.items()}
     found = {}
@@ -308,6 +308,20 @@ def result_rows(
         pose = r.pose(current)
         require(pose and pose.angles_deg and pose.origin_A, "missing fitted pose")
         label = int(current["ClassNumber"])
+        if gradient and label == 0:
+            # exp_model.cpp initializes unassigned particles to zero. A
+            # bounded gradient model need never visit every observation.
+            for fields in (r.ORIGIN, r.ANGLES):
+                a, b = r.triplet(old, fields), r.triplet(current, fields)
+                require(
+                    a is not None
+                    and b is not None
+                    and np.allclose(a, b, atol=0.001, rtol=0),
+                    f"{name}: changed pose without a class assignment",
+                )
+            changes[uid] = p.Delta(class_id="unassigned")
+            found[uid] = current
+            continue
         require(1 <= label <= classes, "invalid class assignment")
         # Preserve precise centre and local axes on a decimal STAR write.
         if pose and particle.pose and not batch.virtual:

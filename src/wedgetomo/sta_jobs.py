@@ -127,6 +127,10 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
         from . import sta_postprocess
 
         return sta_postprocess.prepare(root, c, req)
+    if req.operation == "modelangelo-input":
+        from . import sta_modelangelo
+
+        return sta_modelangelo.prepare(root, c, req)
     if req.operation == "relion-expand":
         from . import sta_expand
 

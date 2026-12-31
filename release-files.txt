@@ -293,6 +293,7 @@ src/wedgetomo/sta_files.py
 src/wedgetomo/sta_import.py
 src/wedgetomo/sta_io.py
 src/wedgetomo/sta_jobs.py
+src/wedgetomo/sta_modelangelo.py
 src/wedgetomo/sta_movies.py
 src/wedgetomo/sta_native.py
 src/wedgetomo/sta_observations.py
@@ -442,6 +443,7 @@ tests/test_sta_expand.py
 tests/test_sta_extraction.py
 tests/test_sta_inventory.py
 tests/test_sta_io.py
+tests/test_sta_modelangelo.py
 tests/test_sta_movies.py
 tests/test_sta_poses.py
 tests/test_sta_postprocess.py

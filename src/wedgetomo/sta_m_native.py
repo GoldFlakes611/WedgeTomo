@@ -210,7 +210,7 @@ def call(
         ]:
             file = path.parent.parent / "lib" / filename
             require(
-                file.is_file() and storage.digest(file) == signature,
+                file.is_file() and sta_native.dependency_digest(file) == signature,
                 f"check {filename} in WEDGE_STA_WARP, M requires libtorch 2.13.0 cuda129_mkl_h546cc0b_302",
             )
             binaries.append(

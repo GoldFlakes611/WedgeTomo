@@ -103,6 +103,55 @@ def test_real_arguments_and_worker_environment(recording, visible, layout, wire)
     ]
 
 
+def test_preview_reuses_only_unchanged_worker_identity(recording, monkeypatch):
+    from wedgetomo import selections, sta_activity, sta_jobs, storage
+
+    root = recording / "study"
+    storage.initialize(root, "worker preview")
+    worker = recording / "relion_refine_mpi"
+    recipe = sta_jobs.request(
+        "relion-refine", "A", {}, selections.Edit(reason="preview the recording worker")
+    )
+    reads = []
+    digest = storage.file_digest
+
+    def observe(path):
+        if path == worker:
+            reads.append(path)
+        return digest(path)
+
+    def prepare(root, c, req):
+        target = sta_activity.target(worker.name, worker)
+        return sta_jobs.Step(
+            {"worker": target.model_dump(mode="json")}, lambda ctx: pytest.fail()
+        )
+
+    monkeypatch.setattr(storage, "file_digest", observe)
+    monkeypatch.setattr(sta_jobs, "_prepare", prepare)
+    first = sta_jobs.preview(root, recipe)
+    assert sta_jobs.preview(root, recipe) == first
+    assert len(reads) == 1
+    # Submission planning still verifies the worker independently.
+    assert sta_jobs.plan(root, recipe) == first
+    assert len(reads) == 2
+    replacement = recording / "new-worker"
+    replacement.write_bytes(worker.read_bytes().replace(b"TEST_RANK", b"WORK_RANK"))
+    replacement.chmod(0o700)
+    replacement.replace(worker)
+    changed = sta_jobs.preview(root, recipe)
+    assert changed != first and len(reads) == 3
+    result = changed["product"]["metadata"]["preview"]["worker"]
+    assert result["sha256"] == digest(worker)
+    worker.unlink()
+    with pytest.raises(FileNotFoundError):
+        sta_jobs.preview(root, recipe)
+    replacement.write_bytes(b"#!/bin/sh\nexit 0\n")
+    replacement.chmod(0o700)
+    replacement.replace(worker)
+    assert sta_jobs.plan(root, recipe) == sta_jobs.plan(root, recipe)
+    assert len(reads) == 5
+
+
 def test_relocation_recomputes_indices_and_limits_visibility(recording):
     first = boards(4)
     new = gpu.allocation(first, visible="3,2,1", container="1,2,3")

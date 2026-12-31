@@ -48,6 +48,22 @@ def _digest(path: Path, stamp: storage.FileVersion) -> str:
     return storage.digest(path)
 
 
+def _build_digest(path: Path, info: os.stat_result) -> str:
+    # Conda can hard-link binaries into the package cache. Project files have
+    # stricter ownership rules, so keep this helper specific to native tools.
+    stamp = storage.FileVersion(
+        info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    )
+    return _digest(path.resolve(), stamp)
+
+
+def dependency_digest(path: Path, info: os.stat_result | None = None) -> str:
+    """Share build checks in previews. Verify worker and tracer files at launch."""
+    if sta_jobs.previewing.get() and os.access(path, os.R_OK):
+        return _build_digest(path, info or path.stat())
+    return storage.digest(path)
+
+
 def executable(name: str) -> tuple[Path, s.Build]:
     if name in relion_profiles.DATA:
         version, expected, key = relion_profiles.DATA[name]
@@ -88,13 +104,7 @@ def executable(name: str) -> tuple[Path, s.Build]:
             )
     if not path.is_file() or not path.is_absolute() or not os.access(path, os.X_OK):
         raise ValueError(f"missing native executable {name}, check {path}")
-    # Conda installations can hard-link a read-only executable to the
-    # package cache. The single-link rule applies to project files.
-    info = path.stat()
-    stamp = storage.FileVersion(
-        info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-    )
-    actual = _digest(path.resolve(), stamp)
+    actual = _build_digest(path, path.stat())
     require(
         actual == expected, f"unqualified {name} build {actual}, expected {expected}"
     )

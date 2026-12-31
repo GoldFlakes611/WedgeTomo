@@ -17,7 +17,6 @@ from . import (
     sta_devices,
     sta_native,
     sta_reservation,
-    storage,
 )
 from .capacity import MIB
 from .geometry import require
@@ -37,7 +36,7 @@ def target(name: str, path: Path, *, compute: bool = True) -> Target:
     info = path.stat()
     return Target(
         name=name,
-        sha256=storage.digest(path),
+        sha256=sta_native.dependency_digest(path, info),
         device=info.st_dev,
         inode=info.st_ino,
         compute=compute,
@@ -55,8 +54,9 @@ def profiler() -> Path:
     require(
         tracer.is_absolute()
         and tracer.is_file()
-        and storage.digest(tracer) == profiles.PROFILER
-        and storage.digest(tracer.parent / "libcupti.so.12") == profiles.CUPTI,
+        and sta_native.dependency_digest(tracer) == profiles.PROFILER
+        and sta_native.dependency_digest(tracer.parent / "libcupti.so.12")
+        == profiles.CUPTI,
         "configure the qualified CUDA activity recorder",
     )
     return tracer

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,8 @@ from .geometry import require
 from .measured import Record
 from .recipes import AnalysisRequest, Recipe, Resources, checked
 from .storage import Record as Document
+
+previewing = ContextVar("sta_preview", default=False)
 
 
 @dataclass(frozen=True)
@@ -69,7 +72,11 @@ def request(
 
 
 def preview(root: Path, recipe: Recipe) -> Document:
-    return plan(root.resolve(strict=True), checked(recipe), preview_only=True)
+    token = previewing.set(True)
+    try:
+        return plan(root.resolve(strict=True), checked(recipe), preview_only=True)
+    finally:
+        previewing.reset(token)
 
 
 def submit(

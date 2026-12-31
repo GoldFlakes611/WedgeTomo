@@ -135,3 +135,54 @@ def test_stream_fiducial_stack_in_nominal_order(tmp_path):
             prep.Fiducials(diameter_nm=10.0),
             lambda: None,
         )
+
+
+@pytest.mark.parametrize("w,h", [(32, 44), (34, 46), (34, 44), (32, 46)])
+def test_reduced_detector_sampling_preserves_center_and_removes_aliases(w, h):
+    from wedgetomo import sta_sampling
+
+    a, b = w - w % 4, h - h % 4
+    y, x = np.mgrid[:h, :w]
+    x, y = x - w // 2, y - h // 2
+
+    def analytic(dx, dy):
+        return (
+            1.75
+            + np.sin(2 * np.pi * (3 * dx / a + 2 * dy / b))
+            + 0.35 * np.cos(2 * np.pi * (dx / a - 5 * dy / b))
+        )
+
+    raw = (
+        analytic(x, y)
+        + 0.4 * np.cos(2 * np.pi * x / 4)
+        + 0.85 * np.sin(2 * np.pi * (a // 4 + 2) * x / a)
+        + 0.7 * np.cos(2 * np.pi * (b // 4) * y / b)
+        + 0.3 * np.sin(2 * np.pi * (b // 4 + 1) * y / b)
+    )
+    if w % 4:
+        raw[:, [0, -1]] = 128
+    if h % 4:
+        raw[[0, -1], :] = -80
+    reduced = sta_sampling.lower_resolution(raw.astype("f4"))
+    assert reduced.dtype == np.float32 and reduced.shape == (b // 2, a // 2)
+    vv, uu = np.mgrid[: b // 2, : a // 2]
+    u, v = 2 * uu - a // 2, 2 * vv - b // 2
+    expected = analytic(u, v)
+    error = np.max(np.abs(reduced - expected))
+    shift = np.max(abs(reduced - analytic(u + 1, v)))
+    alias = np.max(abs(expected - raw[v + h // 2, u + w // 2]))
+    print(
+        "input grid",
+        w,
+        h,
+        "max sample error",
+        error,
+        "offset",
+        shift,
+        "unfiltered",
+        alias,
+    )
+    assert error <= 2e-5 < min(shift, alias)
+    assert abs(reduced[b // 4, a // 4] - 2.10) < 2e-5
+    with pytest.raises(ValueError, match="even"):
+        sta_sampling.lower_resolution(raw[1:, :].astype("f4"))

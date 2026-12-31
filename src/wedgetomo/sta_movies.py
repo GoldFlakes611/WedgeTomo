@@ -207,6 +207,7 @@ class State(Record):
     tree: sta_files.Tree
     history: tuple[Name, ...]
     pitch_A: Positive
+    view_grid_xy: XY | None = None
     excluded: dict[Name, Name] = {}
     quality: dict[Name, dict[Name, JsonValue]] = {}
     parameters: dict[Name, JsonValue] = {}

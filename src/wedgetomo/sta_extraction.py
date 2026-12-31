@@ -546,11 +546,10 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
     samples = spec.box**3 * 4
     frames = max(len(source.geometry[t].views) for t in series)
     per_thread = 12 * samples + 32 * spec.box**2 * frames
-    memory = (
-        256 * MIB
-        + (spec.ranks * (peak + spec.threads * per_thread) if fresh else 0)
-        + len(keep) * 16384
-    )
+    # The qualified CPU reader assembles an RFLOAT stack before copying
+    # to float32. Include the overlap while that stack is still live.
+    per_rank = max(3 * peak, peak + spec.threads * per_thread)
+    memory = 256 * MIB + (spec.ranks * per_rank if fresh else 0) + len(keep) * 16384
     return sta_native.step(
         dict(
             blocked=blocked,

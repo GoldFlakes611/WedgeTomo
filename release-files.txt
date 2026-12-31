@@ -297,6 +297,7 @@ src/wedgetomo/sta_preparation.py
 src/wedgetomo/sta_relion.py
 src/wedgetomo/sta_reservation.py
 src/wedgetomo/sta_reuse.py
+src/wedgetomo/sta_sampling.py
 src/wedgetomo/sta_spheres.py
 src/wedgetomo/sta_views.py
 src/wedgetomo/sta_warp.py

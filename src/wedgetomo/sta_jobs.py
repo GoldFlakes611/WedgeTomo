@@ -126,6 +126,7 @@ def _prepare(root: Path, c: Recipe, req: AnalysisRequest) -> Step:
     if req.operation in (
         "relion-ctf",
         "tilt-selection",
+        "relion-sample",
         "relion-align",
         "relion-reconstruct",
     ):

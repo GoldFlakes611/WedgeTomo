@@ -85,7 +85,7 @@ def update(
     work: sta_files.Work,
     table: str,
     history: str,
-    following: str,
+    following: str | tuple[str, ...],
     settings: Record,
     **changes: object,
 ) -> State:
@@ -94,7 +94,7 @@ def update(
         tree=work.tree,
         table=table,
         history=(*state.history, history),
-        next_operations=(following,),
+        next_operations=(following,) if isinstance(following, str) else following,
         parameters=settings.model_dump(mode="json"),
         **changes,
     )
@@ -283,7 +283,7 @@ def _select(root: Path, state: State, spec: Review) -> sta_jobs.Step:
             work,
             table,
             "selection",
-            "relion-align",
+            ("relion-align", "relion-sample"),
             spec,
             excluded=spec.excluded,
         )
@@ -298,7 +298,7 @@ def _select(root: Path, state: State, spec: Review) -> sta_jobs.Step:
                 for e in state.acquisition.exposures
             ],
             "blocked": state.tree.preview(root, references(state)),
-            "next": ["relion-align"],
+            "next": ["relion-align", "relion-sample"],
         },
         [],
         run,
@@ -313,6 +313,12 @@ def prepare(root: Path, c: Recipe, req: AnalysisRequest) -> sta_jobs.Step:
         return _ctf(root, state, Ctf.model_validate_json(raw))
     if req.operation == "tilt-selection":
         return _select(root, state, Review.model_validate_json(raw))
+    if req.operation == "relion-sample":
+        from . import sta_sampling
+
+        return sta_sampling.prepare(
+            root, state, sta_sampling.Sampling.model_validate_json(raw)
+        )
     if req.operation == "relion-align":
         return _align(root, state, Fiducials.model_validate_json(raw))
     if req.operation == "relion-reconstruct":
@@ -327,7 +333,7 @@ class Fiducials(Record):
     """
 
     diameter_nm: Positive
-    prealignment_bin: Literal[2, 8] = 8
+    prealignment_bin: Literal[2, 4, 8] = 8
 
 
 def _stack_fiducials(
@@ -432,6 +438,7 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
     import re
 
     from . import science as s
+    from . import sta_sampling
     from . import warp_etomo_env as etomo
 
     directory = sta_native.variable("WEDGE_STA_IMOD")
@@ -463,15 +470,8 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             sha256=storage.digest(Path(directory) / "bin/etomo.jar"),
         ),
     )
-    included = {e.name for e in state.acquisition.exposures} - state.excluded.keys()
-    images = {
-        "Motion/" + str(Path(k).with_suffix("")).replace(".", "_") + ".mrc"
-        for k in included
-    }
-    shape = tuple(
-        round(n * state.acquisition.calibration.pitch_A / state.pitch_A)
-        for n in state.acquisition.grid_xy
-    )
+    images = sta_sampling.names(state, ".mrc")
+    shape = sta_sampling.shape(state)
     table = "Align/aligned_tilt_series.star"
     folder = "Align/external/" + state.series + "/"
     args = (
@@ -570,6 +570,14 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
                 (shape[0], shape[1]),
             )
             worst = max(worst, deviation)
+            if deviation > 0.001:
+                work.ctx.append(
+                    (
+                        f"{v['MicrographName']} XF {xf} and RELION "
+                        f"({v['TomoZRot']} deg, {v['TomoXShiftAngst']}, {v['TomoYShiftAngst']} A)"
+                        f" differ by {deviation} detector px\n"
+                    ).encode()
+                )
             quality[movie(v, state)].update(
                 aligned_input_sha256=hashes[v["MicrographName"]],
                 xf=xf,
@@ -581,7 +589,7 @@ def _align(root: Path, state: State, spec: Fiducials) -> sta_jobs.Step:
             )
         require(
             worst <= 0.001,
-            f"IMOD field and STAR differ by {worst} px, inspect the alignment",
+            f"IMOD field and STAR differ by {worst} px, inspect the alignment log",
         )
         for field in (table, name):
             work.collect(field, "table")
@@ -652,7 +660,7 @@ def _reconstruct(root: Path, state: State, spec: Reconstruction) -> sta_jobs.Ste
     import math
 
     from . import science as s
-    from . import sta_assets
+    from . import sta_assets, sta_sampling
     from .particles import Frame
 
     shape = spec.shape(state.pitch_A)
@@ -692,11 +700,7 @@ def _reconstruct(root: Path, state: State, spec: Reconstruction) -> sta_jobs.Ste
     launch = sta_native.relion(cmd)
     names = references(state)
     included = set(state.acquisition.by_movie()) - state.excluded.keys()
-    images = {
-        "Motion/" + str(Path(k).with_suffix("")).replace(".", "_") + suffix
-        for k in included
-        for suffix in ("_EVN.mrc", "_ODD.mrc")
-    }
+    images = sta_sampling.names(state, "_EVN.mrc", "_ODD.mrc")
     grid = (spec.width, spec.height, spec.depth)
     table = target + "/tomograms.star"
     volume_bytes = math.prod(shape) * 4
@@ -783,7 +787,7 @@ def _reconstruct(root: Path, state: State, spec: Reconstruction) -> sta_jobs.Ste
         run,
         retained=2 * volume_bytes + 8 * MIB,
         scratch=256 * MIB,
-        memory=views_bytes + 7 * volume_bytes + 512 * MIB,
+        memory=max(3 * views_bytes, views_bytes + 7 * volume_bytes) + 512 * MIB,
         effective=(
             s.Setting(name="pitch", value=spec.pitch_A, unit="A/px"),
             s.Setting(name="observation_halves", value=("even", "odd")),

@@ -224,6 +224,21 @@ def test_motion_spectrum_ctf_chain(tmp_path, blank):
     result = sta_jobs.inspect(root, selected).result
     assert result["history"][-3:] == ["motion", "ctf-estimate", "selection"]
     assert len(result["quality"]) == 3
+    from wedgetomo import sta_sampling
+
+    recipe = sta_sampling.Sampling(reason="limit native stack footprint")
+    derivative = perform("relion-sample", recipe, selected)
+    resized = sta_jobs.inspect(root, derivative).result
+    assert resized["pitch_A"] == 2.7
+    assert resized["history"][-1] == "detector-bin2"
+    assert resized["next_operations"] == ["relion-align"]
+    assert resized["tree"]["files"].items() >= result["tree"]["files"].items()
+    assert sum(n.startswith("Sampled/frames/") for n in resized["tree"]["files"]) == 9
+    with pytest.raises(ValueError, match="applied steps"):
+        sta_jobs.preview(
+            root,
+            sta_jobs.request("relion-sample", "TS_1", {"series": derivative}, recipe),
+        )
 
 
 def test_flat_split_is_review_only(tmp_path):

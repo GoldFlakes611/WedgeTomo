@@ -15,7 +15,7 @@ import numpy as np
 import pydantic
 from pydantic import Field, model_validator
 
-from . import __version__, _loaded_sources, _source_inventory
+from . import __version__, _loaded_sources, _source_inventory, native_profiles
 from .geometry import require
 from .measured import Name, Record, Sha
 from .science import Setting, Verdict
@@ -29,8 +29,13 @@ TILT_KEYS = frozenset({"imod.tilt", "imod.tilt-gpu"})
 WARP_KEYS = frozenset({"warp.motion", "warp.ctf"})
 GLOBAL_KEYS = frozenset({"imod.patch", "aretomo3.global"})
 TILT_SERIES = frozenset({"warp.import", "warp.reconstruct"})
-WARP_GPU = WARP_KEYS | {"warp.reconstruct"}
-LOCAL_GPU = WARP_GPU | {"imod.tilt-gpu", "aretomo3.global"}
+WARP_GPU = WARP_KEYS | {"warp.reconstruct", *native_profiles.WARP}
+LOCAL_GPU = WARP_GPU | {
+    "imod.tilt-gpu",
+    "aretomo3.global",
+    *native_profiles.RELION_GPU,
+    *native_profiles.ARETOMO,
+}
 UNKNOWN = "unverified"
 NO = "unsupported"
 
@@ -207,7 +212,7 @@ class Profile:
     build: str
     hardware: str
     role: str
-    options: type[Record]
+    parameter_model: type[Record] | str
     products: tuple[str, ...]
     scope: str
     evidence: str
@@ -218,6 +223,25 @@ class Profile:
     vram_mib: int = 0
     coupled: bool = False
     alternatives: tuple[str, ...] = ()
+    worker_version: str | None = None
+
+    @property
+    def producer_build(self) -> str:
+        """Keep a delegated worker's release distinct from its manager catalog."""
+        return self.worker_version or self.build
+
+    @property
+    def options(self) -> type[Record]:
+        # Some backend builders consume the catalog themselves. Load their
+        # parameter types only when the profile is inspected or used.
+        model = self.parameter_model
+        if isinstance(model, str):
+            module, name = model.split(".")
+            cls = getattr(import_module(f".{module}", __package__), name)
+            if not isinstance(cls, type) or not issubclass(cls, Record):
+                raise TypeError("invalid backend parameter model")
+            return cls
+        return model
 
     def parameters(self, requested: Document) -> Document:
         values = self.options.model_validate(requested).model_dump(mode="json")
@@ -247,6 +271,7 @@ class Profile:
             "operation": self.operation,
             "producer": self.producer,
             "build": self.build,
+            **({"producer_build": self.worker_version} if self.worker_version else {}),
             "wrappers": list(self.wrappers),
             "hardware": self.hardware,
             "parameters": schema,
@@ -287,13 +312,13 @@ def identify(item: Binary) -> FileIdentity:
             return FileIdentity(name=item.name, sha256=None, state="missing")
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError("unusable executable")
-        value = digest(path)
+        value = _binary_digest(path)
         return FileIdentity(
             name=item.name,
             sha256=value,
             state="verified" if value == item.sha256 else "different-build",
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return FileIdentity(name=item.name, sha256=None, state="unusable")
 
 
@@ -447,7 +472,7 @@ def gpu_files(profile: Profile) -> list[FileIdentity]:
             _identity(name, root / "lib" / name, sha)
             for name, sha in WARP_LIBRARIES.items()
         )
-    if profile.key == "aretomo3.global":
+    if profile.key in ("aretomo3.global", "warp.aretomo3", *native_profiles.ARETOMO):
         files.append(
             _identity("invoked-AreTomo3", home / "at/AreTomo3", ARETOMO[1].sha256)
         )
@@ -499,6 +524,38 @@ def runtime(profile: Profile) -> Runtime:
     if profile.verdict == NO:
         return Runtime(installation="not-applicable", files=[], device="not-applicable")
     files = [identify(item) for item in profile.binaries]
+    if profile.key in native_profiles.RELION:
+        from . import relion_dependencies
+
+        files.extend(relion_dependencies.identities(profile.key))
+    if profile.key in native_profiles.ETOMO:
+        from . import warp_etomo_env
+
+        value = None
+        state: Literal["missing", "different-build", "verified", "unusable"] = "missing"
+        try:
+            runtime_flags = warp_etomo_env.discover(os.environ)
+            state = "unusable"
+            # Ordered closure includes the headless Java runtime, IMOD
+            # templates and scripts, libraries and delegated programs.
+            paths = warp_etomo_env.dependencies(runtime_flags)
+            value = hashlib.sha256("".join(h for _, h in paths).encode()).hexdigest()
+            state = (
+                "verified"
+                if value == native_profiles.ETOMO_DIGEST
+                else "different-build"
+            )
+        except (ValueError, OSError):
+            pass
+        files.append(
+            FileIdentity(name="Etomo-5.1.12-runtime", sha256=value, state=state)
+        )
+    if profile.key in native_profiles.IMOD:
+        configured_dir = os.environ.get("IMOD_DIR")
+        for name in native_profiles.TOOLS[profile.key]:
+            doc = f"{name}.adoc"
+            path = Path(configured_dir) / "autodoc" / doc if configured_dir else None
+            files.append(_identity(doc, path, native_profiles.AUTODOC[name]))
     if profile.key == "imod.tilt":
         files.append(imod_installation())
     if profile.key == "warp.import":
@@ -636,6 +693,7 @@ IMOD_RELEASE = "5.1.12"
 
 def _profiles() -> tuple[Profile, ...]:
     return (
+        *native_profiles.profiles(),
         Profile(
             "wedge.coordinates",
             "evaluate",
@@ -991,17 +1049,39 @@ def discover(key: str | None = None) -> Document:
     }
 
 
+def _matrix_producer(profile: Profile) -> str:
+    worker = f"{profile.producer} {profile.producer_build}"
+    if profile.key not in native_profiles.WARP:
+        return " → ".join((*profile.wrappers, worker))
+
+    # A frame job chooses one manager command. Tilt CTF runs two separate
+    # queues. Name the delegated fitter in addition to the measured worker.
+    from .warp_device import DELEGATED, STEPS
+
+    stages = [
+        f"WarpTools {' or '.join(choices)} → {worker}"
+        for (key, _), choices in STEPS.items()
+        if key == profile.key
+    ]
+    route = ", then ".join(stages)
+    if profile.key in native_profiles.ETOMO:
+        route += f" → IMOD Etomo {IMOD_RELEASE} (CPU)"
+    elif profile.key == DELEGATED:
+        route += f" → AreTomo3 {get(native_profiles.AT_FIT).build} (CUDA)"
+    return route
+
+
 def matrix() -> str:
     rows = [
-        "# Stage 4 operation profiles",
+        "# Stage 6 operation profiles",
         "",
-        "Generated by `wedge science matrix`. Qualification applies only to the stated operation and build. A request also needs a successful preview and available resources.",
+        "Generated by `wedge science matrix`. The inherited profiles retain their Stage 4 limits. Qualification applies only to the stated operation and build. A request also needs a successful preview and available resources.",
         "",
         "| Profile | Producer and build | Hardware | Input | Outputs | Qualification | Limits |",
         "|---|---|---|---|---|---|---|",
     ]
     for p in REGISTRY.values():
-        producer = " → ".join((*p.wrappers, p.producer)) + " " + p.build
+        producer = _matrix_producer(p)
         products = ", ".join(p.products) or "none"
         if p.coupled:
             products += " (coupled)"

@@ -203,8 +203,13 @@ def _preview_tools(backend: str) -> str:
 def preview(root: Path, c: jobs.Definition, output: str | None = None) -> Record:
     """A read-only scientific preview. No backend probes, allocation or filesystem exports."""
     root = root.resolve(strict=True)
+    cost: Record = {}
     if isinstance(c, Recipe):
         plan = workflow.plan(root, c)
+        if "import_budget" in plan:
+            from .capacity import ImportBudget
+
+            cost["storage"] = ImportBudget(**plan["import_budget"]).report(root)
         c = jobs.with_sources(c, plan)
         data = plan["product"]["metadata"]
         operation = FOLDERS[c.kind]
@@ -300,6 +305,7 @@ def preview(root: Path, c: jobs.Definition, output: str | None = None) -> Record
         source_info["alignment"] = data["fit"]["method"]
     return {
         "state": "preview",
+        **cost,
         "operation": operation,
         "backend": backend,
         "profile": scope,

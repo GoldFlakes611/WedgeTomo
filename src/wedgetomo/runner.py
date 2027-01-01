@@ -10,7 +10,7 @@ from pathlib import Path
 from . import __version__, jobs, process_guard, schema
 from .execution import Execution, Product, probe, probe_plan, stage_probe
 from .geometry import require
-from .recipes import Recipe
+from .recipes import SCIENTIFIC, Recipe
 from .storage import (
     ACTIVE,
     Record,
@@ -40,6 +40,25 @@ def directory(root: Path, attempt: str) -> Path:
 def read_log(root: Path, attempt: str) -> str:
     path = directory(root, attempt) / "run.log"
     return path.read_text(errors="replace") if regular(path) else ""
+
+
+def _check_recovery(root: Path, db: sqlite3.Connection) -> None:
+    """A released lease on unfinished private work calls for reconciliation."""
+    for row in db.execute(
+        """SELECT a.id,a.job,a.snapshot FROM attempts a JOIN jobs j ON j.id=a.job
+        WHERE a.state IN ('running','cancelling') AND j.kind IN ('process','science-set','sta')"""
+    ):
+        if "work_owner" not in json.loads(row["snapshot"]):
+            continue
+        lease = directory(root, row["id"]).with_suffix(".lock")
+        require(regular(lease), f"missing lease for job {row['job']}, reconcile first")
+        try:
+            with locked(lease, blocking=False):
+                raise ValueError(
+                    f"unfinished work for job {row['job']}, reconcile first"
+                )
+        except BlockingIOError:
+            continue
 
 
 def inherited(root: Path, db: sqlite3.Connection, c: jobs.Definition) -> Record:
@@ -82,10 +101,24 @@ def finish(
     saved = json.loads(row["snapshot"])
     if saved.get("guarded"):
         process_guard.verify(directory(root, attempt))
+    if "import_owner" in saved and state != "succeeded":
+        from . import transfer
+
+        transfer.discard(root, db, directory(root, attempt), saved)
     if "gpu" in saved:
         from . import gpu_lease
 
         gpu_lease.verify(directory(root, attempt), saved["gpu"]["board"]["uuid"])
+    if "sta_gpu" in saved:
+        from . import sta_reservation
+
+        sta_reservation.verify(directory(root, attempt), saved["sta_gpu"])
+    if "work_owner" in saved and state != "succeeded":
+        from . import job_workspace, transfer
+
+        work = directory(root, attempt)
+        job_workspace.retire(work, saved)
+        transfer.discard(root, db, work, saved)
     if row["state"] == "cancelling":
         require(state != "succeeded", "cancelled before publication")
         state = "cancelled"
@@ -112,10 +145,16 @@ def reconcile(root: Path, job: int) -> Record:
     with transaction(root) as db:
         row = one(
             db,
-            "SELECT id,state,snapshot FROM attempts WHERE job=? ORDER BY number DESC LIMIT 1",
+            "SELECT id,state,snapshot,number FROM attempts WHERE job=? ORDER BY number DESC LIMIT 1",
             job,
         )
         if row["state"] not in ("running", "cancelling"):
+            if {"import_budget", "work_owner"}.intersection(
+                json.loads(row["snapshot"])
+            ):
+                from .folders import recover_attempt
+
+                recover_attempt(root, db, job, row["number"], row["id"])
             return {"id": row["id"], "state": row["state"]}
         attempt = row["id"]
         from .schema import scheduled_attempt
@@ -131,6 +170,22 @@ def reconcile(root: Path, job: int) -> Record:
         try:
             with locked(lease, blocking=False), contextlib.ExitStack() as stack:
                 saved = json.loads(row["snapshot"])
+                if "sta_gpu" in saved:
+                    from . import device, gpu_lease, sta_reservation
+
+                    work = directory(root, attempt)
+                    process_guard.verify(work)
+                    try:
+                        group = stack.enter_context(
+                            sta_reservation.reserve(
+                                work, saved["sta_gpu"], 0, recover=True
+                            )
+                        )
+                        group.complete()
+                    except device.ERRORS as exc:
+                        raise gpu_lease.RecoveryPending(
+                            f"STA device cleanup pending: {exc}"
+                        ) from exc
                 if "gpu" in saved:
                     from . import device, gpu_lease
 
@@ -156,7 +211,9 @@ def reconcile(root: Path, job: int) -> Record:
                     root,
                     attempt,
                     "interrupted",
-                    "lease released without publication, staged files ignored",
+                    "lease released without publication, private work removed"
+                    if "work_owner" in saved
+                    else "lease released without publication, staged files ignored",
                 )
         except BlockingIOError as exc:
             raise ValueError("runner or child still active") from exc
@@ -198,6 +255,7 @@ def _commit(
     scheduler: Record | None = None,
 ) -> Record:
     ctx.check()
+    ctx.check_capacity(final=True)
     ctx.check_log()
     ctx.check_receipts()
     expected = product.hashes
@@ -213,12 +271,26 @@ def _commit(
             from . import metadata
 
             metadata.activate(ctx.root, db)
-        rev = uid()
+        owner = ctx.plan.get("work_owner") or ctx.plan.get("import_owner")
+        rev = owner["revision"] if owner else uid()
         db.execute(
             "INSERT INTO revisions(id,kind,parent,attempt,metadata) VALUES(?,?,?,?,?)",
             (rev, product.kind, c.input, ctx.attempt, encode(product.metadata)),
         )
-        publish(ctx.root, db, rev, product.files)
+        if owner:
+            from . import transfer
+
+            if "work_owner" in ctx.plan:
+                from . import job_workspace
+
+                job_workspace.collect(ctx, product)
+            transfer.publish(ctx, db, product)
+            if c.kind == "intake" or "work_owner" in ctx.plan:
+                # The directory move preserves the files used for readback.
+                for role in product.files:
+                    product.files[role] = ctx.root / "objects" / rev / role
+        else:
+            publish(ctx.root, db, rev, product.files)
         # The success state is provisional until the transaction exits. A
         # source or an earlier output can be lost during a later file copy.
         result = finish(
@@ -267,8 +339,13 @@ def _commit(
             from .canonical import capture
 
             result["metadata_snapshot"] = metadata.store(
-                ctx.root, db, capture(ctx.root, db, rev, product.payload)
+                ctx.root,
+                db,
+                capture(ctx.root, db, rev, product.payload),
+                reserved="work_owner" in ctx.plan,
             )
+        if "work_owner" in ctx.plan:
+            job_workspace.retire(ctx.directory, ctx.plan)
         return {**result, "revision": rev}
 
 
@@ -310,10 +387,53 @@ def _run(
             from .dispatch import admit
 
             admit(db, job, number, retry)
-    plan = _plan(root, c, attempt)
     d = directory(root, attempt)
     with contextlib.ExitStack() as stack:
+        # Plan after a concurrent producer has published its per-particle
+        # index or released the incomplete private workspace.
+        if (
+            isinstance(c, Recipe)
+            and c.kind == "sta"
+            and c.parameters.get("operation") in ("relion-extract", "warp-extract")
+        ):
+            stack.enter_context(
+                locked(root / "runs" / "sta-extraction.lock", create=True)
+            )
+        plan = _plan(root, c, attempt)
         reservation = None
+        sta_group = None
+        work_fd = None
+        if c.kind == "sta":
+            from . import capacity, sta_io
+
+            stack.enter_context(sta_io.validation())
+            memory = (plan["work_budget"]["working"] + capacity.MIB - 1) // capacity.MIB
+            if ticket is not None:
+                require(
+                    queued["memory_mib"] >= memory,
+                    f"underfunded STA reservation, request at least {memory} MiB",
+                )
+            if "sta_gpu" in plan:
+                from . import sta_reservation
+
+                if ticket is not None:
+                    from . import local_queue
+
+                    required = local_queue._demand(c.model_dump())
+                    binding = sta_reservation.binding_from(plan["sta_gpu"])
+                    require(
+                        len(binding.boards) == required.get("gpus") == 1,
+                        "local master requires one GPU, specify its ID or run directly",
+                    )
+                sta_group = stack.enter_context(
+                    sta_reservation.reserve(d, plan["sta_gpu"], memory)
+                )
+        if c.kind in ("metadata-import", "intake"):
+            from . import capacity, transfer
+
+            stack.enter_context(capacity.writer(root))
+            budget = capacity.ImportBudget(**plan["import_budget"])
+            budget.check(root, budget.asset_bytes)
         if c.kind == "process":
             from . import profiles
             from .requests import Process
@@ -340,6 +460,12 @@ def _run(
                     "demand": profile.demand(),
                     "evidence": "NVML and CUPTI",
                 }
+        if "work_budget" in plan:
+            from . import capacity
+
+            work_fd = stack.enter_context(
+                capacity.processing(root, **plan["work_budget"])
+            )
         with transaction(root) as db:
             require(jobs.get(db, job) == c, "job changed, inspect and retry")
             jobs.idle(db, job, ticket)
@@ -355,7 +481,17 @@ def _run(
                 require(
                     data == plan["inherited"], "pinned inputs changed during planning"
                 )
+            if c.kind in ("metadata-import", "intake"):
+                transfer.ready(db)
+            if c.kind in SCIENTIFIC or c.kind in ("metadata-import", "intake"):
+                _check_recovery(root, db)
             d.mkdir(mode=0o700)
+            if c.kind in ("metadata-import", "intake"):
+                plan["import_owner"] = transfer.prepare(root, d)
+            elif c.kind in SCIENTIFIC:
+                from . import job_workspace
+
+                plan["work_owner"] = job_workspace.prepare(root, d)
             d.with_suffix(".processes").mkdir(mode=0o700)
             lockfile = d.with_suffix(".lock")
             lockfile.touch(mode=0o600, exist_ok=False)
@@ -393,6 +529,10 @@ def _run(
                         "underfunded GPU reservation",
                     )
                     plan["local_queue"].update(gpus=1, vram_mib=reservation.vram_mib)
+                if sta_group is not None:
+                    plan["local_queue"].update(
+                        gpus=len(sta_group.leases), vram_mib=sta_group.binding.vram_mib
+                    )
                 db.execute(
                     "UPDATE local_queue SET state='started' WHERE ticket=?", (ticket,)
                 )
@@ -413,9 +553,16 @@ def _run(
             plan,
             time.monotonic() + c.resources.timeout_s,
             gpu=reservation,
+            sta_group=sta_group,
+            work_fd=work_fd,
         )
         try:
-            require(not any(d.iterdir()), "stale staging files")
+            expected = (
+                {d / "incoming"}
+                if "import_owner" in plan or "work_owner" in plan
+                else set()
+            )
+            require(set(d.iterdir()) == expected, "stale staging files")
             (d / "run.log").touch(mode=0o600, exist_ok=False)
             if reservation is not None:
                 try:
@@ -427,6 +574,17 @@ def _run(
                     )
                 finally:
                     reservation.complete()
+            elif sta_group is not None:
+                try:
+                    sta_group.start()
+                    product = _execute(ctx, c)
+                    require(
+                        tuple(e["step"] for e in ctx.device_evidence)
+                        == sta_group.steps,
+                        "missing STA GPU activity",
+                    )
+                finally:
+                    sta_group.complete()
             else:
                 product = _execute(ctx, c)
             require(ctx.index == len(plan["commands"]), "missing native steps")
@@ -451,6 +609,8 @@ def _run(
                     str(exc) or type(exc).__name__,
                     ctx.log_text(),
                 )
+        if "work_owner" in plan:
+            return result
         # Only drop verified staging duplicates. Published copies and logs persist.
         for role, path in product.files.items():
             with contextlib.suppress(OSError):

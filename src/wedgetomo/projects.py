@@ -2,15 +2,13 @@
 
 import contextlib
 import json
-import os
 import re
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from itertools import zip_longest
 from pathlib import Path
 
-from . import metadata, schema, snapshot
+from . import capacity, folders, metadata, project_copy, schema, snapshot, sta_io
 from .authority import ManagedProject
 from .catalog import check_history
 from .geometry import require
@@ -39,7 +37,7 @@ from .storage import (
     within,
 )
 
-SEAL = "snapshot.json"
+SEAL = project_copy.SEAL
 
 
 @contextlib.contextmanager
@@ -55,7 +53,7 @@ def _inspection(root: Path) -> Iterator[sqlite3.Connection]:
 
 def inspect(root: Path) -> Record:
     root = root.resolve()
-    with _inspection(root) as db:
+    with sta_io.transfer(), _inspection(root) as db:
         integrity(db)
         check_history(db)
         metadata.check(db)
@@ -200,23 +198,9 @@ def listing(home: Path) -> list[Record]:
     return result
 
 
-def _destination(source: Path, dest: Path) -> None:
-    require(
-        not dest.is_symlink() and not within(dest, source),
-        "choose a separate new destination",
-    )
-    local(dest.parent.resolve(strict=True))
-    dest.mkdir(mode=0o700)
-    (dest / "objects").mkdir()
-    (dest / "runs").mkdir()
-
-
 def _copy(source: Path, target: Path, expected: str) -> None:
     require(regular(source), "missing or unsafe retained file")
-    with source.open("rb") as inp, target.open("xb") as out:
-        shutil.copyfileobj(inp, out)
-        out.flush()
-        os.fsync(out.fileno())
+    capacity.copy_file(source, target, capacity.reserve_bytes())
     require(digest(target) == expected, f"copy failed checksum {source.name}")
     sync_dir(target.parent)
 
@@ -278,47 +262,62 @@ def _compare_database(source: sqlite3.Connection, copy: sqlite3.Connection) -> N
     )
 
 
-def backup(root: Path, dest: Path) -> Record:
+def backup(root: Path, dest: Path, *, preview: bool = False) -> Record:
     """Hold the file coordinator and a reserved SQLite lock across the snapshot."""
     root = root.resolve()
-    with transaction(root) as db:
+    with transaction(root, reading=preview) as db:
         require(
             not db.execute(f"SELECT 1 FROM attempts WHERE {ACTIVE}").fetchone(),
             "active or uncertain attempts, reconcile first",
         )
+        schema.require_empty_queue(db)
+        identity = one(db, "SELECT id FROM project")[0]
+        copy = project_copy.plan(db, root, dest, identity, "backup")
+        if preview:
+            return copy.preview()
         integrity(db)
         check_history(db)
         metadata.check(db)
         schema.check_queue(db)
-        schema.require_empty_queue(db)
-        _destination(root, dest)
-        identity = one(db, "SELECT id FROM project")[0]
-        # Separate connection avoids trying to backup on a writing connection.
-        with (
-            contextlib.closing(_connect(root / DB, "ro")) as src,
-            contextlib.closing(_connect((dest / DB).resolve(), "rwc")) as dst,
-        ):
-            src.backup(dst)
-        # Read from disk using a fresh connection, outside the writer's cache.
-        saved_database = digest(dest / DB)
-        with contextlib.closing(_connect((dest / DB).resolve(), "ro")) as copy:
-            check_db(copy, identity)
-            integrity(copy)
-            _compare_database(db, copy)
-            count = _assets(copy, root, dest)
-        require(
-            regular(dest / DB) and digest(dest / DB) == saved_database,
-            "database changed before sealing backup",
+        with sta_io.transfer(), copy.stage() as stage:
+            return _backup(root, db, stage, identity, copy.space.reserve_bytes)
+
+
+def _backup(
+    root: Path, db: sqlite3.Connection, dest: Path, identity: str, reserve: int
+) -> Record:
+    # A separate connection avoids backing up on a writing connection.
+    with (
+        contextlib.closing(_connect(root / DB, "ro")) as src,
+        contextlib.closing(_connect((dest / DB).resolve(), "rwc")) as dst,
+    ):
+        page_size = int(src.execute("PRAGMA page_size").fetchone()[0])
+
+        def monitor(status: int, remaining: int, total: int) -> None:
+            capacity.check_space(dest, reserve + page_size * remaining)
+
+        src.backup(
+            dst, pages=max(1, capacity.CHECK_BYTES // page_size), progress=monitor
         )
-        seal = {
-            "format": "wedgetomo-backup-1",
-            "id": identity,
-            "database_sha256": saved_database,
-            "retained": count,
-        }
-        atomic(dest / SEAL, encode(seal))
-        sync_dir(dest.parent)
-        return seal
+    # Read from disk using a fresh connection, outside the writer's cache.
+    saved_database = digest(dest / DB)
+    with contextlib.closing(_connect((dest / DB).resolve(), "ro")) as copy:
+        check_db(copy, identity)
+        integrity(copy)
+        _compare_database(db, copy)
+        count = _assets(copy, root, dest)
+    require(
+        regular(dest / DB) and digest(dest / DB) == saved_database,
+        "database changed before sealing backup",
+    )
+    seal = {
+        "format": "wedgetomo-backup-1",
+        "id": identity,
+        "database_sha256": saved_database,
+        "retained": count,
+    }
+    project_copy.mark(dest / SEAL, encode(seal))
+    return seal
 
 
 def _seal_fields(items: list[tuple[str, object]]) -> Record:
@@ -326,7 +325,7 @@ def _seal_fields(items: list[tuple[str, object]]) -> Record:
     return dict(items)
 
 
-def restore(source: Path, dest: Path) -> Record:
+def restore(source: Path, dest: Path, *, preview: bool = False) -> Record:
     require(
         regular(source / SEAL)
         and regular(source / DB)
@@ -347,7 +346,20 @@ def restore(source: Path, dest: Path) -> Record:
         and digest(source / DB) == seal.get("database_sha256"),
         "invalid backup seal or database checksum",
     )
-    _destination(source, dest)
+    with contextlib.closing(_connect((source / DB).resolve(), "ro")) as db:
+        check_db(db, seal["id"])
+        copy = project_copy.plan(db, source, dest, seal["id"], "restore")
+        if preview:
+            return copy.preview()
+    with sta_io.transfer(), copy.stage() as stage:
+        _restore(source, stage, seal)
+        project_copy.mark(stage / MARKER, seal["id"])
+        folders.rebuild(stage, reserve_bytes=copy.space.reserve_bytes)
+        result = inspect(stage)
+    return {**result, "path": str(copy.destination)}
+
+
+def _restore(source: Path, dest: Path, seal: Record) -> None:
     _copy(source / DB, dest / DB, seal["database_sha256"])
     with contextlib.closing(_connect((dest / DB).resolve(), "ro")) as db:
         check_db(db, seal["id"])
@@ -367,9 +379,3 @@ def restore(source: Path, dest: Path) -> Record:
         regular(dest / DB) and digest(dest / DB) == seal["database_sha256"],
         "database changed during restore",
     )
-    atomic(dest / MARKER, seal["id"])
-    sync_dir(dest.parent)
-    from .folders import rebuild
-
-    rebuild(dest.resolve())
-    return inspect(dest)

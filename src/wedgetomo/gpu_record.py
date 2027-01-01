@@ -1,4 +1,4 @@
-"""Portable readback of the evidence for a supervised local GPU reconstruction."""
+"""Portable readback of the evidence for a supervised local GPU operation."""
 
 import gzip
 import hashlib
@@ -9,7 +9,15 @@ from typing import BinaryIO, Literal
 
 from pydantic import Field, NonNegativeInt, PositiveInt
 
-from . import cuda_events, device, profiles, snapshot
+from . import (
+    cuda_events,
+    device,
+    native_profiles,
+    profiles,
+    relion_device,
+    snapshot,
+    warp_device,
+)
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -60,27 +68,53 @@ class Sample(Usage):
     # The qualified WSL reader multiplies whole resident pages by 4096. Use
     # the producer's page size, independent of the receiving host.
     compute_rss_bytes: int = Field(ge=0, multiple_of=4096)
+    delegated_driver_pid: PositiveInt | None = None
+    delegated_compute_rss_bytes: int = Field(default=0, ge=0, multiple_of=4096)
 
 
-class Report(Schema):
+class Measurement(Schema):
+    """One executable, one set of observations, one immutable profiler stream."""
+
+    native_worker: Worker
+    live_samples_during_allocation: PositiveInt
+    nvml_worker_samples: NonNegativeInt
+    nvml_worker_state: Literal["observed", "omitted"]
+    process_nvml_peak_bytes: NonNegativeInt | None
+    worker_peak_rss_bytes: PositiveInt
+    trace_sha256: Sha
+    cuda: Record
+
+
+class Report(Measurement):
     format: Literal["wedge.gpu/1"]
     profile: Literal[
         "imod.tilt-gpu",
         "warp.motion",
         "warp.ctf",
         "aretomo3.global",
+        "aretomo3.fit",
+        "aretomo3.reconstruct",
+        "aretomo3.movies",
+        "relion.aretomo2",
+        "relion.aretomo2-wbp",
         "warp.reconstruct",
+        "warp.film",
+        "warp.export",
+        "warp.stack",
+        "warp.level",
+        "warp.tilt-ctf",
+        "warp.etomo-patches",
+        "warp.etomo-fiducials",
+        "warp.aretomo3",
+        "warp.tomogram",
     ]
     attempt: s.Identity
     step: int = Field(ge=1, le=2)
     board: Board
     reservation: dict[str, NonNegativeInt]
-    native_worker: Worker
     supervisor: Worker | None = None
-    live_samples_during_allocation: PositiveInt
+    delegated: Measurement | None = None
     driver_device: Endpoint
-    nvml_worker_samples: NonNegativeInt
-    nvml_worker_state: Literal["observed", "omitted"]
     before: Usage
     free_disk_bytes: PositiveInt
     capture_start_ns: PositiveInt
@@ -90,29 +124,46 @@ class Report(Schema):
     native_events: list[Record] = Field(min_length=3, max_length=3)
     samples: list[Sample] = Field(min_length=1, max_length=200000)
     board_peak_bytes: NonNegativeInt
-    process_nvml_peak_bytes: NonNegativeInt | None
-    worker_peak_rss_bytes: PositiveInt
     min_available_host_bytes: PositiveInt
-    trace_sha256: Sha
-    cuda: Record
 
     def timing(self) -> tuple[int, int]:
         a, b, c = self.native_events
         worker = self.native_worker
         cuda_events.artifacts(self.profile, self.step)
         leader = worker
-        if self.profile in profiles.WARP_GPU:
+        if self.profile in profiles.WARP_GPU or self.profile in relion_device.PROFILES:
             if not self.supervisor:
-                raise ValueError("missing Warp supervisor")
+                raise ValueError("missing GPU supervisor")
             leader = self.supervisor
             require(
-                leader.pid == worker.parent == worker.session
+                leader.pid == worker.session
                 and worker.pid not in (leader.pid, leader.parent)
                 and leader.start_ticks <= worker.start_ticks,
-                "Warp worker does not belong to the supervised process",
+                "GPU worker does not belong to the supervised process",
             )
+            if self.profile in relion_device.PROFILES:
+                relion_device.check_parent(
+                    worker.parent, worker.pid, leader.pid, leader.parent
+                )
+            else:
+                require(leader.pid == worker.parent, "unexpected Warp worker parent")
         else:
             require(self.supervisor is None, "unexpected intermediate GPU supervisor")
+        require(
+            (self.delegated is not None) == (self.profile == warp_device.DELEGATED),
+            "missing or unexpected delegated GPU worker",
+        )
+        if self.delegated is not None:
+            child = self.delegated.native_worker
+            require(
+                child.parent == worker.pid
+                and child.session == worker.session
+                and child.start_ticks >= worker.start_ticks
+                and child.pid not in (worker.pid, leader.pid, leader.parent)
+                and (child.file_device, child.inode)
+                != (worker.file_device, worker.inode),
+                "AreTomo3 is not the nested worker of this Warp operation",
+            )
         # Compare the exact supervisor event schema before using any supplied
         # values. A JSON boolean must never stand for a PID, event step or exit.
         require(
@@ -157,7 +208,11 @@ class Report(Schema):
         )
         return b["time_ns"], c["time_ns"]
 
-    def observations(self, evidence: cuda_events.Evidence) -> None:
+    def observations(
+        self,
+        evidence: cuda_events.Evidence,
+        delegated: cuda_events.Evidence | None = None,
+    ) -> None:
         board = device.Device(**self.board.model_dump())
         board.validate(local=False)
         profile = profiles.get(self.profile)
@@ -172,51 +227,84 @@ class Report(Schema):
         )
         last = self.capture_start_ns
         owned, verified = (r["time_ns"] for r in self.native_events[1:])
-        count = live = 0
-        allocated: list[int] = []
         pid = self.native_worker.pid
+        allowed = {str(pid)}
+        if self.delegated is not None:
+            allowed.add(str(self.delegated.native_worker.pid))
         for row in self.samples:
             require(
                 row.free_bytes + row.board_bytes == board.total_bytes
                 and row.free_bytes >= 256 * device.MIB
                 and row.available_host_bytes >= 512 * device.MIB
-                and row.compute_rss_bytes <= profile.memory_mib * device.MIB
+                and row.compute_rss_bytes + row.delegated_compute_rss_bytes
+                <= profile.memory_mib * device.MIB
                 and last < row.time_ns <= self.capture_end_ns
                 and (
-                    not (row.driver_pid or row.processes)
+                    not (row.driver_pid or row.delegated_driver_pid or row.processes)
                     or owned <= row.time_ns <= verified
                 )
-                and row.driver_pid in (None, pid)
-                and (row.driver_pid == pid) == (row.compute_rss_bytes > 0)
-                and set(row.processes) <= {str(pid)},
+                and (
+                    self.delegated is not None
+                    or row.delegated_driver_pid is None
+                    and not row.delegated_compute_rss_bytes
+                )
+                and set(row.processes) <= allowed,
                 "conflicting GPU sample or memory accounting",
             )
             last = row.time_ns
             traced = evidence.allocated_bytes(last)
+            if delegated is not None:
+                traced += delegated.allocated_bytes(last)
             require(
                 row.board_bytes >= traced,
                 "GPU occupancy below concurrent CUDA allocations",
             )
-            if row.driver_pid and traced:
-                live += 1
-            if row.processes:
-                count += 1
-                if (size := row.processes[str(pid)]) is not None:
-                    require(
-                        size <= min(row.board_bytes, profile.vram_mib * device.MIB),
-                        "excess recorded GPU memory",
-                    )
-                    allocated.append(size)
+            require(
+                sum(x for x in row.processes.values() if x is not None)
+                <= min(row.board_bytes, profile.vram_mib * device.MIB),
+                "excess recorded GPU memory",
+            )
         require(
-            live == self.live_samples_during_allocation
-            and count == self.nvml_worker_samples
-            and self.nvml_worker_state == ("observed" if count else "omitted")
-            and self.process_nvml_peak_bytes == max(allocated, default=None)
-            and self.board_peak_bytes == max(row.board_bytes for row in self.samples)
+            self.board_peak_bytes == max(row.board_bytes for row in self.samples)
             and self.min_available_host_bytes
-            == min(row.available_host_bytes for row in self.samples)
-            and self.worker_peak_rss_bytes
-            == max(row.compute_rss_bytes for row in self.samples),
+            == min(row.available_host_bytes for row in self.samples),
+            "inconsistent GPU measurement totals",
+        )
+        self._worker(self, evidence, child=False)
+        if self.delegated is not None:
+            if delegated is None:
+                raise ValueError("missing delegated GPU evidence")
+            self._worker(self.delegated, delegated, child=True)
+
+    def _worker(
+        self, measurement: Measurement, evidence: cuda_events.Evidence, *, child: bool
+    ) -> None:
+        count = live = rss = 0
+        peak: int | None = None
+        pid = measurement.native_worker.pid
+        key = str(pid)
+        for row in self.samples:
+            target = row.delegated_driver_pid if child else row.driver_pid
+            resident = (
+                row.delegated_compute_rss_bytes if child else row.compute_rss_bytes
+            )
+            require(
+                target in (None, pid) and (target == pid) == (resident > 0),
+                "conflicting GPU driver sample",
+            )
+            rss = max(rss, resident)
+            if target and evidence.allocated_bytes(row.time_ns):
+                live += 1
+            if key in row.processes:
+                count += 1
+                if (size := row.processes[key]) is not None:
+                    peak = max(peak or 0, size)
+        require(
+            live == measurement.live_samples_during_allocation
+            and count == measurement.nvml_worker_samples
+            and measurement.nvml_worker_state == ("observed" if count else "omitted")
+            and measurement.process_nvml_peak_bytes == peak
+            and measurement.worker_peak_rss_bytes == rss,
             "missing worker or inconsistent GPU measurement totals",
         )
 
@@ -226,12 +314,13 @@ class Summary(Schema):
     elapsed_s: float = Field(gt=0, le=3600)
     board_peak_bytes: int = Field(gt=0, le=device.QUALIFIED[2])
     nvml_worker_state: Literal["observed", "omitted"]
-    kernel_count: int = Field(gt=0, le=1000000)
+    kernel_count: int = Field(gt=0, le=8_000_000)
     device_allocation_peak_bytes: PositiveInt
 
     def limits(self, operation: str, timeout_s: int) -> None:
         require(
             device.UUID.fullmatch(self.uuid)
+            and (operation in native_profiles.ARETOMO or self.kernel_count <= 1_000_000)
             and self.elapsed_s <= timeout_s
             and self.device_allocation_peak_bytes
             <= profiles.get(operation).vram_mib * device.MIB,
@@ -273,6 +362,40 @@ def summary(report: Record) -> Record:
     }
 
 
+def _read_trace(
+    trace: BinaryIO, report: Report, measurement: Measurement, start: int, end: int
+) -> tuple[cuda_events.Evidence, Record]:
+    checksum = hashlib.sha256()
+    while part := trace.read(1048576):
+        checksum.update(part)
+    require(
+        checksum.hexdigest() == measurement.trace_sha256,
+        "GPU trace or attempt differs from reported worker",
+    )
+    trace.seek(0)
+    evidence = cuda_events.Evidence(
+        report.attempt,
+        report.board.uuid,
+        cuda_events.Worker(**measurement.native_worker.model_dump()),
+        start,
+        end,
+        profiles.get(report.profile).vram_mib,
+    )
+    try:
+        with gzip.GzipFile(fileobj=trace, mode="rb") as source:
+            events = evidence.parse(source, None)
+    except (EOFError, gzip.BadGzipFile, zlib.error) as exc:
+        raise ValueError("invalid compressed GPU trace") from exc
+    return evidence, events
+
+
+def _compare(events: Record, measured: Measurement) -> None:
+    require(
+        json.dumps(events, sort_keys=True) == json.dumps(measured.cuda, sort_keys=True),
+        "GPU operation evidence disagrees with CUDA trace",
+    )
+
+
 def verify(
     raw: Record,
     trace: BinaryIO,
@@ -283,36 +406,44 @@ def verify(
     profile: str = "imod.tilt-gpu",
     step: int = 1,
     frames: int | None = None,
+    operation: warp_device.Operation | None = None,
+    delegated_trace: BinaryIO | None = None,
+    worker_pid: int | None = None,
 ) -> cuda_events.Evidence:
-    """Reread the actual trace without opening a local GPU or the source database."""
-    checksum = hashlib.sha256()
-    while part := trace.read(1048576):
-        checksum.update(part)
+    """Reread the trace offline. For RELION supply the manager's AreTomo2 call PID."""
     r = Report.model_validate(raw)
     start, end = r.timing()
     require(
         (attempt is None or r.attempt == attempt)
         and r.profile == profile
         and r.step == step
-        and (timeout_s is None or r.timeout_s == timeout_s)
-        and checksum.hexdigest() == r.trace_sha256,
+        and (timeout_s is None or r.timeout_s == timeout_s),
         "GPU trace or attempt differs from reported worker",
     )
-    trace.seek(0)
-    evidence = cuda_events.Evidence(
-        r.attempt,
-        r.board.uuid,
-        cuda_events.Worker(**r.native_worker.model_dump()),
-        start,
-        end,
-        profiles.get(r.profile).vram_mib,
+    require(
+        (r.delegated is None) == (delegated_trace is None)
+        and (operation is not None) == (profile in warp_device.PROFILES),
+        "missing or unexpected GPU operation or child trace",
     )
-    try:
-        with gzip.GzipFile(fileobj=trace, mode="rb") as source:
-            events = evidence.parse(source, None)
-    except (EOFError, gzip.BadGzipFile, zlib.error) as exc:
-        raise ValueError("invalid compressed GPU trace") from exc
-    if profile in profiles.WARP_KEYS:
+    if profile in relion_device.PROFILES:
+        require(
+            type(worker_pid) is int and worker_pid == r.native_worker.pid,
+            "RELION child call does not match the observed AreTomo2 worker",
+        )
+    else:
+        require(worker_pid is None, "unexpected RELION child call")
+    evidence, events = _read_trace(trace, r, r, start, end)
+    child = child_events = None
+    if r.delegated is not None and delegated_trace is not None:
+        child, child_events = _read_trace(delegated_trace, r, r.delegated, start, end)
+        _compare(child_events, r.delegated)
+        cuda_events.joint_reservation(evidence, child)
+    if operation is not None:
+        warp_device.verify(events, profile, step, height, operation, child_events)
+    elif profile in relion_device.PROFILES:
+        require(events["final_flush"] is True, "missing AreTomo2 profiler flush")
+        relion_device.check_counts(events["symbols"], height, profile=profile)
+    elif profile in profiles.WARP_KEYS:
         if frames is None:
             raise ValueError("missing native frame count")
         cuda_events.warp(events, profile, height, frames)
@@ -320,13 +451,14 @@ def verify(
         cuda_events.warp_tomogram(events, height)
     elif profile == "aretomo3.global":
         cuda_events.aretomo(events, height)
+    elif profile in native_profiles.ARETOMO:
+        from . import aretomo_products
+
+        aretomo_products.device(events, profile, height)
     else:
         cuda_events.tilt(events, height)
-    require(
-        json.dumps(events, sort_keys=True) == json.dumps(r.cuda, sort_keys=True),
-        "GPU operation evidence disagrees with CUDA trace",
-    )
-    r.observations(evidence)
+    _compare(events, r)
+    r.observations(evidence, child)
     return evidence
 
 

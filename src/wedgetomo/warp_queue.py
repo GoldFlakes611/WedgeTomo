@@ -3,6 +3,7 @@
 import math
 import re
 import zipfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -162,8 +163,12 @@ def save(directory: Path, run: Run, pid: int, log: str, binding: Record) -> Path
 
 
 def settings(z: zipfile.ZipFile, run: Run) -> None:
+    check_settings(z.read, run)
+
+
+def check_settings(read: Callable[[str], bytes], run: Run) -> None:
     for path in ("frame.settings", resolved(run)):
-        tree = native.xml(z.read(path), "Settings")
+        tree = native.xml(read(path), "Settings")
         native.expect(
             native.options(tree, "Import"),
             DataFolder="movies",
@@ -280,8 +285,8 @@ def inspect(
     return by_file
 
 
-def _parameters(
-    run: Run, frames: int, op: str, record: Record, doc: ET.Element
+def check_parameters(
+    run: Run, frames: int, op: str, doc: ET.Element, record: Record | None = None
 ) -> None:
     export = op == "MovieExportMovie"
     fit = op == "MovieProcessCTF"
@@ -302,12 +307,7 @@ def _parameters(
         DefectsHash="",
         EERGroupFrames=0,
     )
-    native.fields(
-        record,
-        DownsampleFactor=1,
-        PixelSizeMean=run.pitch,
-        BinnedPixelSizeMean=run.pitch,
-    )
+
     if export:
         common.update(
             DoAverage=True,
@@ -324,7 +324,8 @@ def _parameters(
         )
     else:
         depth = 1 if fit else 3
-        native.fields(record, GridDims=dict(X=1, Y=1, Z=depth))
+        if record is not None:
+            native.fields(record, GridDims=dict(X=1, Y=1, Z=depth))
         native.expect(conf, GridDims=f"1,1,{depth}")
         common.update(
             RangeMin=2 * run.pitch / (30 if fit else 500), RangeMax=2 * run.pitch / 10
@@ -343,27 +344,39 @@ def _parameters(
             )
         else:
             common.update(Bfactor=-500)
-    native.fields(record, **common)
     native.expect(conf, **common)
     expected_keys = common.keys() | {"Dimensions"} | (set() if export else {"GridDims"})
-    require(
-        conf.keys() == expected_keys
-        and record.keys()
-        == expected_keys | {"PixelSizeMean", "BinnedPixelSizeMean", "DownsampleFactor"},
-        "unexpected Warp processing parameters",
-    )
-    dims = record.get("Dimensions")
+    require(conf.keys() == expected_keys, "unexpected Warp processing parameters")
+    dims: Record = {}
+    if record is not None:
+        native.fields(
+            record,
+            DownsampleFactor=1,
+            PixelSizeMean=run.pitch,
+            BinnedPixelSizeMean=run.pitch,
+            **common,
+        )
+        require(
+            record.keys()
+            == expected_keys
+            | {"PixelSizeMean", "BinnedPixelSizeMean", "DownsampleFactor"},
+            "unexpected Warp processing parameters",
+        )
+        dims = record.get("Dimensions", {})
+        if not isinstance(dims, dict) or dims.keys() != set("XYZ"):
+            raise ValueError("incomplete Warp field of view")
     text = conf.get("Dimensions", "").split(",")
     expected = (
         (0.0, 0.0, 0.0)
         if export
         else (run.xy[0] * run.pitch, run.xy[1] * run.pitch, float(frames))
     )
-    if not isinstance(dims, dict) or dims.keys() != set("XYZ") or len(text) != 3:
+    if len(text) != 3:
         raise ValueError("incomplete Warp field of view")
     for k, unit, reference in zip("XYZ", text, expected, strict=True):
         native.expect({k: unit}, **{k: reference})
-        native.fields(dims, **{k: reference})
+        if record is not None:
+            native.fields(dims, **{k: reference})
 
 
 def verify_task(
@@ -441,7 +454,7 @@ def verify_task(
         dest, config = steps[j]
         if dest != str(target) or not isinstance(config, dict):
             raise ValueError("Warp result identity changed")
-        _parameters(run, frames, op, config, doc)
+        check_parameters(run, frames, op, doc, config)
     log = z.read(f"proc/logs/{name}.log").decode("utf8")
     w, h = run.xy
     messages = [

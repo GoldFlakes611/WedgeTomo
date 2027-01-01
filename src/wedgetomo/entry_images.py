@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import pixelio, snapshot
+from . import native_profiles, pixelio, snapshot
 from . import science as s
 from .bundle import parse_json
 from .geometry import require
@@ -76,6 +76,8 @@ def sizes(m: s.Member) -> None:
 def _roles(operation: str, m: s.Member) -> set[str]:
     from . import image_steps
 
+    if operation in native_profiles.KEYS:
+        return set(native_profiles.roles(operation))
     if operation in SERIES:
         from . import ts_plan
 
@@ -199,14 +201,22 @@ def _execution(execution: s.Execution, m: s.Member) -> None:
         and execution.adapter == profiles.ADAPTER
         and execution.verdict == "fully-supported"
         and execution.producer == profile.producer
-        and not execution.wrappers
+        and (
+            operation in native_profiles.WARP
+            or operation in native_profiles.RELION
+            or not execution.wrappers
+        )
         and execution.builds[0].name == "wedgetomo"
         and execution.builds[0].sha256
         and tuple(map(snapshot.canonical, execution.requested))
         == tuple(map(snapshot.canonical, processing._values(requested))),
         "unrecognized image execution, settings or resource record",
     )
-    if operation in SERIES:
+    if operation in native_profiles.KEYS:
+        from . import native_jobs
+
+        native_jobs.verify_programs(profile, execution)
+    elif operation in SERIES:
         from . import ts_plan
 
         correct = operation == ts_plan.RECONSTRUCT
@@ -366,7 +376,7 @@ def check(header: snapshot.Header, member: s.Member) -> None:
     p = header.provenance
     execution = (*p.upstream, p.execution)[0]
     operation = execution.operation
-    if operation not in OPERATIONS:
+    if operation not in OPERATIONS and operation not in native_profiles.KEYS:
         from .intake_pixels import MANIFEST
 
         if MANIFEST in member.resources() and (
@@ -667,7 +677,14 @@ def verify_projections(
         if "tilt-input.mrc" in files and files["tilt-input.mrc"].path in present:
             _selected_sections(root, m, [by_id[uid].plane_sha256 for uid in m.included])
         return
-    if not (m.fit and m.fit.transforms in ("intake.json", "global.aln", "global.xf")):
+    if not (
+        m.fit
+        and m.fit.transforms
+        and (
+            m.fit.transforms in ("intake.json", "global.aln", "global.xf")
+            or m.fit.transforms.startswith("native-")
+        )
+    ):
         return
     supplied = files[m.aligned].path in present
     if supplied:

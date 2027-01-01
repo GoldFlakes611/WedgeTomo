@@ -38,11 +38,33 @@ The two survey members have 3 and 4 selected images. Jobs 2, 5 and 6 use the sam
 
 ## Inspect and recover
 
-`job.json` identifies the saved job. Each `attempt-001` directory has `commands.json` with the native argument arrays, a combined `run.out`, an explanatory `run.err`, the frozen request and execution plan in `metadata/snapshot.json`, and a file inventory and state in `reports/result.json`. Successful attempts add revision metadata, managed native output copies and any scientific record. Input movies and generic auxiliary assets appear by digest and managed path in the inventory to avoid redundant browsing copies. Treat the command arrays as evidence. They may refer to temporary paths on the original host.
+`job.json` identifies the saved job. Each `attempt-001` directory has `commands.json` with the native argument arrays, a combined `run.out`, an explanatory `run.err`, the frozen request and execution plan in `metadata/snapshot.json`, and a file inventory and state in `reports/result.json`. Successful attempts add revision metadata, managed native output copies and any scientific record. Input movies and generic auxiliary assets appear by digest and managed path in the inventory to avoid redundant browsing copies. [Stage 5 intake](stages/stage-5/entries.md#export-and-recovery) also references input stacks, gain, native companions and corrected images. Its volume and count outputs have separate writable copies. Use `wedge intake export` to recover a complete original entry. Treat the command arrays as evidence. They may refer to temporary paths on the original host.
 
 The database and objects directory own the result. Use the outputs for browsing and analysis. Editing a copy never changes a consumer. A changed job marker prevents folder-based lookup and further exports to it. Inspect by number. Preserve manual edits separately and import them as a new job with `--previous` and `--reason`. Folder export warnings are separate from publication state. Restore a verified project backup into a new directory to regenerate clean browsing copies. These copies take additional disk space and are excluded from the backup.
 
+For new Stage 5 scientific jobs, WedgeTomo reserves a private attempt directory and a future revision ID before writing images. After native workers stop, WedgeTomo retires their working projections, input copies, fit intermediates and duplicate volume files. It keeps the run log, process and device records and the complete published evidence. Earlier releases' work directories are left alone. Keep notes and manual changes in the editable job folder or elsewhere outside `runs`.
+
+A batch can report `folder_warnings` even when the managed result is complete. Check its job number, correct the storage problem and run `wedge job reconcile 5` for job 5 to recreate a missing editable view. Existing views are preserved. An interruption before the publication decision leaves no successful revision. Reconciliation checks the worker lease and ownership first, cleans up only files from that attempt and keeps an unresolved cleanup visible. If a path, byte count and error are reported, address the reported cause and repeat reconciliation before retrying. Never remove files from `objects` yourself.
+
 Use `wedge job cancel 5` in another terminal during execution. Inspect `wedge job status 5` and `wedge job logs 5 --attempt 1`. For a crashed coordinator, run `wedge job reconcile 5` after its worker exits. The worker lease prevents duplicate execution. Then `wedge job retry 5` starts a separate attempt after a failure, cancellation or interruption. To change an immutable request, export it with `wedge job config 5`, edit the exported file, check it with `wedge job submit --config FILE --check` and submit a new job. Use `wedge job validate FILE` for syntax and settings only. See the [catalog](catalog.md) for versioned roles and cleanup rules.
+
+### Science preview and storage
+
+Use the [science request](stages/stage-4/services.md) to select exact revisions and settings. In the Stage 5 preview, `storage` follows `wedge.science-space/1`. Read the estimate in bytes for the project filesystem. It covers the eligible members. A blocked series requires a new preview after its inputs or dependencies change.
+
+| Field | How to use it |
+|---|---|
+| `shared_bytes` | Size of existing referenced assets, counting each managed path once. These bytes are already on disk. |
+| `retained_asset_bytes`, `browsing_asset_bytes` | Estimated new scientific payload and independent editable payload. Native outputs can vary. |
+| `peak_scratch_bytes` | Largest temporary workspace of a member in the serial batch, including native staging. |
+| `metadata_allowance_bytes`, `log_limit_bytes` | Allowance for records, sidecars, journals and logs, and the per-job limit on captured text. |
+| `peak_growth_bytes` | Combined additional space for managed and editable products, scratch and the allowance. |
+| `reserve_bytes`, `concurrent_reservation_bytes`, `shortfall_bytes` | Free-space floor, additional demand from other local attempts and the remaining deficit. |
+| `working_bytes`, `memory_reserve_bytes` | Largest estimated host memory demand of a member and the headroom to keep free. Check the separate hardware verdict for device requirements. |
+
+Disk availability can change independently of the scientific receipt. If there is a shortfall, free space outside the managed project, select fewer eligible series or move a verified backup to a larger disk. The application checks again at submission and reserves capacity per worker at launch. The account's active scientific jobs share a disk floor per filesystem and a host memory floor. The larger applicable reserve wins. Independent transfers require an idle destination filesystem for this account's WedgeTomo writers.
+
+Set `WEDGE_RESERVE_MIB` and `WEDGE_MEMORY_RESERVE_MIB` in the worker environment to positive integer MiB, each 1024 by default. The worker checks available space and memory during processing and before committing. Excess pressure or more than 16 MiB of captured text stops a scientific job. After a stop, check its detail and log and retry with sufficient headroom. These are application estimates and limits. Other programs can still use the disk.
 
 ```bash
 wedge job import --input ../files/aligned

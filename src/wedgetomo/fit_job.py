@@ -42,6 +42,7 @@ def _stage(ctx: Execution, m: s.Member, cfg: Series, key: str) -> dict[str, list
                         len(cfg.ids),
                         cfg.frame.angpix,
                         (v[tag] for v in plan.partners(z, cfg, ctx.check)),
+                        bind=ctx.bind_stack,
                     )
                 )
     source = Stack.from_member(m, aligned=False)
@@ -52,14 +53,14 @@ def _stage(ctx: Execution, m: s.Member, cfg: Series, key: str) -> dict[str, list
         len(cfg.ids),
         cfg.frame.angpix,
         source.planes(ctx.root, ctx.check),
+        bind=ctx.bind_stack,
     )
     require(
         staged == tuple(v.plane_sha256 for v in cfg.views),
         "changed original stack order",
     )
     for name, text in plan.controls(cfg, key).items():
-        with (d / name).open("xb") as control:
-            control.write(text.encode("ascii"))
+        ctx.control(name, text.encode("ascii"))
     return halves
 
 

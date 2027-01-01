@@ -11,6 +11,7 @@ from pathlib import Path
 from . import (
     __version__,
     batch_cli,
+    detector_cli,
     diagnostics,
     intake_cli,
     job_cli,
@@ -50,10 +51,21 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="include the measured IMOD patch tracking programs",
     )
+    detector_cli.add(
+        commands.add_parser(
+            "detector",
+            help="inspect detector pixels and render uncalibrated Falcon counts",
+        )
+    )
     intake_cli.add(
         commands.add_parser(
             "intake", help="import exposure ledgers and verified detector pixels"
         )
+    )
+    from . import sta_cli
+
+    sta_cli.add(
+        commands.add_parser("sta", help="inspect and run subtomogram averaging jobs")
     )
     science_cli.add(
         commands.add_parser(
@@ -101,6 +113,11 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--name")
         if name in ("backup", "restore"):
             sub.add_argument("destination", type=Path, help="new directory")
+            sub.add_argument(
+                "--preview",
+                action="store_true",
+                help="estimate destination storage without copying",
+            )
     imp = commands.add_parser("import", help="import prepared P1 bundle")
     imp.add_argument("root", type=Path)
     imp.add_argument("bundle", type=Path)
@@ -139,6 +156,12 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(a: argparse.Namespace) -> object:
+    if a.command == "sta":
+        from . import sta_cli
+
+        return sta_cli.dispatch(a)
+    if a.command == "detector":
+        return detector_cli.dispatch(a)
     if a.command == "intake":
         return intake_cli.dispatch(a)
     if a.command == "science":
@@ -190,9 +213,9 @@ def dispatch(a: argparse.Namespace) -> object:
             case "open":
                 return projects.inspect(a.root)
             case "backup":
-                return projects.backup(a.root, a.destination)
+                return projects.backup(a.root, a.destination, preview=a.preview)
             case "restore":
-                return projects.restore(a.root, a.destination)
+                return projects.restore(a.root, a.destination, preview=a.preview)
     raise ValueError("unsupported command")
 
 
@@ -202,8 +225,16 @@ def main() -> int:
         result = dispatch(args)
         print(terminal.render(args, result))
         if (
-            args.command in ("science", "intake")
-            and args.action in ("execute", "resume", "retry", "reconcile")
+            args.command == "intake"
+            and args.action == "inspect"
+            and isinstance(result, dict)
+            and result["status"] != "verified"
+        ):
+            return 1
+        if (
+            args.command in ("science", "intake", "sta")
+            and args.action
+            in ("execute", "resume", "retry", "reconcile", "replay", "run")
             and isinstance(result, dict)
             and result.get("state") in {"failed", "partial", "cancelled"}
         ):
@@ -216,6 +247,20 @@ def main() -> int:
         ):
             return 2
         return 0
+    except KeyboardInterrupt:
+        if args.command != "detector":
+            raise
+        print(
+            json.dumps(
+                {
+                    "format": "wedge.detector-error/1",
+                    "code": "CANCELLED",
+                    "error": "detector inspection interrupted",
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 130
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as e:
         if args.command == "science":
             from .requests import Error, Refused
@@ -233,6 +278,32 @@ def main() -> int:
                 Error(
                     format="wedge.science-error/1", code=code, error=str(e)
                 ).model_dump_json(),
+                file=sys.stderr,
+            )
+        elif args.command in ("detector", "sta") or (
+            args.command == "metadata"
+            and args.action
+            in (
+                "field",
+                "fields",
+                "evaluate",
+                "reconstruction",
+                "import",
+            )
+        ):
+            code = (
+                "STORAGE_ERROR"
+                if isinstance(e, (OSError, sqlite3.Error))
+                else "INVALID_INPUT"
+            )
+            print(
+                json.dumps(
+                    {
+                        "format": f"wedge.{args.command}-error/1",
+                        "code": code,
+                        "error": str(e),
+                    }
+                ),
                 file=sys.stderr,
             )
         else:

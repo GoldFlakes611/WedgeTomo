@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Iterable, Sized
 from dataclasses import dataclass
 
 import numpy as np
@@ -105,9 +106,15 @@ class Layout:
         )
 
     def check_trace(
-        self, memory: list[tuple[int, int, int]], kernels: list[tuple[int, int, str]]
+        self,
+        memory: list[tuple[int, int, int]],
+        kernels: Iterable[tuple[int, int, str]],
     ) -> None:
         """Reconstruct the per-load work, in time order, from the trace itself."""
+        require(
+            isinstance(kernels, Sized) and len(kernels) <= 1_000_000,
+            "oversized serial IMOD trace",
+        )
         ordered = sorted(kernels)
         require(
             len(ordered) >= 4 * self.height

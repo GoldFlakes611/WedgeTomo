@@ -1,10 +1,12 @@
-# WedgeTomo 0.4.0
+# WedgeTomo 0.7.0
 
-WedgeTomo is a local Python CLI for electron tomography. Keep multiple tilt series in one project, compare alignment methods, choose a different fit for each series and reconstruct a batch. The project records which images, views, corrections and alignment each attempt used. You can retry one failed series and inspect earlier results on a computer without the original processing tools.
+WedgeTomo is a local Python CLI for electron tomography. Start with detector movies, corrected views, a fitted alignment, an aligned stack or a finished tomogram. Inspect what the files establish, see which steps remain possible and bring a verified result into a project without rerunning its producer. Keep competing fits for each tilt series and trace every reconstruction to its inputs.
 
-Start with the [Ubuntu quickstart](STAGE_4_UBUNTU_QUICKSTART.md) for the archive or the [smoke test](#try-it-without-backends) for a source checkout. See the [operation matrix](docs/stages/stage-4/matrix.md) for supported builds and the [qualification record](docs/stages/stage-4/qualification.md) for scientific controls and limits.
+With **0.7.0** you can follow a particle from its original observation through selection, extraction and averaging. The [two runnable tutorials](docs/stages/stage-7/replay.md) follow one complete tilt series each. TS_01 uses RELION 5 through polishing and the ModelAngelo input handoff. TS_1 uses WarpTools, RELION and M. The [qualification guide](docs/stages/stage-7/qualification.md) distinguishes the experimental results, small controls and outstanding limitations.
 
-**Back up existing projects before writing new scientific results.** Restore a separate copy and review the [migration preview](docs/stages/stage-4/metadata.md#project-upgrade-and-recovery). Earlier clients refuse upgraded projects.
+Start with the [Ubuntu quickstart](STAGE_7_UBUNTU_QUICKSTART.md) or the [source smoke test](#try-it-without-backends). The [ingestion guide](docs/stages/stage-5/entries.md) lists required files. For preprocessing see the [operation matrix](docs/stages/stage-7/matrix.md) and [measurement limits](docs/stages/stage-6/qualification.md).
+
+**Back up existing projects before saving an STA job.** Follow the [upgrade and rollback procedure](STAGE_7_UBUNTU_QUICKSTART.md#upgrade-from-060). An older client cannot open a project after the schema change.
 
 ## Try it without backends
 
@@ -15,7 +17,7 @@ D=$(mktemp -d)
 export WEDGE_HOME="$D/personal"
 python3 -m venv "$D/venv"
 . "$D/venv/bin/activate"
-python -m pip install -c requirements-tested.txt '.[test]'
+python -m pip install -c requirements-tested.txt '.[test,detectors]'
 python -m pip check
 python scripts/demo.py "$D/smoke" --smoke
 python scripts/miniature.py "$D/files"
@@ -35,9 +37,22 @@ The smoke test rejects an incomplete result and retries the same job. The second
 
 | Goal | Guide |
 |---|---|
+| Trace observations and share particle images | [Particle workflow and cleanup](docs/stages/stage-7/particles.md) |
+| Recover a reconstruction and its metadata | [Reconstruction guide](docs/stages/stage-7/reconstruction.md) |
+| Look up RELION options or continue a refinement | [STA inventory](docs/stages/stage-7/backend-inventory.md) · [Averaging guide](docs/stages/stage-7/averaging.md) |
+| Transfer between RELION and M | [M refinement and return](docs/stages/stage-7/m-refinement.md) |
+| Find a native setting, preview a request or replay a recipe | [Backend guide](docs/stages/stage-6/backends.md) |
+| Check what a control does, which program ran and how to read its QC | [Coverage and limits](docs/stages/stage-6/qualification.md) |
+| Track seeded beads and reapply a local fit | [IMOD example](docs/stages/stage-6/imod.md#track-beads-and-apply-a-retained-local-model) |
+| Fit an unaligned stack or reconstruct again with saved coefficients | [AreTomo3 example](docs/stages/stage-6/aretomo.md) |
+| Compare Warp's own alignment wrappers with independent calls | [Warp routes](docs/stages/stage-6/warp.md) |
+| Reconstruct a calibrated series, inspect STAR or identify a delegated program | [RELION example](docs/stages/stage-6/relion.md) |
 | Compare two branches without native programs | [Two-series walkthrough](docs/stages/stage-4/services.md) |
-| Start from movies, views, stacks or a finished map | [Entry contracts and detector readers](docs/stages/stage-4/intake.md) |
-| Trace a result or import it on another computer | [Standalone job snapshots](docs/stages/stage-4/metadata.md) and [project backup](docs/projects.md) |
+| Inspect a detector file, gain orientation or electron counts | [MRC, TIFF and EER readers](docs/stages/stage-5/detectors.md) |
+| Import a native result, corrected images, a stack or a map | [Eight entry points and worked example](docs/stages/stage-5/entries.md) |
+| Find dose, geometry, QC, provenance or missing evidence | [Field dictionary](docs/stages/stage-5/fields.md) and [standalone model reader](docs/stages/stage-5/models.md) |
+| Move one job, reconnect renamed files or revise an input | [Offline transfer](docs/stages/stage-5/transfer.md) and [whole-project backup](docs/projects.md) |
+| Reuse the synthetic IMOD fit from the Stage 4 mixed study | [Import the original files on a restored copy](docs/stages/stage-5/mixed-entry.md) |
 | Run Warp motion and dose processing | [Motion and CTF estimation](docs/stages/stage-4/warp.md) |
 | Fit beads, compare patch and global fits or reconstruct with CTF and dose enabled | [Geometry controls](docs/stages/stage-4/geometry.md) |
 | Select two fits and reconstruct the same views on CPU and GPU | [Mixed measured and synthetic run](docs/stages/stage-4/mixed.md) |

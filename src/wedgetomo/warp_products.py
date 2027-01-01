@@ -48,7 +48,13 @@ def input_planes(
 
 
 def stage(
-    root: Path, m: s.Member, run: Run, directory: Path, check: Callable[[], None]
+    root: Path,
+    m: s.Member,
+    run: Run,
+    directory: Path,
+    check: Callable[[], None],
+    *,
+    bind: Callable[[Path, pixelio.GeneratedStack], None] | None = None,
 ) -> list[list[str]]:
     folder = directory / run.folder / "movies"
     folder.mkdir(parents=True)
@@ -65,6 +71,7 @@ def stage(
                     count,
                     run.pitch,
                     input_planes(root, m, run, view, scale),
+                    bind=bind,
                 )
             )
         )

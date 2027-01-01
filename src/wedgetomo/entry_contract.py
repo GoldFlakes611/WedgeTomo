@@ -1,6 +1,7 @@
 """Portable intake evidence. Paths may move, ordered exposures and pixel identities may not."""
 
 import hashlib
+import json
 import math
 from pathlib import Path
 from typing import BinaryIO
@@ -24,6 +25,18 @@ def _token(m: s.Member, *, sizes: bool = True) -> str:
     if sizes:
         include.add("size")
     fields["assets"] = [a.model_dump(mode="json", include=include) for a in m.assets]
+    # /3 carries nested native result dictionaries. Snapshot serialization sorts
+    # object keys. Preserve previous byte contracts while making /3 order neutral.
+    if m.schema_id == "wedge.series/3":
+        return snapshot.fingerprint(
+            json.dumps(
+                fields,
+                sort_keys=True,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            )
+        )
     return snapshot.fingerprint(encode(fields))
 
 
@@ -192,7 +205,10 @@ def readers(builds: tuple[s.Build, ...], acq: object) -> None:
 
 
 def _direct(
-    execution: s.Execution, m: s.Member, outputs: tuple[s.Resource, ...]
+    execution: s.Execution,
+    m: s.Member,
+    outputs: tuple[s.Resource, ...],
+    pins: tuple[s.Pin, ...],
 ) -> None:
     from .requests import receipt
 
@@ -206,6 +222,11 @@ def _direct(
         "intake reader environment differs from recorded builds",
     )
     profile = "eer" if isinstance(acq, s.FalconAcquisition) else m.stage
+    native = any(n.startswith("native-") for n in files)
+    require(
+        native == (execution.adapter == "wedge.intake/2"),
+        "native evidence differs from intake version",
+    )
     pitch = m.density.grid.angpix if m.density else m.frame.angpix if m.frame else None
     expected: tuple[s.Setting, ...] = (
         s.Setting(name="profile", value=profile),
@@ -219,9 +240,14 @@ def _direct(
             s.Setting(name="allocation", value=r.allocation),
             s.Setting(name="nominal", value=r.nominal_e_A2, unit="e/Å²"),
         )
+    if pins:
+        require(
+            len(pins) == 1 and pins[0].role == "previous", "unexpected intake parent"
+        )
+        expected += (s.Setting(name="previous_revision", value=pins[0].revision),)
     require(
         pitch
-        and execution.adapter == "wedge.intake/1"
+        and execution.adapter in ("wedge.intake/1", "wedge.intake/2")
         and execution.producer == "wedgetomo"
         and execution.verdict == "fully-supported"
         and not execution.commands
@@ -248,7 +274,10 @@ def _producer(execution: s.Execution) -> None:
     from . import profiles
 
     if execution.operation == "intake":
-        require(execution.adapter == "wedge.intake/1", "unsupported intake adapter")
+        require(
+            execution.adapter in ("wedge.intake/1", "wedge.intake/2"),
+            "unsupported intake adapter",
+        )
         return
     profile = profiles.REGISTRY.get(execution.operation)
     require(
@@ -310,13 +339,15 @@ def check(header: snapshot.Header, m: s.Member, index: int) -> None:
         _producer(execution)
     if execution.operation == "intake":
         require(
-            attached
-            and len(header.members) == 1
-            and not p.missing
-            and not (*p.upstream_pins, p.pins)[0],
+            attached and len(header.members) == 1 and not p.missing,
             "missing direct intake series",
         )
-        _direct(execution, m, (*p.upstream_outputs, p.outputs)[0])
+        _direct(
+            execution,
+            m,
+            (*p.upstream_outputs, p.outputs)[0],
+            (*p.upstream_pins, p.pins)[0],
+        )
     from . import entry_images
 
     entry_images.check(header, m)
@@ -403,7 +434,9 @@ def _original(root: Path, member: s.Member) -> entry.Request:
     return doc
 
 
-def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
+def _baseline(
+    m: s.Member, doc: entry.Request, root: Path, available: set[str]
+) -> s.Member:
     item = doc.source
     if isinstance(item, entry.Eer):
         if not isinstance(m.acquisition, s.FalconAcquisition):
@@ -432,7 +465,11 @@ def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
         )
         return intake_records.detector(doc.series, item, m.assets, r)
     original = intake_pixels.files(doc)
-    assets = tuple(a for a in m.assets if a.role in original or a.role == MANIFEST)
+    assets = tuple(
+        a
+        for a in m.assets
+        if a.role in original or a.role == MANIFEST or a.role.startswith("native-")
+    )
     density = m.density if isinstance(item, entry.Volume) else None
     if isinstance(item, entry.Volume):
         require(
@@ -441,7 +478,16 @@ def _baseline(m: s.Member, doc: entry.Request) -> s.Member:
             == (item.shape_xyz, item.pitch_A, item.origin_A),
             "intake volume geometry differs from original",
         )
-    return intake_records.regular(doc, assets, density)
+    base = intake_records.regular(doc, assets, density)
+    if any(a.role.startswith("native-") for a in assets):
+        from . import native_input
+
+        if doc.native and all(
+            a.path in available for a in assets if a.role.startswith("native-")
+        ):
+            return native_input.bind(base, doc, root, base.resources())
+        return native_input.retained(base, m)
+    return base
 
 
 def match(m: s.Member, baseline: s.Member, *, direct: bool) -> None:
@@ -625,7 +671,7 @@ def verify_assets(
                 == (source.sha256, source.kind, source.branch),
                 "original pixel roles disagree with retained intake fields",
             )
-    base = _baseline(m, doc)
+    base = _baseline(m, doc, root, available)
     match(m, base, direct=direct)
     if not direct:
         entry_exclusions.replay(

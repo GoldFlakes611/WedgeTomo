@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from . import catalog, checks, folders, jobs, schema
+from . import capacity, catalog, checks, folders, jobs, native_profiles, schema
 from .geometry import require
 from .recipes import Recipe, Resources
 from .requests import (
@@ -64,7 +64,7 @@ def freeze(
     request = Request.model_validate(request.model_dump(warnings=False))
     chosen = None if only is None else subset(only)
     with transaction(root) as db:
-        view = checks.assess(root, db, request)
+        view = checks.assess(root, db, request, selected=chosen)
         if view.receipt != expected:
             raise Refused("STALE_PREVIEW", "stale science preview, inspect again")
         selected = [m.series for m in view.members] if chosen is None else chosen
@@ -73,6 +73,12 @@ def freeze(
                 "INELIGIBLE_MEMBERS",
                 "blocked or unknown member, explicitly name only eligible series",
             )
+        capacity.check_space(
+            root,
+            view.storage.peak_growth_bytes
+            + view.storage.reserve_bytes
+            + view.storage.concurrent_reservation_bytes,
+        )
         batch = uid()
         if not enabled(db):
             for statement in TABLES:
@@ -289,6 +295,22 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
     else:
         state = "failed"
     previous = checks.latest(db, batch, "results")
+    summary = f"{success} of {len(tasks)} succeeded. {len(body['omitted'])} omitted by explicit request."
+    request = body["request"]
+    if request["profile"] in native_profiles.ARETOMO and request["parameters"].get(
+        "correct_ctf"
+    ):
+        from .aretomo_jobs import CORRECTION_NOTE
+
+        summary += " Correction requested. " + CORRECTION_NOTE
+    if request["profile"] in native_profiles.WARP:
+        from .warp_jobs import explanation
+
+        summary += " " + explanation(request["profile"])
+    if request["profile"] in native_profiles.RELION:
+        from .relion_profiles import explanation as relion_explanation
+
+        summary += " " + relion_explanation(request["profile"], request["parameters"])
     result = Result(
         batch=batch,
         profile=body["request"]["profile"],
@@ -300,7 +322,7 @@ def inspect(db: sqlite3.Connection, batch: str) -> Result:
         previous_publication=previous,
         publication=None,
         publication_pending=state in ("partial", "succeeded"),
-        summary=f"{success} of {len(tasks)} succeeded. {len(body['omitted'])} omitted by explicit request.",
+        summary=summary,
     )
     if previous and result.publication_pending:
         frozen = Gather.model_validate(catalog.history(db, previous)["metadata"])

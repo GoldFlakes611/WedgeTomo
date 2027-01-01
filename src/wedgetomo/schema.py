@@ -151,7 +151,7 @@ QUEUE = (
 def enroll(db: sqlite3.Connection) -> None:
     """Run in the coordinator's transaction after checking exclusive ownership."""
     version = version_number(db)
-    if version in (VERSION, VERSION + METADATA_OFFSET):
+    if version in (VERSION, VERSION + METADATA_OFFSET, MODELS_VERSION, STA_VERSION):
         for statement in QUEUE:
             db.execute(statement)
         db.execute(f"PRAGMA user_version={version + 1}")
@@ -164,6 +164,10 @@ def managed(db: sqlite3.Connection) -> bool:
             MANAGED_VERSION,
             SCHEDULED_VERSION,
             MANAGED_VERSION + METADATA_OFFSET,
+            SCHEDULED_VERSION + METADATA_OFFSET,
+            MANAGED_VERSION + METADATA_OFFSET + MODELS_OFFSET,
+            MODELS_VERSION + 2,
+            STA_VERSION + 1,
             LAST_VERSION,
         )
     )
@@ -276,7 +280,12 @@ BATCH = (
 
 
 def scheduled(db: sqlite3.Connection) -> bool:
-    return bool(version_number(db) in (SCHEDULED_VERSION, LAST_VERSION))
+    return version_number(db) in (
+        SCHEDULED_VERSION,
+        SCHEDULED_VERSION + METADATA_OFFSET,
+        MODELS_VERSION + 2,
+        LAST_VERSION,
+    )
 
 
 def enable_batches(db: sqlite3.Connection) -> None:
@@ -340,7 +349,15 @@ def boundary(db: sqlite3.Connection, job: int) -> int:
 # Versions 6, 7 and 8 retain the exact scheduling state of versions 3, 4 and 5.
 # A pre-metadata writer must refuse a project once it owns these records.
 METADATA_OFFSET = 3
-LAST_VERSION = SCHEDULED_VERSION + METADATA_OFFSET
+# 9, 10 and 11 mark the first projects that may own /2 member records.
+# Keep identical tables, IDs and scheduling state. Older writers then refuse
+# to open the project instead of discarding a model they do not understand.
+MODELS_OFFSET = 3
+MODELS_VERSION = VERSION + METADATA_OFFSET + MODELS_OFFSET
+# Preserve the standalone / managed / scheduled triplet on each writer change.
+STA_OFFSET = 3
+STA_VERSION = MODELS_VERSION + STA_OFFSET
+LAST_VERSION = STA_VERSION + 2
 METADATA = (
     """CREATE TABLE science_jobs(
         revision TEXT PRIMARY KEY NOT NULL REFERENCES revisions(id),
@@ -401,3 +418,48 @@ def enable_metadata(db: sqlite3.Connection) -> None:
     for sql in METADATA:
         db.execute(sql)
     db.execute(f"PRAGMA user_version={version + METADATA_OFFSET}")
+
+
+def has_models(db: sqlite3.Connection) -> bool:
+    return MODELS_VERSION <= version_number(db) <= LAST_VERSION
+
+
+def enable_models(db: sqlite3.Connection) -> None:
+    if not db.in_transaction or not has_metadata(db):
+        raise ValueError("model migration requires a project transaction with metadata")
+    if not has_models(db):
+        db.execute(f"PRAGMA user_version={version_number(db) + MODELS_OFFSET}")
+
+
+def has_sta(db: sqlite3.Connection) -> bool:
+    return STA_VERSION <= version_number(db) <= LAST_VERSION
+
+
+# Additive to the /3 scientific records. A file has one owner. Earlier
+# results keep their native path bindings even after a new job reuses it.
+STA_LINKS = (
+    """CREATE TABLE IF NOT EXISTS sta_origins(
+        revision TEXT NOT NULL, role TEXT NOT NULL, path TEXT NOT NULL,
+        size INTEGER NOT NULL CHECK(size>=0),
+        PRIMARY KEY(revision,role),
+        FOREIGN KEY(revision,path) REFERENCES external_refs(revision,path))""",
+    """CREATE TABLE IF NOT EXISTS sta_links(
+        consumer TEXT NOT NULL REFERENCES revisions(id), name TEXT NOT NULL,
+        kind TEXT NOT NULL, owner TEXT NOT NULL REFERENCES revisions(id),
+        role TEXT NOT NULL, external INTEGER NOT NULL CHECK(external IN (0,1)),
+        PRIMARY KEY(consumer,name))""",
+    "CREATE INDEX IF NOT EXISTS sta_users ON sta_links(owner,role)",
+    """CREATE TABLE IF NOT EXISTS sta_extractions(
+        fingerprint TEXT NOT NULL, revision TEXT NOT NULL REFERENCES revisions(id),
+        particle TEXT NOT NULL, PRIMARY KEY(fingerprint,revision,particle))""",
+    "CREATE INDEX IF NOT EXISTS sta_by_particle ON sta_extractions(particle,fingerprint)",
+)
+
+
+def enable_sta(db: sqlite3.Connection) -> None:
+    """Older clients must refuse /3 documents before making any changes."""
+    enable_models(db)
+    if not has_sta(db):
+        db.execute(f"PRAGMA user_version={version_number(db) + STA_OFFSET}")
+    for statement in STA_LINKS:
+        db.execute(statement)

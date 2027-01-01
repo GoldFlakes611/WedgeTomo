@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self, TypeVar
 
 from pydantic import Field, JsonValue, model_validator
 
-from . import profiles
+from . import job_budget, profiles
 from .bundle import parse_json
 from .geometry import require
 from .measured import Name, Record, Sha
@@ -84,7 +84,25 @@ class Request(Record):
     inputs: list[Target] = Field(default_factory=list, max_length=MAX_SERIES)
     selection: Preference | None = None
     parameters: dict[Name, JsonValue] = Field(default_factory=dict)
-    timeout_s: int = Field(default=120, ge=1, le=3600)
+    timeout_s: int = Field(
+        default=120,
+        ge=1,
+        le=3600,
+        description="Defaults to 1,800 s for AreTomo3 fitting or movies and 120 s otherwise.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def fitting_timeout(cls, raw: object) -> object:
+        # A measured 31-view CTF fit alone exceeds the older two minute
+        # timeout. Retain every explicitly requested cap, including shorter ones.
+        if (
+            isinstance(raw, dict)
+            and raw.get("profile") in ("aretomo3.fit", "aretomo3.movies")
+            and "timeout_s" not in raw
+        ):
+            return {**raw, "timeout_s": 1800}
+        return raw
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -141,6 +159,7 @@ class Preview(Record):
     requested: dict[Name, JsonValue]
     effective: dict[Name, JsonValue]
     resources: dict[str, int]
+    storage: job_budget.Space
     runtime: profiles.Runtime
     alternatives: list[Name]
     members: list[Assessment]
@@ -260,6 +279,7 @@ class Result(Record):
     previous_publication: Identity | None
     publication_pending: bool
     summary: Name
+    folder_warnings: list[str] = Field(default_factory=list)
 
 
 class SelectionResult(Record):
@@ -323,23 +343,45 @@ class Refused(ValueError):
 
 
 def schemas() -> Document:
+    from . import aretomo_options, relion_options, warp_options
+    from .backend_catalog import Option
+    from .backend_coverage import CoverageReport
+    from .backend_quality import QualityReport
+    from .backend_recipe import Recipe as BackendRecipe
+    from .backend_settings import Draft, Settings
+    from .imod_options import Invocation
+    from .native_results import NativeResult
+
     return {
         "format": "wedge.science-schemas/1",
         "models": {
-            cls.__name__: cls.model_json_schema()
-            for cls in (
-                Request,
-                Preview,
-                Selection,
-                SelectionResult,
-                Compared,
-                Result,
-                Submission,
-                Log,
-                Lineage,
-                Discovery,
-                Error,
-            )
+            "AreTomoInvocation": aretomo_options.Invocation.model_json_schema(),
+            "WarpInvocation": warp_options.Invocation.model_json_schema(),
+            "RelionInvocation": relion_options.Invocation.model_json_schema(),
+            **{
+                cls.__name__: cls.model_json_schema()
+                for cls in (
+                    Request,
+                    Option,
+                    CoverageReport,
+                    QualityReport,
+                    Settings,
+                    Draft,
+                    Invocation,
+                    NativeResult,
+                    BackendRecipe,
+                    Preview,
+                    Selection,
+                    SelectionResult,
+                    Compared,
+                    Result,
+                    Submission,
+                    Log,
+                    Lineage,
+                    Discovery,
+                    Error,
+                )
+            },
         },
         "parameters": {
             key: profile.declaration()["parameters"]

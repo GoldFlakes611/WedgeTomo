@@ -109,11 +109,40 @@ def history(db: sqlite3.Connection, rid: str) -> Record:
 
 def inherit(root: Path, db: sqlite3.Connection, c: Recipe) -> Record:
     """Validate every reachable parent once, including non-primary inputs."""
+    if c.kind == "sta":
+        return {
+            role: {
+                "revision": rid,
+                "sha256": one(
+                    db, "SELECT sha256 FROM publications WHERE revision=?", rid
+                )[0],
+            }
+            for role, rid in c.pins.items()
+        }
     if c.kind == "intake":
         require(
             c.parameters.get("project") == one(db, "SELECT id FROM project")[0],
             "intake request belongs to a different project",
         )
+        if c.input:
+            from . import checks, snapshot
+
+            checksum = checks.Graph(db).verify(c.input)
+            row = one(db, "SELECT header FROM science_jobs WHERE revision=?", c.input)
+            header = snapshot.parse(snapshot.Header, row["header"])
+            p = header.provenance
+            require(
+                len(header.members) == 1
+                and (*p.upstream, p.execution)[0].operation == "intake",
+                "previous revision must be a published intake",
+            )
+            return {
+                "previous": {
+                    "series": header.members[0].series,
+                    "revision": c.input,
+                    "sha256": checksum,
+                }
+            }
         return {}
     if c.kind in SCIENTIFIC:
         from .links import require_current

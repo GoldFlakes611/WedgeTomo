@@ -6,16 +6,17 @@ import json
 import os
 import sqlite3
 import stat
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import BinaryIO, Literal, Self, TypeVar
 
 from pydantic import Field, model_validator
 
 from . import cpu_contract
-from .fields import MAX_BLOCK, MAX_DECODED, ArraySpec, Block
+from .fields import MAX_BLOCK, MAX_DECODED, ArraySpec, Block, Number
 from .geometry import require
 from .measured import Name, Record, Sha
 from .science import Member, Provenance, Resource
@@ -238,6 +239,81 @@ class Snapshot:
         )
 
 
+def from_export(record: Result) -> Snapshot:
+    """Reconstruct a complete job from the published JSON interchange format."""
+    require(
+        type(record) is dict and record.keys() == {"header", "members", "blocks"},
+        "expected a complete metadata export",
+    )
+
+    def document(raw: object) -> str:
+        return json.dumps(
+            raw,
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+    header = parse(Header, document(record["header"]))
+    rows = record["members"]
+    payload = record["blocks"]
+    require(
+        type(rows) is dict
+        and rows.keys() == {entry.series for entry in header.members}
+        and type(payload) is dict
+        and len(payload) <= MAX_BLOCKS,
+        "incomplete metadata export inventory",
+    )
+    members = {k: parse(Member, document(value)) for k, value in rows.items()}
+    blocks = {}
+    size = 0
+    for key, item in payload.items():
+        require(
+            type(item) is dict
+            and item.keys() == {"spec", "base64"}
+            and type(item["base64"]) is str
+            and len(item["base64"]) <= 4 * ((MAX_BLOCK + 2) // 3),
+            "invalid exported block",
+        )
+        block = read_block(
+            key, document(item["spec"]), base64.b64decode(item["base64"], validate=True)
+        )
+        size += block.spec.size
+        require(size <= MAX_DECODED, "decoded size bound exceeded")
+        blocks[key] = block
+    return Snapshot.restore(header, members, blocks, None)
+
+
+def read_json(path: Path, *, expected: str | None = None) -> Snapshot:
+    """Read a full export directly, keeping the original source for retry."""
+    from .bundle import parse_json
+    from .capacity import ImportBudget
+
+    before = path.stat()
+    require(
+        regular(path) and 0 < before.st_size <= MAX_FILE, "invalid metadata JSON file"
+    )
+    # The export is parsed in memory. Defer before allocating both the UTF-8
+    # and decoded representations, including during a transfer preview.
+    ImportBudget.estimate(before.st_size, {}, []).check_memory()
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(before.st_size + 1)
+        require(
+            len(raw) == before.st_size and _unchanged(before, path.stat()),
+            "metadata export changed during read",
+        )
+        if expected is not None:
+            require(
+                hashlib.sha256(raw).hexdigest() == expected,
+                "external metadata digest mismatch",
+            )
+        return from_export(parse_json(raw.decode("utf8")))
+    except (TypeError, OverflowError, RecursionError) as exc:
+        raise ValueError("invalid metadata JSON record") from exc
+
+
 def write(stage: Path, data: Snapshot) -> str:
     """Write a private file once. The caller owns staging and publication."""
     data.validate()
@@ -345,7 +421,7 @@ def read_block(key: str, spec: str, raw: bytes) -> Block:
     return Block(parsed, raw)
 
 
-def _contents(db: sqlite3.Connection, series: str | None) -> Snapshot:
+def _index(db: sqlite3.Connection) -> Header:
     ((singleton, document, checksum),) = db.execute(
         "SELECT singleton,document,sha256 FROM header LIMIT 2"
     )
@@ -353,7 +429,11 @@ def _contents(db: sqlite3.Connection, series: str | None) -> Snapshot:
         singleton == 1 and fingerprint(document) == checksum,
         "metadata header checksum mismatch",
     )
-    header = parse(Header, document)
+    return parse(Header, document)
+
+
+def _contents(db: sqlite3.Connection, series: str | None) -> Snapshot:
+    header = _index(db)
     names = {m.series for m in header.members}
     if series is None:
         require(
@@ -389,10 +469,8 @@ def _contents(db: sqlite3.Connection, series: str | None) -> Snapshot:
     return Snapshot.restore(header, members, blocks, series)
 
 
-def read(
-    path: Path, *, series: str | None = None, expected: str | None = None
-) -> Snapshot:
-    """Read without a project, writes, producer software or implicit asset access."""
+@contextmanager
+def _open(path: Path, expected: str | None) -> Iterator[sqlite3.Connection]:
     path = path.absolute()
     before = _safe_file(path)
     if expected is not None:
@@ -402,11 +480,90 @@ def read(
             sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
         ) as db:
             _configure(db)
-            result = _contents(db, series)
+            yield db
     except (sqlite3.Error, TypeError, OverflowError, RecursionError) as exc:
         raise ValueError("invalid metadata database") from exc
     require(_unchanged(before, _safe_file(path)), "snapshot changed during read")
-    return result
+
+
+def read(
+    path: Path, *, series: str | None = None, expected: str | None = None
+) -> Snapshot:
+    """Read without a project, writes, producer software or implicit asset access."""
+    with _open(path, expected) as db:
+        return _contents(db, series)
+
+
+class _SelectedBlock(Block):
+    """Reuse a checked array within one immutable model selection only."""
+
+    @cached_property
+    def _values(self) -> Number:
+        return super().decode()
+
+    def decode(self) -> Number:
+        # A caller can reshape its view without changing the cached dimensions.
+        return self._values.view()
+
+
+@dataclass(frozen=True)
+class Selected:
+    """One verified member document and only the arrays requested for evaluation."""
+
+    header: Header
+    member: Member
+    blocks: Mapping[str, Block]
+
+    @classmethod
+    def collect(
+        cls,
+        header: Header,
+        member: Member,
+        model_id: str | None,
+        fetch: Callable[[str], Block],
+    ) -> Self:
+        expected = next(
+            (m.sha256 for m in header.members if m.series == member.series), None
+        )
+        require(expected == fingerprint(canonical(member)), "member digest mismatch")
+        blocks: dict[str, Block] = {}
+        if model_id is not None:
+            if member.models is None:
+                raise ValueError("no advanced models for this series")
+            model = member.models.lookup(model_id)
+            require(model.known, f"unsupported model {model.family}/{model.revision}")
+            size = 0
+            for key in dict.fromkeys(model.arrays):
+                b = fetch(key)
+                size += b.spec.size
+                require(size <= MAX_DECODED, "selected model too large")
+                blocks[key] = _SelectedBlock(b.spec, b.data)
+                blocks[key].decode()
+            model.check(blocks)
+        return cls(header, member, blocks)
+
+
+def select(
+    path: Path, series: str, *, model_id: str | None = None, expected: str | None = None
+) -> Selected:
+    """Read a field or named model. This is not a complete job audit."""
+    with _open(path, expected) as db:
+        header = _index(db)
+        row = db.execute(
+            "SELECT document FROM member WHERE series=?", (series,)
+        ).fetchone()
+        require(row is not None, "unknown metadata series")
+        assert row is not None
+        member = parse(Member, row[0])
+        require(series == member.series, "incorrect series identity")
+
+        def fetch(key: str) -> Block:
+            ((spec, raw),) = db.execute(
+                "SELECT spec,data FROM block WHERE id=?", (key,)
+            )
+            return read_block(key, spec, raw)
+
+        return Selected.collect(header, member, model_id, fetch)
 
 
 @contextmanager

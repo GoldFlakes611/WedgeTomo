@@ -36,11 +36,30 @@ def sha(body):
     return hashlib.sha256(body).hexdigest()
 
 
+@pytest.mark.parametrize("preview", [True, False])
+def test_mixed_entry_requires_the_original_patch_job(tmp_path, preview):
+    mixed = script("stage5/mixed_entry")
+    job = ROOT / "tests" / "fixtures" / "stage4-local.wtmd"
+    dest = tmp_path / "native"
+    with pytest.raises(ValueError, match="asym series"):
+        mixed.prepare(job, sha(job.read_bytes()), tmp_path, dest, preview=preview)
+    assert not list(tmp_path.iterdir())
+
+
 def test_source_list():
     names = (ROOT / package.LIST).read_text().splitlines()
     assert names == sorted(set(names))
     assert "evidence/M0/fixture.sha256" in names  # scripts/probe.py reads the P1 pins.
     assert package.ROOT_FILES | {package.EXAMPLE} <= set(names)
+    dictionaries = (ROOT / "src/wedgetomo/catalogs").glob("*.json")
+    assert {p.relative_to(ROOT).as_posix() for p in dictionaries} <= set(names)
+    assert {
+        "scripts/stage6/coordination.py",
+        "scripts/stage6/imod_example.py",
+        "scripts/stage6/relion_example.py",
+        "src/wedgetomo/catalogs/coverage.json",
+        "src/wedgetomo/catalogs/quality.json",
+    } <= set(names)
     assert package.EXAMPLE != "evidence/M5/example.sha256"
     assert all(package.permitted(n) for n in names)
     for base in (
@@ -48,6 +67,8 @@ def test_source_list():
         "scripts",
         "scripts/stage3",
         "scripts/stage4",
+        "scripts/stage5",
+        "scripts/stage7",
         "tests",
     ):
         paths = (ROOT / base).glob("*.py")
@@ -86,7 +107,7 @@ def test_source_list():
 def test_archive_identity_and_calibration_inventory():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["version"] == __version__
-    guide = (ROOT / "STAGE_4_UBUNTU_QUICKSTART.md").read_text()
+    guide = (ROOT / "STAGE_7_UBUNTU_QUICKSTART.md").read_text()
     assert f"sha256sum -c wedgetomo-{__version__}.tar.gz.sha256" in guide
     assert f"sha256sum --check --quiet {package.EXAMPLE}" in guide
     # Both releases use the same phantom and a distinct set of project IDs.
@@ -286,6 +307,22 @@ def test_transfer_rejects_incomplete_summary_before_restore(tmp_path):
     assert not result.stdout and "Traceback" not in result.stderr
     assert "complete two-engine demo" in result.stderr
     assert not dest.exists()
+
+
+def test_offline_service_demo_reaches_retry(tmp_path):
+    out = tmp_path / "services"
+    result = subprocess.run(
+        [sys.executable, ROOT / "scripts/stage4/service_demo.py", out],
+        env={**os.environ, "WEDGE_HOME": str(tmp_path / "personal")},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    partial = json.loads((out / "partial.json").read_text())
+    complete = json.loads((out / "complete.json").read_text())
+    assert partial["publication"] != complete["publication"]
+    assert complete["tasks"][0] == partial["tasks"][0]
 
 
 def test_shipped_document_links():

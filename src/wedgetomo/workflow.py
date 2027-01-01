@@ -138,12 +138,20 @@ def _extract(root: Path, c: Recipe, parent: Record) -> Record:
 
 
 def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        return sta_jobs.plan(root, c)
+    if c.kind == "intake":
+        from .intake import plan as intake_plan
+
+        return intake_plan(root, c)
     with transaction(root, reading=True) as db:
         inherited = catalog.inherit(root, db, c)
         if c.kind in SCIENTIFIC:
             from .processing import plan as process_plan
 
-            return process_plan(db, c, inherited)
+            return process_plan(db, c, inherited, launch=launch)
     if c.kind in MEASURED:
         from .adapters import resolve
 
@@ -154,14 +162,11 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
             parent = inherited["alignment"]
             recheck_alignment(root, parent, adapter.series(root, parent))
         return adapter.plan(root, inherited, launch=launch)
-    if c.kind == "intake":
-        from .intake import plan as intake_plan
-
-        return intake_plan(c)
     if c.kind == "metadata-import":
         from .transfer import plan as transfer_plan
 
-        result = transfer_plan(c)
+        budget: Record = {}
+        result = transfer_plan(c, budget=budget)
     elif c.kind == "import":
         if "reference" in inherited:
             ref = inherited["reference"]
@@ -181,11 +186,16 @@ def plan(root: Path, c: Recipe, *, launch: bool = False) -> Record:
         "software": {"wedgetomo": __version__},
         "inherited": inherited,
         "product": result,
+        **({"import_budget": budget} if c.kind == "metadata-import" else {}),
     }
 
 
 def execute(ctx: Execution, c: Recipe) -> Product:
     ctx.check()
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        return sta_jobs.execute(ctx, c)
     if c.kind in SCIENTIFIC:
         from .processing import execute as run_process
 
@@ -278,7 +288,14 @@ def validate(
     ctx: Execution, db: sqlite3.Connection, rev: str, c: Recipe, product: Product
 ) -> None:
     """Run inside the provisional success transaction, after the last managed copy."""
-    if c.kind in SCIENTIFIC:
+    if c.kind == "sta":
+        from . import sta_jobs
+
+        sta_jobs.validate(ctx, c, product)
+        from . import sta_files
+
+        sta_files.register(ctx, db, rev, product)
+    elif c.kind in SCIENTIFIC:
         from .processing import validate as check_product
 
         check_product(ctx, db, c, product)

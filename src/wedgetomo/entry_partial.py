@@ -95,7 +95,11 @@ def represented(m: s.Member) -> entry.Request:
             return data
         data.update(
             file=original(m.stack or m.aligned),
-            planes=[dict(view=v.id, sha256=v.plane_sha256) for v in m.views],
+            planes=[
+                dict(view=v.id, sha256=v.plane_sha256)
+                for v in m.views
+                if v.id in (m.stack_ids or m.aligned_ids)
+            ],
         )
         if m.fit and m.fit.transforms == MANIFEST:
             transforms = [v.transform for v in m.views if v.transform]
@@ -118,6 +122,10 @@ def represented(m: s.Member) -> entry.Request:
                 kind="resampled",
                 frame="aligned-y-axis",
                 producer=historical.get("alignment"),
+                ctf_correction=historical.get("ctf"),
+                state="motion-corrected-unweighted-ctf-applied"
+                if "ctf" in historical
+                else "motion-corrected-unweighted-no-ctf",
             )
         else:
             data.update(kind="unaligned")
@@ -150,12 +158,38 @@ def represented(m: s.Member) -> entry.Request:
             parent_sha256=volume.parents[0] if volume.parents else None,
             included=volume.included,
             algorithm=volume.algorithm,
+            filter=volume.filter,
             producer=volume.producer,
             weighting=volume.weighting,
         )
     else:
         source = series()
     require(MANIFEST in files, "missing intake identity")
-    return entry.Request.model_validate_json(
-        encode(dict(format="wedge.intake/1", series=m.series, source=source))
-    )
+    record: Record = dict(format="wedge.intake/1", series=m.series, source=source)
+    partners = [k for k in files if k.startswith("native-")]
+    if partners:
+        profile = partners[0].removeprefix("native-").rsplit("-", 1)[0]
+        if profile in ("imod-xf-5.1.12", "warp-motion-2.0.0dev41"):
+            views = [v.id for v in m.views]
+        elif profile == "warp-ctf-2.0.0dev41":
+            views = [v.id for v in m.views if v.focus]
+        else:
+            views = list(m.stack_ids or m.aligned_ids)
+        # A later exclusion must not change the original native table's order.
+        # These rows are a reconstruction for comparison, never a new source.
+        for view in source["views"]:
+            if view["id"] in views and profile not in (
+                "imod-xf-5.1.12",
+                "warp-motion-2.0.0dev41",
+            ):
+                view["exclusion"] = None
+        record.update(
+            format="wedge.intake/2",
+            native=dict(
+                profile=profile,
+                views=views,
+                source_sha256=source.get("file", {}).get("sha256"),
+                files=[original(k) for k in partners],
+            ),
+        )
+    return entry.Request.model_validate_json(encode(record))

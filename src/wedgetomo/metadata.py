@@ -5,13 +5,26 @@ import re
 import sqlite3
 import stat
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
 
 from . import folders, schema, snapshot
+from .fields import Block
 from .geometry import require
 from .science import Member, Source
 from .snapshot import Header, Snapshot, canonical, fingerprint, parse
-from .storage import Record, digest, integrity, one, regular, sync_dir, transaction, uid
+from .storage import (
+    ACTIVE,
+    FileVersion,
+    Record,
+    digest,
+    integrity,
+    one,
+    sync_dir,
+    transaction,
+    uid,
+    version,
+)
 
 
 def _views(revision: str, member: Member) -> list[tuple[object, ...]]:
@@ -42,10 +55,10 @@ def _identity(db: sqlite3.Connection, revision: str) -> Source:
     )
 
 
-def load(
-    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None = None
-) -> Snapshot:
-    """Materialize the authoritative values without reading an exported file."""
+def _documents(
+    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None
+) -> tuple[Header, dict[str, Member]]:
+    """Read and cross-check the indexed documents without loading arrays."""
     require(schema.has_metadata(db), "project has no canonical metadata yet")
     row = one(db, "SELECT * FROM science_jobs WHERE revision=?", revision)
     doc = row["header"]
@@ -62,7 +75,6 @@ def load(
 
     check_links(db, header.provenance)
     members = {}
-    blocks = {}
     sql = "SELECT * FROM science_members WHERE revision=?"
     rows: Iterable[sqlite3.Row]
     if series is None:
@@ -99,10 +111,34 @@ def load(
             tuple(r[0] for r in refs) == member.block_ids(), "inconsistent array index"
         )
         members[name] = member
+    return header, members
+
+
+def _array(db: sqlite3.Connection, key: str) -> Block:
+    stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
+    return snapshot.read_block(key, stored["spec"], stored["data"])
+
+
+def select(
+    db: sqlite3.Connection, revision: str, series: str, *, model_id: str | None = None
+) -> snapshot.Selected:
+    header, members = _documents(db, revision, series)
+    require(series in members, "unknown metadata series")
+    return snapshot.Selected.collect(
+        header, members[series], model_id, lambda key: _array(db, key)
+    )
+
+
+def load(
+    db: sqlite3.Connection, revision: str, series: str | frozenset[str] | None = None
+) -> Snapshot:
+    """Materialize the authoritative values without reading an exported file."""
+    header, members = _documents(db, revision, series)
+    blocks = {}
+    for member in members.values():
         for key in member.block_ids():
             if key not in blocks:
-                stored = one(db, "SELECT spec,data FROM science_blocks WHERE id=?", key)
-                blocks[key] = snapshot.read_block(key, stored["spec"], stored["data"])
+                blocks[key] = _array(db, key)
     return Snapshot.restore(header, members, blocks, series)
 
 
@@ -135,9 +171,15 @@ def _stage(root: Path, revision: str) -> Path:
     return root / "runs" / f".{revision}.wtmd"
 
 
-def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
+def store(
+    root: Path, db: sqlite3.Connection, data: Snapshot, *, reserved: bool = False
+) -> Record:
     """Insert into the same transaction as the revision. Re-read before encoding."""
     data.validate()
+    if any(m.schema_id == "wedge.series/3" for m in data.members.values()):
+        schema.enable_sta(db)
+    elif any(m.models is not None for m in data.members.values()):
+        schema.enable_models(db)
     head = data.header
     provenance = head.provenance
     source = provenance.source
@@ -180,7 +222,13 @@ def store(root: Path, db: sqlite3.Connection, data: Snapshot) -> Record:
     require(frozen.equivalent(data), "stored scientific values differ from publication")
     target = _location(root, db, source)
     require(not target.exists(), "snapshot already exists")
-    token = uid()
+    # A private writer reserves this ID before staging, so a failed pre-commit
+    # attempt can remove its own snapshot even after a process interruption.
+    token = (
+        revision
+        if reserved or provenance.execution.operation in ("metadata-import", "intake")
+        else uid()
+    )
     stage = _stage(root, token)
     checksum = snapshot.write(stage, frozen)
     path = target.relative_to(root).as_posix()
@@ -262,7 +310,7 @@ def reconcile(root: Path, db: sqlite3.Connection) -> None:
         db.execute("DELETE FROM pending_files WHERE revision=?", (revision,))
 
 
-def check(db: sqlite3.Connection) -> None:
+def _check_index(db: sqlite3.Connection) -> None:
     if not schema.has_metadata(db):
         return
     require(
@@ -276,11 +324,24 @@ def check(db: sqlite3.Connection) -> None:
         is None,
         "missing or unexpected metadata publication",
     )
+
+
+def check(db: sqlite3.Connection) -> None:
+    if not schema.has_metadata(db):
+        return
+    _check_index(db)
     for row in db.execute("SELECT revision FROM publications"):
         load(db, row[0])
 
 
-def listing(root: Path, db: sqlite3.Connection) -> list[Record]:
+@lru_cache(maxsize=512)
+def _listed_digest(path: Path, identity: FileVersion) -> str:
+    return digest(path)
+
+
+def listing(
+    root: Path, db: sqlite3.Connection, *, routine: bool = False
+) -> list[Record]:
     if not schema.has_metadata(db):
         return []
     items = []
@@ -288,13 +349,12 @@ def listing(root: Path, db: sqlite3.Connection) -> list[Record]:
         target = location(root, db, row)
         state = "missing"
         if target.exists():
-            state = (
-                "verified"
-                if regular(target)
-                and target.stat().st_size == row["size"]
-                and digest(target) == row["sha256"]
-                else "damaged"
-            )
+            state = "damaged"
+            before = version(target)
+            if before and before.size == row["size"]:
+                actual = _listed_digest(target, before) if routine else digest(target)
+                if actual == row["sha256"] and version(target) == before:
+                    state = "verified"
         items.append({**dict(row), "state": state})
     return items
 
@@ -315,7 +375,10 @@ def activate(root: Path, db: sqlite3.Connection) -> None:
     integrity(db)
 
 
-def migrate(root: Path, *, preview: bool = False) -> Record:
+def migrate(
+    root: Path, *, preview: bool = False, models: bool = False, sta: bool = False
+) -> Record:
+    """Opt in to newer writers without rewriting previous publications."""
     root = root.resolve(strict=True)
     with transaction(root, reading=preview) as db:
         initial = schema.version_number(db)
@@ -326,8 +389,38 @@ def migrate(root: Path, *, preview: bool = False) -> Record:
             db,
             "SELECT count(*) FROM revisions WHERE attempt IS NOT NULL AND kind!='probe'",
         )[0]
+        if (sta and not schema.has_sta(db)) or (models and not schema.has_models(db)):
+            require(
+                not db.execute(
+                    f"SELECT 1 FROM attempts WHERE {ACTIVE} LIMIT 1"
+                ).fetchone(),
+                "active attempts, reconcile before upgrading",
+            )
+            schema.require_empty_queue(db)
+            if schema.has_metadata(db):
+                # A one-time pre-upgrade audit of metadata. Bulk image content
+                # is independent of a writer-version transition.
+                check(db)
+                for item in listing(root, db):
+                    require(
+                        item["state"] == "verified",
+                        f"restore {item['state']} snapshot {item['path']} before upgrading",
+                    )
+            if not schema.has_models(db):
+                target += schema.MODELS_OFFSET
+            if sta:
+                target += schema.STA_OFFSET
         if not preview:
             activate(root, db)
+            if models or sta:
+                if sta:
+                    schema.enable_sta(db)
+                else:
+                    schema.enable_models(db)
+                require(
+                    schema.version_number(db) == target,
+                    "model migration did not complete",
+                )
         return {
             "preview": preview,
             "from": initial,
@@ -355,5 +448,8 @@ def inspect(
                     for path, a in data.locations().items()
                 },
             }
-        check(db)
-        return {"publications": listing(root, db)}
+        if recover:
+            check(db)
+        else:
+            _check_index(db)
+        return {"publications": listing(root, db, routine=not recover)}

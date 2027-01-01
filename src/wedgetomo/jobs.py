@@ -199,6 +199,11 @@ def register_recipe(
     """Freeze a checked definition in the caller's transaction, optionally in a group."""
     from . import folders
 
+    if c.kind == "sta":
+        from . import metadata
+
+        metadata.activate(root, db)
+        schema.enable_sta(db)
     job = db.execute(
         "INSERT INTO jobs(kind,workspace,config,input) VALUES(?,?,?,?)",
         (c.kind, c.workspace, c.model_dump_json(), c.input),
@@ -229,6 +234,11 @@ def create(
 
         c = checked(config)
         plan = workflow.plan(root.resolve(), c)
+        if c.kind == "intake":
+            from .capacity import ImportBudget
+
+            budget = ImportBudget(**plan["import_budget"])
+            budget.check(root, budget.asset_bytes)
         c = with_sources(c, plan)
         with transaction(root) as db:
             require(

@@ -1,20 +1,27 @@
 """Read-only intake checks and immutable publication of explicitly identified inputs."""
 
 import hashlib
-from dataclasses import dataclass
+import os
+import time
+from dataclasses import asdict, dataclass
 from importlib import import_module
 from pathlib import Path
 
 from . import (
     __version__,
+    capacity,
     catalog,
     entry,
     entry_contract,
+    entry_report,
     falcon,
+    fields,
+    folders,
     intake_pixels,
     intake_records,
     jobs,
     maps,
+    native_input,
     pixelio,
     profiles,
     runner,
@@ -41,6 +48,20 @@ class Inputs:
     document: entry.Request
     files: dict[str, s.Resource]
     builds: tuple[s.Build, ...]
+
+    @property
+    def stage(self) -> str:
+        return native_input.stage(self.document)
+
+    def member(
+        self,
+        density: maps.Density | None,
+        blocks: dict[str, fields.Block] | None = None,
+    ) -> s.Member:
+        base = intake_records.regular(self.document, self.assets(), density)
+        return native_input.bind(
+            base, self.document, Path(self.options.assets), self.files, blocks
+        )
 
     def assets(self) -> tuple[s.Resource, ...]:
         manifest = s.Resource(
@@ -161,7 +182,9 @@ def _contents(c: Recipe) -> Inputs:
     return Inputs(options, raw, doc, intake_pixels.files(doc), builds)
 
 
-def _definition(project: Path, source: Path, assets: Path | None) -> Recipe:
+def _definition(
+    project: Path, source: Path, assets: Path | None, previous: str | None
+) -> Recipe:
     source = source.absolute()
     raw, doc = _load(source)
     with transaction(project, reading=True) as db:
@@ -177,6 +200,7 @@ def _definition(project: Path, source: Path, assets: Path | None) -> Recipe:
     )
     return Recipe(
         kind="intake",
+        pins={"previous": previous} if previous is not None else {},
         parameters=options.model_dump(mode="json"),
         resources=Resources(timeout_s=3600),
     )
@@ -193,7 +217,7 @@ def _summary(c: Recipe, data: Inputs) -> Record:
         "kind": "intake",
         "metadata": {
             "series_id": data.document.series,
-            "profile": item.kind,
+            "profile": data.stage,
             "format": data.document.format,
             "ordered_ids": list(selected),
             "input_sha256": data.options.sha256,
@@ -204,31 +228,106 @@ def _summary(c: Recipe, data: Inputs) -> Record:
     }
 
 
-def plan(c: Recipe) -> Record:
+def _budget(data: Inputs) -> capacity.ImportBudget:
+    sizes = {}
+    for role, resource in data.files.items():
+        with snapshot.open_asset(Path(data.options.assets), resource) as stream:
+            sizes[role] = os.fstat(stream.fileno()).st_size
+    item = data.document.source
+    if isinstance(item, entry.Eer):
+        groups = (item.expected_frames + item.group_size - 1) // item.group_size
+        sizes[HISTOGRAM] = 1024 + 2 * falcon.PIXELS * groups
+    return capacity.ImportBudget.estimate(
+        len(data.raw),
+        sizes,
+        list(sizes),
+        browsing_asset_bytes=sum(
+            size for role, size in sizes.items() if folders.browsable("intake", role)
+        ),
+    )
+
+
+def _lineage(project: Path, c: Recipe, data: Inputs) -> Record:
+    """Require an explicit parent for a changed, previously imported package."""
+    doc, options = data.document, data.options
+    with transaction(project, reading=True) as db:
+        inherited = catalog.inherit(project, db, c)
+        if c.input:
+            require(
+                inherited["previous"]["series"] == doc.series,
+                "previous intake belongs to a different series",
+            )
+        elif doc.native:
+            # Only compare local intake receipts, never scan a source directory.
+            # Same series names in unrelated packages do not establish lineage.
+            # The ledger and assets root can both move while a common prefix
+            # keeps every absolute companion path unchanged.
+            prefix = f"native-{doc.native.profile}-"
+            now = {v for k, v in options.source_files.items() if k.startswith(prefix)}
+            for revision, config in db.execute(
+                """SELECT r.id, j.config FROM jobs j JOIN attempts a ON a.job=j.id
+                   JOIN revisions r ON r.attempt=a.id
+                   WHERE j.kind='intake' AND r.kind='intake'
+                   AND json_extract(r.metadata,'$.format')='wedge.intake/2'
+                   AND json_extract(r.metadata,'$.series_id')=?
+                   ORDER BY r.rowid DESC""",
+                (doc.series,),
+            ):
+                prior = Intake.model_validate(parse_json(config)["parameters"])
+                before = {
+                    v for k, v in prior.source_files.items() if k.startswith(prefix)
+                }
+                if not before or (options.source != prior.source and before != now):
+                    continue
+                require(
+                    options.sha256 == prior.sha256,
+                    f"native package changed since {revision}, preview a new intake "
+                    f"with --previous {revision}",
+                )
+                break
+    return inherited
+
+
+def plan(project: Path, c: Recipe) -> Record:
     data = _contents(c)
+    budget = _budget(data)
+    budget.check_memory()
     density = intake_pixels.inspect(
         Path(data.options.assets), data.document, data.files, pixels=True
     )
     if not isinstance(data.document.source, entry.Eer):
-        entry_contract.chronology(
-            intake_records.regular(data.document, data.assets(), density)
-        )
+        entry_contract.chronology(data.member(density))
+    inherited = _lineage(project, c, data)
     return {
         "commands": [],
         "outputs": [],
         "software": {"wedgetomo": __version__},
-        "inherited": {},
+        "inherited": inherited,
         "product": _summary(c, data),
+        "import_budget": asdict(budget),
     }
 
 
-def preview(project: Path, file: Path, *, assets: Path | None = None) -> Record:
+def preview(
+    project: Path,
+    file: Path,
+    *,
+    assets: Path | None = None,
+    previous: str | None = None,
+) -> Record:
     """Read and verify the supplied ledger and its pixel relationships."""
-    c = _definition(project, file, assets)
-    result = plan(c)["product"]
+    c = _definition(project, file, assets, previous)
+    prepared = plan(project, c)
+    result = prepared["product"]
+    cost = capacity.ImportBudget(**prepared["import_budget"]).report(project)
+    cost["alternative"] = (
+        "Use intake inspect without publishing or choose a project with more space."
+    )
     return {
         "state": "preview",
+        "storage": cost,
         "project": c.parameters["project"],
+        **prepared["inherited"],
         **result["metadata"],
     }
 
@@ -239,9 +338,10 @@ def ingest(
     *,
     expected: str,
     assets: Path | None = None,
+    previous: str | None = None,
     save: bool = False,
 ) -> Record:
-    c = _definition(project, file, assets)
+    c = _definition(project, file, assets, previous)
     require(receipt(c.model_dump(mode="json")) == expected, "stale intake preview")
     saved = jobs.create(project, c)
     if save:
@@ -252,7 +352,7 @@ def ingest(
 def _execution(c: Recipe, data: Inputs) -> s.Execution:
     item = data.document.source
     settings: tuple[s.Setting, ...] = (
-        s.Setting(name="profile", value=item.kind),
+        s.Setting(name="profile", value=data.stage),
         s.Setting(name="intake_sha256", value=data.options.sha256),
         s.Setting(name="pitch", value=item.pitch_A, unit="Å/px"),
     )
@@ -262,6 +362,8 @@ def _execution(c: Recipe, data: Inputs) -> s.Execution:
             s.Setting(name="allocation", value=item.allocation),
             s.Setting(name="nominal", value=item.nominal_e_A2, unit="e/Å²"),
         )
+    if c.input:
+        settings += (s.Setting(name="previous_revision", value=c.input),)
     return s.Execution(
         operation="intake",
         adapter=data.document.format,
@@ -288,6 +390,7 @@ def _body(
     doc = data.document
     item = doc.source
     assets = data.assets()
+    blocks: dict[str, fields.Block] = {}
     if isinstance(item, entry.Eer):
         if readout is None or counts is None:
             raise ValueError("EER rendering is missing")
@@ -301,7 +404,7 @@ def _body(
         )
         member = intake_records.detector(doc.series, item, (*assets, result), readout)
     else:
-        member = intake_records.regular(doc, assets, density)
+        member = data.member(density, blocks)
     data_record = _summary(c, data)
     from . import entry_derived
 
@@ -318,7 +421,7 @@ def _body(
         + "\n"
     )
     return (
-        Payload((member,), {}, execution=execution),
+        Payload((member,), blocks, execution=execution),
         data_record["metadata"],
         text,
     )
@@ -328,13 +431,20 @@ def execute(ctx: Execution, c: Recipe) -> Product:
     data = _contents(c)
     require(ctx.plan["product"] == _summary(c, data), "stale intake inputs")
     source = Path(data.options.assets)
-    files = {MANIFEST: ctx.directory / MANIFEST}
+    stage = ctx.directory / "incoming"
+    budget = capacity.ImportBudget(**ctx.plan["import_budget"])
+    remaining = budget.asset_bytes
+    files = {MANIFEST: stage / MANIFEST}
     with files[MANIFEST].open("xb") as stream:
         stream.write(data.raw)
+        stream.flush()
+        os.fsync(stream.fileno())
     for name, asset in data.files.items():
-        ctx.check()
-        files[name] = ctx.directory / name
-        transfer._copy(source, asset, files[name])
+        files[name] = stage / name
+        remaining = transfer.copy_asset(
+            ctx, source, asset, files[name], budget, remaining
+        )
+    budget.check(ctx.root, remaining)
     item = data.document.source
     density = None
     readout = None
@@ -349,7 +459,19 @@ def execute(ctx: Execution, c: Recipe) -> Product:
                 origin_A=item.origin_A,
             )
     if isinstance(item, entry.Eer):
-        files[HISTOGRAM] = ctx.directory / HISTOGRAM
+        files[HISTOGRAM] = stage / HISTOGRAM
+        next_check = 0.0
+
+        def check_render() -> None:
+            nonlocal next_check
+            ctx.check()
+            now = time.monotonic()
+            if now >= next_check:
+                output = files[HISTOGRAM]
+                written = output.stat().st_size if output.exists() else 0
+                budget.check(ctx.root, max(0, remaining - written))
+                next_check = now + 0.25
+
         with files["movie.eer"].open("rb") as f:
             readout = falcon.render(
                 f,
@@ -359,14 +481,19 @@ def execute(ctx: Execution, c: Recipe) -> Product:
                 item.pitch_A,
                 item.nominal_e_A2,
                 item.allocation,
-                check=ctx.check,
+                check=check_render,
             )
+        remaining -= files[HISTOGRAM].stat().st_size
         counts = digest(files[HISTOGRAM])
         ctx.validated_output = receipt([counts, readout.model_dump(mode="json")])
     payload, meta, body = _body(c, data, density, counts, readout)
-    files["record.json"] = ctx.directory / "record.json"
+    require(remaining == 0, "incomplete intake")
+    budget.check(ctx.root, 0)
+    files["record.json"] = stage / "record.json"
     with files["record.json"].open("x", encoding="utf8") as stream_text:
         stream_text.write(body)
+        stream_text.flush()
+        os.fsync(stream_text.fileno())
     ctx.append(
         (
             encode(
@@ -433,3 +560,172 @@ def validate(ctx: Execution, c: Recipe, product: Product) -> None:
         and product.hashes == expected,
         "intake product disagrees with its source",
     )
+
+
+def inspect(file: Path, *, assets: Path | None = None) -> entry_report.Report:
+    """Return an offline assessment even when the researcher lacks some evidence."""
+    from pydantic import ValidationError
+
+    root = assets or file.parent
+    series = None
+    doc = None
+    try:
+        raw, doc = _load(file)
+        series = doc.series
+        sources = intake_pixels.files(doc)
+        missing = []
+        for resource in sources.values():
+            try:
+                with snapshot.open_asset(root, resource):
+                    pass
+            except FileNotFoundError:
+                missing.append(resource.path)
+        if missing:
+            return entry_report.Report(
+                status="incomplete",
+                series=series,
+                submitted=doc,
+                missing=tuple(missing),
+                issues=(
+                    "Locate the original files under the asset root and inspect again.",
+                ),
+            )
+        if isinstance(doc.source, entry.Eer):
+            return entry_report.Report(
+                status="unavailable",
+                series=series,
+                submitted=doc,
+                issues=(
+                    "Use detector inspect for events. Counts cannot establish tilt geometry.",
+                ),
+            )
+        _builds(doc)
+        density = intake_pixels.inspect(root, doc, sources, pixels=True)
+        manifest = s.Resource(
+            path=file.name,
+            role=MANIFEST,
+            kind="metadata",
+            size=len(raw),
+            sha256=hashlib.sha256(raw).hexdigest(),
+        )
+        member = intake_records.regular(doc, (manifest, *sources.values()), density)
+        member = native_input.bind(member, doc, root, sources)
+        entry_contract.chronology(member)
+        return entry_report.assess(member)
+    except native_input.MissingPartner as exc:
+        return entry_report.Report(
+            status="incomplete",
+            series=series,
+            submitted=doc,
+            missing=(str(exc),),
+            issues=("Add the named sidecar and its digest to native.files.",),
+        )
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_input=False)
+        problems = tuple(".".join(map(str, e["loc"])) + " " + e["msg"] for e in errors)
+        return entry_report.Report(
+            status="incomplete"
+            if all(e["type"] == "missing" for e in errors)
+            else "contradictory",
+            series=series,
+            submitted=doc,
+            issues=problems,
+        )
+    except FileNotFoundError:
+        return entry_report.Report(
+            status="incomplete",
+            series=series,
+            submitted=doc,
+            missing=(file.name,),
+            issues=("Supply the manifest and its asset directory.",),
+        )
+    except (OSError, ImportError) as exc:
+        return entry_report.Report(
+            status="unavailable", series=series, submitted=doc, issues=(str(exc),)
+        )
+    except (ValueError, OverflowError) as exc:
+        return entry_report.Report(
+            status="contradictory", series=series, submitted=doc, issues=(str(exc),)
+        )
+
+
+def export_native(
+    data: snapshot.Snapshot,
+    root: Path,
+    destination: Path,
+    *,
+    series: str | None = None,
+    preview: bool = False,
+) -> Record:
+    """Export the byte-exact original entry and its ledger as one directory."""
+    from . import entry_export
+
+    data.validate()
+    if series is None:
+        require(len(data.members) == 1, "select one series for native export")
+        series = next(iter(data.members))
+    require(series in data.members, "unknown native series")
+    member = data.members[series]
+    require(MANIFEST in member.resources(), "missing intake manifest")
+    doc = entry_contract._original(root, member)
+    files = member.resources()
+    selected = {MANIFEST: files[MANIFEST]}
+    for role, item in intake_pixels.files(doc).items():
+        require(item.path not in selected, "native export name collision")
+        selected[item.path] = files[role]
+    sizes = {}
+    for name, item in selected.items():
+        with snapshot.open_asset(root, item) as stream:
+            sizes[name] = os.fstat(stream.fileno()).st_size
+    budget = capacity.ImportBudget.estimate(sizes[MANIFEST], sizes, list(sizes))
+    if preview:
+        require(not os.path.lexists(destination), "output already exists")
+        cost = budget.report(destination.parent)
+        cost["alternative"] = (
+            "Export metadata only with wedge metadata export, or choose a larger filesystem."
+        )
+        return dict(
+            format="wedge.entry-export-preview/1",
+            series=series,
+            storage=cost,
+            files={k: v.sha256 for k, v in selected.items()},
+        )
+    remaining = budget.asset_bytes
+    with entry_export.workspace(
+        destination, selected[MANIFEST].sha256, set(selected)
+    ) as stage:
+        budget.check(stage, remaining)
+        for name, item in selected.items():
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            h = hashlib.sha256()
+            with snapshot.open_asset(root, item) as source, target.open("xb") as out:
+                while chunk := source.read(capacity.CHUNK):
+                    budget.check(stage, remaining)
+                    h.update(chunk)
+                    out.write(chunk)
+                    remaining -= len(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            require(h.hexdigest() == item.sha256, f"changed native input {name}")
+        require(remaining == 0, "export size changed")
+        if isinstance(doc.source, entry.Eer):
+            info = member.acquisition
+            require(
+                isinstance(info, s.FalconAcquisition),
+                "missing original detector metadata",
+            )
+            assert isinstance(info, s.FalconAcquisition)
+            with (stage / doc.source.file.path).open("rb") as f:
+                entry_contract.check_frames(f, info.readout)
+        else:
+            require(
+                inspect(stage / MANIFEST).status == "verified",
+                "entry export failed readback",
+            )
+    return {
+        "format": "wedge.native-export/1",
+        "series": series,
+        "files": {k: v.sha256 for k, v in selected.items()},
+        "retained_bytes": budget.asset_bytes,
+    }

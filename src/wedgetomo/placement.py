@@ -53,6 +53,11 @@ class Task(Strict):
         "warp.ctf",
         "warp.reconstruct",
         "aretomo3.global",
+        "aretomo3.fit",
+        "aretomo3.reconstruct",
+        "aretomo3.movies",
+        "relion.aretomo2",
+        "relion.aretomo2-wbp",
     ]
     memory_mib: Positive
     ranks: Positive = 1

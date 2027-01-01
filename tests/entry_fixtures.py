@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 
 import mrcfile
 import numpy as np
@@ -14,6 +15,22 @@ ANGLES = (17.5, -32.0, 17.5, 0.0)
 ORDER = (3, 1, 2, 4)
 DOSE = (1.0, 1.25, 1.5, 1.75)
 SHIFTS = ((0.375, -0.5), (-0.75, 0.125), (1.0, 1.0), (0.25, -0.25))
+
+
+def assert_intake_previews(project, cli, service):
+    """Compare estimates and decisions exactly, checking each live space reading."""
+    # Other writers can change the free space between two independent calls.
+    total = shutil.disk_usage(project).total
+    for preview in (cli, service):
+        cost = preview["storage"]
+        free = cost["free_bytes"]
+        needed = cost["peak_growth_bytes"] + cost["reserve_bytes"]
+        assert type(free) is int and needed <= free <= total
+        assert cost["shortfall_bytes"] == 0
+    assert cli == {
+        **service,
+        "storage": {**service["storage"], "free_bytes": cli["storage"]["free_bytes"]},
+    }
 
 
 def sha(buf):

@@ -1,0 +1,4514 @@
+{
+ "align_symmetry": {
+  "new": {
+   "NN": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "apply_sym": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "box_size": [
+    "int",
+    64,
+    "advanced",
+    "px"
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "keep_centre": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "local_search_range": [
+    "int",
+    2,
+    "advanced",
+    "steps"
+   ],
+   "local_search_step": [
+    "float",
+    2.0,
+    "advanced",
+    "deg"
+   ],
+   "maxres": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "nr_uniform": [
+    "int",
+    400,
+    "advanced",
+    "directions"
+   ],
+   "o": [
+    "path",
+    "aligned.mrc",
+    "common",
+    ""
+   ],
+   "only_rot": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "pad": [
+    "int",
+    2,
+    "advanced",
+    "factor"
+   ],
+   "select_highest_resol": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "select_largest_class": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "sym": [
+    "str",
+    null,
+    "common",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "apps/align_symmetry.cpp"
+ },
+ "denoise_predict": {
+  "new": {
+   "cryocare-path": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "gpu": [
+    "int_list",
+    null,
+    "common",
+    "visible device index"
+   ],
+   "model-file": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "n-tiles": [
+    "tuple",
+    [
+     1,
+     1,
+     1
+    ],
+    "common",
+    "tiles/axis"
+   ],
+   "output-directory": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "pipeline_control": [
+    "path",
+    null,
+    "excluded",
+    ""
+   ],
+   "tomogram-name": [
+    "str",
+    null,
+    "common",
+    ""
+   ],
+   "tomogram-star-file": [
+    "path",
+    null,
+    "common",
+    ""
+   ]
+  },
+  "source": "tomography_python_programs/denoise/cryoCARE/predict.py"
+ },
+ "denoise_train": {
+  "new": {
+   "cryocare-path": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "gpu": [
+    "int_list",
+    null,
+    "common",
+    "visible device index"
+   ],
+   "number-training-subvolumes": [
+    "int",
+    1200,
+    "common",
+    "count"
+   ],
+   "output-directory": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "pipeline_control": [
+    "path",
+    null,
+    "excluded",
+    ""
+   ],
+   "subvolume-sidelength": [
+    "int",
+    72,
+    "common",
+    "px"
+   ],
+   "tomogram-star-file": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "training-tomograms": [
+    "str",
+    null,
+    "common",
+    ""
+   ]
+  },
+  "source": "tomography_python_programs/denoise/cryoCARE/train.py"
+ },
+ "image_handler": {
+  "new": {
+   "LoG": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "add": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "add_constant": [
+    "float",
+    0.0,
+    "advanced",
+    "intensity"
+   ],
+   "add_edge": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "adjust_power": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "average": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "average_all_movie_frames": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "avg_ampl": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "avg_ampl2": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "avg_ampl2_ali": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "avg_bin": [
+    "int",
+    -1,
+    "advanced",
+    "frames"
+   ],
+   "avg_first": [
+    "int",
+    -1,
+    "advanced",
+    "frame index"
+   ],
+   "avg_last": [
+    "int",
+    -1,
+    "advanced",
+    "frame index"
+   ],
+   "bfactor": [
+    "float",
+    0.0,
+    "advanced",
+    "A^2"
+   ],
+   "black": [
+    "float",
+    0.0,
+    "advanced",
+    "intensity"
+   ],
+   "colour_difference": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "colour_fire": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "colour_fire-n-ice": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "colour_ice": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "colour_rainbow": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "com": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "correct_avg_ampl": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "directional": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "divide": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "divide_constant": [
+    "float",
+    1.0,
+    "advanced",
+    "factor"
+   ],
+   "edge_x0": [
+    "int",
+    0,
+    "advanced",
+    "px index"
+   ],
+   "edge_xF": [
+    "int",
+    4095,
+    "advanced",
+    "px index"
+   ],
+   "edge_y0": [
+    "int",
+    0,
+    "advanced",
+    "px index"
+   ],
+   "edge_yF": [
+    "int",
+    4095,
+    "advanced",
+    "px index"
+   ],
+   "filter_edge_width": [
+    "int",
+    2,
+    "advanced",
+    "shells"
+   ],
+   "flipX": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "flipXY": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "flipY": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "flipZ": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "flipmXY": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "float16": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "force_header_angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "fourier_filter": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "guinier": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "guinier_maxres": [
+    "float",
+    0.01,
+    "advanced",
+    "A"
+   ],
+   "guinier_minres": [
+    "float",
+    10.0,
+    "advanced",
+    "A"
+   ],
+   "highpass": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "invert_hand": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "lowpass": [
+    "float",
+    -1.0,
+    "common",
+    "A"
+   ],
+   "mask_optimise_subtract": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "minr_ampl_corr": [
+    "int",
+    0,
+    "advanced",
+    "Fourier px"
+   ],
+   "multiply": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "multiply_constant": [
+    "float",
+    1.0,
+    "advanced",
+    "factor"
+   ],
+   "new_box": [
+    "int",
+    -1,
+    "common",
+    "px"
+   ],
+   "o": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "optimise_bfactor_subtract": [
+    "float",
+    0.0,
+    "advanced",
+    "A^2"
+   ],
+   "optimise_scale_subtract": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "phase_randomise": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "pixel_value": [
+    "float",
+    -999.0,
+    "advanced",
+    "intensity"
+   ],
+   "pixel_x": [
+    "int",
+    -1,
+    "advanced",
+    "px index"
+   ],
+   "pixel_y": [
+    "int",
+    -1,
+    "advanced",
+    "px index"
+   ],
+   "pixel_z": [
+    "int",
+    -1,
+    "advanced",
+    "px index"
+   ],
+   "power": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "power_image": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "remove_nan": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "replace_nan": [
+    "float",
+    0.0,
+    "advanced",
+    "intensity"
+   ],
+   "rescale_angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "shift_com": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "shift_x": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "shift_y": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "shift_z": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "sigma_contrast": [
+    "float",
+    0.0,
+    "advanced",
+    "standard deviations"
+   ],
+   "stats": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "subtract": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "subtract_constant": [
+    "float",
+    0.0,
+    "advanced",
+    "intensity"
+   ],
+   "sym": [
+    "str",
+    "",
+    "common",
+    ""
+   ],
+   "threshold_above": [
+    "float",
+    999.0,
+    "advanced",
+    "intensity"
+   ],
+   "threshold_below": [
+    "float",
+    -999.0,
+    "advanced",
+    "intensity"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "white": [
+    "float",
+    0.0,
+    "advanced",
+    "intensity"
+   ]
+  },
+  "source": "apps/image_handler.cpp"
+ },
+ "mask_create": {
+  "new": {
+   "and": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "and_not": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "box_size": [
+    "int",
+    -1,
+    "advanced",
+    "px"
+   ],
+   "center_x": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "center_y": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "center_z": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "denovo": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "extend_inimask": [
+    "float",
+    0.0,
+    "common",
+    "px"
+   ],
+   "helix": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ini_threshold": [
+    "float",
+    0.01,
+    "common",
+    "intensity"
+   ],
+   "inner_radius": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "invert": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "j": [
+    "int",
+    1,
+    "common",
+    "threads"
+   ],
+   "lowpass": [
+    "float",
+    -1.0,
+    "common",
+    "A"
+   ],
+   "o": [
+    "path",
+    "mask.mrc",
+    "common",
+    ""
+   ],
+   "or": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "or_not": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "outer_radius": [
+    "float",
+    99999.0,
+    "advanced",
+    "px"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "width_soft_edge": [
+    "float",
+    0.0,
+    "common",
+    "px"
+   ],
+   "z_percentage": [
+    "float",
+    0.3,
+    "advanced",
+    "fraction of box"
+   ]
+  },
+  "source": "apps/mask_create.cpp"
+ },
+ "particle_subtract": {
+  "new": {
+   "center_x": [
+    "int",
+    9999,
+    "advanced",
+    "px"
+   ],
+   "center_y": [
+    "int",
+    9999,
+    "advanced",
+    "px"
+   ],
+   "center_z": [
+    "int",
+    9999,
+    "advanced",
+    "px"
+   ],
+   "data": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "float16": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ignore_class": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "new_box": [
+    "int",
+    -1,
+    "common",
+    "px"
+   ],
+   "o": [
+    "path",
+    "Subtract/",
+    "common",
+    ""
+   ],
+   "recenter_on_mask": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "revert": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "ssnr": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "particle_subtractor.cpp"
+ },
+ "particle_symmetry_expand": {
+  "new": {
+   "angpix": [
+    "float",
+    1.0,
+    "common",
+    "A/px"
+   ],
+   "asu": [
+    "float",
+    1.0,
+    "advanced",
+    "count"
+   ],
+   "frac_range": [
+    "float",
+    0.5,
+    "advanced",
+    "fraction"
+   ],
+   "frac_sampling": [
+    "float",
+    1.0,
+    "advanced",
+    "count"
+   ],
+   "helix": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "ignore_optics": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "local_sym": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "o": [
+    "path",
+    "expanded.star",
+    "common",
+    ""
+   ],
+   "rise": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "sym": [
+    "str",
+    "C1",
+    "common",
+    ""
+   ],
+   "twist": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "apps/particle_symmetry_expand.cpp"
+ },
+ "postprocess": {
+  "new": {
+   "adhoc_bfac": [
+    "float",
+    0.0,
+    "common",
+    "A^2"
+   ],
+   "ampl_corr": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "angpix": [
+    "float",
+    -1.0,
+    "common",
+    "A/px"
+   ],
+   "auto_bfac": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "auto_mask": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "autob_highres": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "autob_lowres": [
+    "float",
+    10.0,
+    "advanced",
+    "A"
+   ],
+   "extend_inimask": [
+    "float",
+    3.0,
+    "excluded",
+    "px"
+   ],
+   "filter_edge_width": [
+    "int",
+    2,
+    "advanced",
+    "shells"
+   ],
+   "force_mask": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "half_maps": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "i2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "inimask_threshold": [
+    "float",
+    0.02,
+    "excluded",
+    "intensity"
+   ],
+   "interpolate": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ios": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "locres": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "locres_edgwidth": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "locres_maskrad": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "locres_minres": [
+    "float",
+    50.0,
+    "advanced",
+    "A"
+   ],
+   "locres_randomize_at": [
+    "float",
+    25.0,
+    "advanced",
+    "A"
+   ],
+   "locres_sampling": [
+    "float",
+    25.0,
+    "advanced",
+    "A"
+   ],
+   "low_pass": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "molweight": [
+    "float",
+    -1.0,
+    "advanced",
+    "kDa"
+   ],
+   "mtf": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "mtf_angpix": [
+    "float",
+    -1.0,
+    "advanced",
+    "A/px"
+   ],
+   "o": [
+    "path",
+    "postprocess",
+    "common",
+    ""
+   ],
+   "random_seed": [
+    "int",
+    0,
+    "advanced",
+    "seed"
+   ],
+   "randomize_at_A": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "randomize_at_fsc": [
+    "float",
+    0.8,
+    "advanced",
+    "dimensionless"
+   ],
+   "skip_fsc_weighting": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "verb": [
+    "int",
+    1,
+    "advanced",
+    "level"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "width_mask_edge": [
+    "float",
+    6.0,
+    "excluded",
+    "px"
+   ]
+  },
+  "source": "postprocessing.cpp"
+ },
+ "refine": {
+  "mpi_only": {
+   "halt_all_followers_except": [
+    "int",
+    -1,
+    "excluded",
+    "rank"
+   ],
+   "keep_debug_reconstruct_files": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "new": {
+   "K": [
+    "int",
+    1,
+    "common",
+    "count"
+   ],
+   "NN": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "adaptive_fraction": [
+    "float",
+    0.999,
+    "advanced",
+    "fraction"
+   ],
+   "allow_coarser_sampling": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "always_cc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "auto_ignore_angles": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "auto_iter_max": [
+    "int",
+    999,
+    "advanced",
+    "iterations"
+   ],
+   "auto_local_healpix_order": [
+    "int",
+    4,
+    "common",
+    "order"
+   ],
+   "auto_refine": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "auto_resol_angles": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "auto_sampling": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "bimodal_psi": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "blush": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "blush_model": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "blush_skip_spectral_trailing": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "center_classes": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "class_inactivity_threshold": [
+    "float",
+    0.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "coarse_size": [
+    "int",
+    -1,
+    "advanced",
+    "px"
+   ],
+   "ctf": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "ctf3d_not_squared": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ctf_intact_first_peak": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ctf_phase_flipped": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ctf_uncorrected_ref": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "denovo_3dref": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_check_norm": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_combine_weights_via_disc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_skip_gridding": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "external_reconstruct": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "failsafe_threshold": [
+    "int",
+    40,
+    "advanced",
+    "particles"
+   ],
+   "fast_subsets": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "firstiter_cc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "fix_sigma_noise": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "fix_sigma_offset": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "flatten_solvent": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "fourier_mask": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "free_gpu_memory": [
+    "float",
+    0.0,
+    "advanced",
+    "MB"
+   ],
+   "gpu": [
+    "str",
+    false,
+    "common",
+    "visible device indices"
+   ],
+   "grad": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "grad_em_iters": [
+    "int",
+    0,
+    "advanced",
+    "iterations"
+   ],
+   "grad_fin_frac": [
+    "float",
+    0.2,
+    "advanced",
+    "fraction"
+   ],
+   "grad_fin_resol": [
+    "int",
+    -1,
+    "advanced",
+    "A"
+   ],
+   "grad_fin_subset": [
+    "int",
+    -1,
+    "advanced",
+    "particles"
+   ],
+   "grad_ini_frac": [
+    "float",
+    0.3,
+    "advanced",
+    "fraction"
+   ],
+   "grad_ini_resol": [
+    "int",
+    -1,
+    "advanced",
+    "A"
+   ],
+   "grad_ini_subset": [
+    "int",
+    -1,
+    "advanced",
+    "particles"
+   ],
+   "grad_min_resol": [
+    "int",
+    20,
+    "advanced",
+    "A"
+   ],
+   "grad_stepsize": [
+    "float",
+    -1.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "grad_stepsize_scheme": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "grad_write_iter": [
+    "int",
+    10,
+    "advanced",
+    "iterations"
+   ],
+   "healpix_order": [
+    "int",
+    2,
+    "common",
+    "order"
+   ],
+   "helical_exclude_resols": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "helical_inner_diameter": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "helical_keep_tilt_prior_fixed": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "helical_nr_asu": [
+    "int",
+    1,
+    "advanced",
+    "count"
+   ],
+   "helical_nstart": [
+    "int",
+    1,
+    "advanced",
+    "count"
+   ],
+   "helical_offset_step": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "helical_outer_diameter": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "helical_rise_inistep": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "helical_rise_initial": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "helical_rise_max": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "helical_rise_min": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "helical_sigma_distance": [
+    "float",
+    -1.0,
+    "advanced",
+    "fraction of box"
+   ],
+   "helical_symmetry_search": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "helical_twist_inistep": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "helical_twist_initial": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "helical_twist_max": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "helical_twist_min": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "helical_z_percentage": [
+    "float",
+    0.3,
+    "advanced",
+    "fraction of box"
+   ],
+   "helix": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ignore_helical_symmetry": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "incr_size": [
+    "int",
+    10,
+    "advanced",
+    "shells"
+   ],
+   "ini_high": [
+    "float",
+    -1.0,
+    "common",
+    "A"
+   ],
+   "ios": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "iter": [
+    "int",
+    -1,
+    "common",
+    "iterations"
+   ],
+   "j": [
+    "int",
+    1,
+    "common",
+    "threads"
+   ],
+   "keep_free_scratch": [
+    "float",
+    10.0,
+    "advanced",
+    "GB"
+   ],
+   "keep_priors_fixed": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "keep_scratch": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "limit_tilt": [
+    "float",
+    -91.0,
+    "advanced",
+    "deg"
+   ],
+   "local_symmetry": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "low_resol_join_halves": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "lowpass": [
+    "float",
+    0.0,
+    "common",
+    "A"
+   ],
+   "lowpass_mask": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "maskedge": [
+    "int",
+    5,
+    "advanced",
+    "px"
+   ],
+   "maxsig": [
+    "int",
+    -1,
+    "advanced",
+    "count"
+   ],
+   "mu": [
+    "float",
+    0.9,
+    "advanced",
+    "dimensionless"
+   ],
+   "no_init_blobs": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_norm": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_parallel_disc_io": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_scale": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "norm": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "normalised_subtomo": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "nr_parts_sigma2noise": [
+    "int",
+    -1,
+    "advanced",
+    "particles"
+   ],
+   "o": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "offset": [
+    "float",
+    10.0,
+    "advanced",
+    "A"
+   ],
+   "offset_range": [
+    "float",
+    6.0,
+    "common",
+    "px"
+   ],
+   "offset_range_x": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "offset_range_y": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "offset_range_z": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "offset_step": [
+    "float",
+    2.0,
+    "common",
+    "px"
+   ],
+   "only_flip_phases": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "onthefly_shifts": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "oversampling": [
+    "int",
+    1,
+    "common",
+    "order"
+   ],
+   "pad": [
+    "float",
+    2.0,
+    "advanced",
+    "factor"
+   ],
+   "pad_ctf": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "particle_diameter": [
+    "float",
+    -1.0,
+    "common",
+    "A"
+   ],
+   "perturb": [
+    "float",
+    0.5,
+    "advanced",
+    "factor"
+   ],
+   "pool": [
+    "int",
+    1,
+    "advanced",
+    "images/thread"
+   ],
+   "preread_images": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "print_metadata_labels": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "print_symmetry_ops": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "psi_step": [
+    "float",
+    -1.0,
+    "common",
+    "deg"
+   ],
+   "r_min_nn": [
+    "int",
+    10,
+    "advanced",
+    "shells"
+   ],
+   "random_seed": [
+    "int",
+    -1,
+    "advanced",
+    "seed"
+   ],
+   "ref": [
+    "path",
+    "None",
+    "common",
+    ""
+   ],
+   "ref_angpix": [
+    "float",
+    -1.0,
+    "advanced",
+    "A/px"
+   ],
+   "relax_sym": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "reuse_scratch": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "scale": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "scratch_dir": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "sigma_ang": [
+    "float",
+    -1.0,
+    "advanced",
+    "deg"
+   ],
+   "sigma_psi": [
+    "float",
+    -1.0,
+    "advanced",
+    "deg"
+   ],
+   "sigma_rot": [
+    "float",
+    -1.0,
+    "advanced",
+    "deg"
+   ],
+   "sigma_tilt": [
+    "float",
+    -1.0,
+    "advanced",
+    "deg"
+   ],
+   "skip_align": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_maximize": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_rotate": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_subtomo_multi": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "solvent_correct_fsc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "solvent_mask": [
+    "path",
+    "None",
+    "common",
+    ""
+   ],
+   "solvent_mask2": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "som": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "som_connectivity": [
+    "float",
+    5.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "som_inactivity_threshold": [
+    "float",
+    0.01,
+    "advanced",
+    "dimensionless"
+   ],
+   "som_ini_nodes": [
+    "int",
+    2,
+    "advanced",
+    "count"
+   ],
+   "som_neighbour_pull": [
+    "float",
+    0.2,
+    "advanced",
+    "fraction"
+   ],
+   "split_random_halves": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "strict_highres_exp": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "strict_lowres_exp": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "subtomo_multi_thr": [
+    "float",
+    0.01,
+    "advanced",
+    "dimensionless"
+   ],
+   "sym": [
+    "str",
+    "c1",
+    "common",
+    ""
+   ],
+   "tau": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "tau2_fudge": [
+    "float",
+    -1.0,
+    "common",
+    "factor"
+   ],
+   "tau2_fudge_scheme": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "tomograms": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "trajectories": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "trust_ref_size": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "verb": [
+    "int",
+    1,
+    "advanced",
+    "level"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "zero_mask": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ]
+  },
+  "resume": {
+   "allow_coarser_sampling": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "auto_ignore_angles": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "auto_iter_max": [
+    "int",
+    999,
+    "advanced",
+    "iterations"
+   ],
+   "auto_local_healpix_order": [
+    "int",
+    "OLD",
+    "common",
+    "order"
+   ],
+   "auto_resol_angles": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "bimodal_psi": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "blush": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "blush_model": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "blush_skip_spectral_trailing": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "center_classes": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "class_inactivity_threshold": [
+    "float",
+    "OLD",
+    "advanced",
+    "dimensionless"
+   ],
+   "continue": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "ctf3d_not_squared": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_combine_weights_via_disc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_skip_gridding": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "external_reconstruct": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "failsafe_threshold": [
+    "int",
+    40,
+    "advanced",
+    "particles"
+   ],
+   "flatten_solvent": [
+    "flag",
+    "OLD",
+    "common",
+    ""
+   ],
+   "force_converge": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "free_gpu_memory": [
+    "float",
+    0.0,
+    "advanced",
+    "MB"
+   ],
+   "gpu": [
+    "str",
+    false,
+    "common",
+    "visible device indices"
+   ],
+   "grad_em_iters": [
+    "int",
+    "OLD",
+    "advanced",
+    "iterations"
+   ],
+   "grad_fin_frac": [
+    "float",
+    "OLD",
+    "advanced",
+    "fraction"
+   ],
+   "grad_fin_resol": [
+    "int",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "grad_fin_subset": [
+    "int",
+    "OLD",
+    "advanced",
+    "particles"
+   ],
+   "grad_ini_frac": [
+    "float",
+    "OLD",
+    "advanced",
+    "fraction"
+   ],
+   "grad_ini_resol": [
+    "int",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "grad_ini_subset": [
+    "int",
+    "OLD",
+    "advanced",
+    "particles"
+   ],
+   "grad_stepsize": [
+    "float",
+    "OLD",
+    "advanced",
+    "dimensionless"
+   ],
+   "grad_stepsize_scheme": [
+    "str",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "grad_write_iter": [
+    "int",
+    "OLD",
+    "advanced",
+    "iterations"
+   ],
+   "healpix_order": [
+    "int",
+    "OLD",
+    "common",
+    "order"
+   ],
+   "helical_inner_diameter": [
+    "float",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "helical_outer_diameter": [
+    "float",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "ios": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "iter": [
+    "int",
+    "OLD",
+    "common",
+    "iterations"
+   ],
+   "j": [
+    "int",
+    1,
+    "common",
+    "threads"
+   ],
+   "join_random_halves": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "keep_free_scratch": [
+    "float",
+    10.0,
+    "advanced",
+    "GB"
+   ],
+   "keep_priors_fixed": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "keep_scratch": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "lowpass": [
+    "float",
+    0.0,
+    "common",
+    "A"
+   ],
+   "lowpass_mask": [
+    "path",
+    "None",
+    "advanced",
+    ""
+   ],
+   "maxsig": [
+    "int",
+    "OLD",
+    "advanced",
+    "count"
+   ],
+   "mu": [
+    "float",
+    "OLD",
+    "advanced",
+    "dimensionless"
+   ],
+   "multibody_masks": [
+    "path",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "no_norm": [
+    "flag",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "no_parallel_disc_io": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_scale": [
+    "flag",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "norm": [
+    "flag",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "normalised_subtomo": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "o": [
+    "path",
+    "OLD_ctX",
+    "common",
+    ""
+   ],
+   "offset": [
+    "float",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "offset_range": [
+    "float",
+    "OLD",
+    "common",
+    "px"
+   ],
+   "offset_step": [
+    "float",
+    "OLD",
+    "common",
+    "px"
+   ],
+   "onthefly_shifts": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "oversampling": [
+    "int",
+    "OLD",
+    "common",
+    "order"
+   ],
+   "pad": [
+    "int",
+    "OLD",
+    "advanced",
+    "factor"
+   ],
+   "pad_ctf": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "particle_diameter": [
+    "float",
+    "OLD",
+    "common",
+    "A"
+   ],
+   "perturb": [
+    "float",
+    "OLD",
+    "advanced",
+    "factor"
+   ],
+   "pool": [
+    "int",
+    1,
+    "advanced",
+    "images/thread"
+   ],
+   "preread_images": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "psi_step": [
+    "float",
+    "OLD",
+    "common",
+    "deg"
+   ],
+   "reconstruct_subtracted_bodies": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "relax_sym": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "reuse_scratch": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "scale": [
+    "flag",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "scratch_dir": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "sigma_ang": [
+    "float",
+    "OLD",
+    "advanced",
+    "deg"
+   ],
+   "sigma_psi": [
+    "float",
+    "OLD",
+    "advanced",
+    "deg"
+   ],
+   "sigma_rot": [
+    "float",
+    "OLD",
+    "advanced",
+    "deg"
+   ],
+   "sigma_tilt": [
+    "float",
+    "OLD",
+    "advanced",
+    "deg"
+   ],
+   "skip_align": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_maximize": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_rotate": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "skip_subtomo_multi": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "solvent_correct_fsc": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "solvent_mask": [
+    "path",
+    "OLD",
+    "common",
+    ""
+   ],
+   "solvent_mask2": [
+    "path",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "strict_highres_exp": [
+    "float",
+    "OLD",
+    "advanced",
+    "A"
+   ],
+   "subtomo_multi_thr": [
+    "float",
+    0.01,
+    "advanced",
+    "dimensionless"
+   ],
+   "tau": [
+    "path",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "tau2_fudge": [
+    "float",
+    "OLD",
+    "common",
+    "factor"
+   ],
+   "tau2_fudge_scheme": [
+    "str",
+    "OLD",
+    "advanced",
+    ""
+   ],
+   "trust_ref_size": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "verb": [
+    "int",
+    1,
+    "advanced",
+    "level"
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "serial_only": [],
+  "source": "ml_optimiser.cpp"
+ },
+ "spheres": {
+  "new": {
+   "annotations-directory": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "output-directory": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "pipeline_control": [
+    "path",
+    null,
+    "excluded",
+    ""
+   ],
+   "spacing-angstroms": [
+    "float",
+    null,
+    "common",
+    "A"
+   ],
+   "tilt-series-star-file": [
+    "path",
+    null,
+    "common",
+    ""
+   ]
+  },
+  "source": "tomography_python_programs/get_particle_poses/spheres.py"
+ },
+ "star_handler": {
+  "new": {
+   "add_column": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "add_column_value": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "add_to": [
+    "float",
+    0.0,
+    "advanced",
+    "selected label units"
+   ],
+   "angpix": [
+    "float",
+    1.0,
+    "common",
+    "A/px"
+   ],
+   "center": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "center_X": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "center_Y": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "center_Z": [
+    "float",
+    0.0,
+    "advanced",
+    "px"
+   ],
+   "check_duplicates": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "combine": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "combine_picks": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "compare": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "copy_column_from": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "discard_label": [
+    "str",
+    "rlnImageName",
+    "advanced",
+    ""
+   ],
+   "discard_on_stats": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "discard_sigma": [
+    "float",
+    4.0,
+    "advanced",
+    "standard deviations"
+   ],
+   "hist_bins": [
+    "int",
+    -1,
+    "advanced",
+    "count"
+   ],
+   "hist_column": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "hist_max": [
+    "float",
+    "inf",
+    "advanced",
+    "selected label units"
+   ],
+   "hist_min": [
+    "float",
+    "-inf",
+    "advanced",
+    "selected label units"
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "i_tablename": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "ignore_optics": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "image_angpix": [
+    "float",
+    -1.0,
+    "advanced",
+    "A/px"
+   ],
+   "in_percent": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "label1": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "label2": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "label3": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "max_dist": [
+    "float",
+    0.0,
+    "advanced",
+    "selected label units"
+   ],
+   "maxval": [
+    "float",
+    99999999.0,
+    "advanced",
+    "selected label units"
+   ],
+   "minval": [
+    "float",
+    -99999999.0,
+    "advanced",
+    "selected label units"
+   ],
+   "multiply_by": [
+    "float",
+    1.0,
+    "advanced",
+    "factor"
+   ],
+   "nr_split": [
+    "int",
+    -1,
+    "advanced",
+    "count"
+   ],
+   "o": [
+    "path",
+    "out.star",
+    "common",
+    ""
+   ],
+   "operate": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "operate2": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "operate3": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "random_order": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "random_seed": [
+    "int",
+    -1,
+    "advanced",
+    "seed"
+   ],
+   "remove_column": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "remove_duplicates": [
+    "float",
+    -1.0,
+    "common",
+    "A"
+   ],
+   "select": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "select_by_str": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "select_exclude": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "select_include": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "set_to": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "show_cumulative": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "size_split": [
+    "int",
+    -1,
+    "advanced",
+    "count"
+   ],
+   "split": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "apps/star_handler.cpp"
+ },
+ "tomo_align": {
+  "mpi_only": {},
+  "new": {
+   "abs_params": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "aniso": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "b": [
+    "int",
+    null,
+    "common",
+    "px"
+   ],
+   "const_a": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "const_p": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "const_s": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "cutoff_fract": [
+    "float",
+    0.02,
+    "advanced",
+    "fraction"
+   ],
+   "def_h": [
+    "int",
+    3,
+    "advanced",
+    "count"
+   ],
+   "def_model": [
+    "str",
+    "spline",
+    "advanced",
+    ""
+   ],
+   "def_reg": [
+    "float",
+    0.0,
+    "advanced",
+    "native regulariser"
+   ],
+   "def_w": [
+    "int",
+    3,
+    "advanced",
+    "count"
+   ],
+   "deformation": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "diag": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "hp": [
+    "float",
+    -1.0,
+    "advanced",
+    "px"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "it": [
+    "int",
+    10000,
+    "advanced",
+    "iterations"
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "max_ed": [
+    "int",
+    -1,
+    "advanced",
+    "count"
+   ],
+   "max_frame": [
+    "int",
+    -1,
+    "advanced",
+    "frame index"
+   ],
+   "min_frame": [
+    "int",
+    0,
+    "advanced",
+    "frame index"
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "motion": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "no_whiten": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "pad": [
+    "float",
+    1.0,
+    "advanced",
+    "factor"
+   ],
+   "per_frame_deformation": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "per_frame_noise": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "per_tilt_aniso": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "r": [
+    "int",
+    20,
+    "advanced",
+    "px"
+   ],
+   "range_reg": [
+    "float",
+    0.0,
+    "advanced",
+    "native regulariser"
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "s_div": [
+    "float",
+    5000.0,
+    "advanced",
+    "A"
+   ],
+   "s_vel": [
+    "float",
+    0.5,
+    "advanced",
+    "A/(e-/A^2)"
+   ],
+   "shift_only": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "shift_only_by_particles": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "sq_exp_ker": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "srp": [
+    "float",
+    0.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "whiten_abs": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ]
+  },
+  "serial_only": [],
+  "source": "jaz/tomography/programs/align.cpp"
+ },
+ "tomo_compute_FCC": {
+  "new": {
+   "b": [
+    "int",
+    null,
+    "common",
+    "px"
+   ],
+   "diag": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "per_frame_noise": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "jaz/tomography/apps/compute_FCC.cpp"
+ },
+ "tomo_import_coordinates": {
+  "new": {
+   "add_factor": [
+    "float",
+    0.0,
+    "advanced",
+    "coordinate-dependent (A if centered, px otherwise)"
+   ],
+   "centered": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "remove_substring": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "remove_substring2": [
+    "str",
+    "",
+    "advanced",
+    ""
+   ],
+   "scale_factor": [
+    "float",
+    1.0,
+    "advanced",
+    "factor"
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "jaz/tomography/apps/import_coordinates.cpp"
+ },
+ "tomo_make_optimisation_set": {
+  "new": {
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "man": [
+    "path",
+    "",
+    "advanced",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "jaz/tomography/apps/make_optimisation_set.cpp"
+ },
+ "tomo_reconstruct_particle": {
+  "mpi_only": {},
+  "new": {
+   "SNR": [
+    "float",
+    -1.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "b": [
+    "int",
+    null,
+    "common",
+    "px"
+   ],
+   "bin": [
+    "float",
+    1.0,
+    "common",
+    "factor"
+   ],
+   "crop": [
+    "int",
+    -1,
+    "common",
+    "px"
+   ],
+   "cutoff_fract": [
+    "float",
+    0.01,
+    "advanced",
+    "fraction"
+   ],
+   "helical_rise": [
+    "float",
+    0.0,
+    "advanced",
+    "A"
+   ],
+   "helical_twist": [
+    "float",
+    0.0,
+    "advanced",
+    "deg"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "j_in": [
+    "int",
+    3,
+    "common",
+    "threads"
+   ],
+   "j_out": [
+    "int",
+    2,
+    "common",
+    "threads"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mem": [
+    "int",
+    -1,
+    "advanced",
+    "GB"
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "no_backup": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_circle_crop": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_ctf": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_recon": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "nr_helical_asu": [
+    "int",
+    1,
+    "advanced",
+    "count"
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "sym": [
+    "str",
+    "C1",
+    "common",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "taper": [
+    "float",
+    10.0,
+    "advanced",
+    "px"
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "whiten": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ]
+  },
+  "serial_only": [],
+  "source": "jaz/tomography/programs/reconstruct_particle.cpp"
+ },
+ "tomo_refine_ctf": {
+  "mpi_only": {},
+  "new": {
+   "b": [
+    "int",
+    null,
+    "common",
+    "px"
+   ],
+   "cutoff_fract": [
+    "float",
+    0.02,
+    "advanced",
+    "fraction"
+   ],
+   "d0": [
+    "float",
+    -3000.0,
+    "advanced",
+    "A"
+   ],
+   "d1": [
+    "float",
+    3000.0,
+    "advanced",
+    "A"
+   ],
+   "diag": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "do_defocus": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "do_even_aberrations": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "do_odd_aberrations": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "do_reg_defocus": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "do_scale": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ds": [
+    "int",
+    100,
+    "advanced",
+    "count"
+   ],
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "kmin": [
+    "float",
+    30.0,
+    "advanced",
+    "A"
+   ],
+   "lambda": [
+    "float",
+    0.001,
+    "advanced",
+    "native regulariser"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "max_frame": [
+    "int",
+    -1,
+    "advanced",
+    "frame index"
+   ],
+   "min_frame": [
+    "int",
+    0,
+    "advanced",
+    "frame index"
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ne": [
+    "int",
+    4,
+    "advanced",
+    "order"
+   ],
+   "no": [
+    "int",
+    3,
+    "advanced",
+    "order"
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "per_frame_noise": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "per_frame_scale": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "per_tomogram_scale": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "reset_to_common": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "serial_only": [],
+  "source": "jaz/tomography/apps/refine_ctf.cpp"
+ },
+ "tomo_refine_mag": {
+  "new": {
+   "b": [
+    "int",
+    null,
+    "common",
+    "px"
+   ],
+   "diag": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "per_frame_noise": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "jaz/tomography/apps/refine_mag.cpp"
+ },
+ "tomo_split_optics": {
+  "new": {
+   "freq_cutoff": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "fsc": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "fsc_thresh_width": [
+    "float",
+    5.0,
+    "advanced",
+    "shells"
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "mask": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref1": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "ref2": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "use_SNR_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ]
+  },
+  "source": "jaz/tomography/apps/split_optics.cpp"
+ },
+ "tomo_subtomo": {
+  "mpi_only": {},
+  "new": {
+   "SNR": [
+    "float",
+    -1.0,
+    "advanced",
+    "dimensionless"
+   ],
+   "apply_orientations": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "b": [
+    "int",
+    -1,
+    "common",
+    "px"
+   ],
+   "bin": [
+    "float",
+    1.0,
+    "common",
+    "factor"
+   ],
+   "binned_size_pix": [
+    "int",
+    -1,
+    "advanced",
+    "px"
+   ],
+   "box_size_A": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "circle_precrop": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "cone_angle": [
+    "float",
+    10.0,
+    "advanced",
+    "deg"
+   ],
+   "cone_sig0": [
+    "float",
+    2.0,
+    "advanced",
+    "Fourier px"
+   ],
+   "cone_weight": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "crop": [
+    "int",
+    -1,
+    "common",
+    "px"
+   ],
+   "ctf": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "cutoff_fract": [
+    "float",
+    0.01,
+    "advanced",
+    "fraction"
+   ],
+   "diag": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "div": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "dont_apply_offsets": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "env": [
+    "float",
+    -1.0,
+    "advanced",
+    "px"
+   ],
+   "float16": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "grid_precorr": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "i": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "j": [
+    "int",
+    6,
+    "common",
+    "threads"
+   ],
+   "list_themes": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "max_dose": [
+    "float",
+    -1.0,
+    "common",
+    "e-/A^2"
+   ],
+   "min_frames": [
+    "int",
+    1,
+    "common",
+    "frames"
+   ],
+   "mot": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "multi": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_center": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_circle_crop": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_comb": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_ctf": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_ic": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "no_writing": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "nrm": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "o": [
+    "path",
+    null,
+    "common",
+    ""
+   ],
+   "only_do_unfinished": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "p": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "precrop_size_A": [
+    "float",
+    -1.0,
+    "advanced",
+    "A"
+   ],
+   "real_subtomo": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "stack2d": [
+    "flag",
+    false,
+    "common",
+    ""
+   ],
+   "sum": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ],
+   "t": [
+    "path",
+    "",
+    "common",
+    ""
+   ],
+   "taper": [
+    "float",
+    5.0,
+    "advanced",
+    "px"
+   ],
+   "theme": [
+    "str",
+    "molten",
+    "advanced",
+    ""
+   ],
+   "version": [
+    "flag",
+    false,
+    "excluded",
+    ""
+   ],
+   "whiten": [
+    "flag",
+    false,
+    "advanced",
+    ""
+   ]
+  },
+  "serial_only": [
+   "no_writing",
+   "sum"
+  ],
+  "source": "jaz/tomography/programs/subtomo.cpp"
+ }
+}

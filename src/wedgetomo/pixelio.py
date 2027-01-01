@@ -20,6 +20,9 @@ from .geometry import require
 if TYPE_CHECKING:
     from .science import Gain
 
+Samples = NDArray[
+    np.int8 | np.uint8 | np.int16 | np.uint16 | np.float16 | np.float32 | np.float64
+]
 Plane = NDArray[np.float32] | NDArray[np.uint16]
 Float = NDArray[np.float32]
 Scale = NDArray[np.float64]
@@ -127,8 +130,18 @@ def _layout(
     mode: int,
     volume: bool,
     origin_A: tuple[float, float, float] | None,
+    *,
+    streamed_counts: bool = False,
 ) -> bytearray:
-    bounds(xy, count)
+    if streamed_counts:
+        require(
+            mode == 6
+            and xy in ((4096, 4096), (8192, 8192), (16384, 16384))
+            and 0 < count <= MAX_PLANES,
+            "invalid streamed count grid",
+        )
+    else:
+        bounds(xy, count)
     require(
         mode in (2, 6) and math.isfinite(angpix) and angpix > 0, "invalid output grid"
     )
@@ -227,6 +240,39 @@ def replay_stack(
     return checksum.hexdigest(), tuple(hashes)
 
 
+@dataclass(frozen=True)
+class GeneratedStack:
+    """Expected bytes from a generator, before a native reader sees the file."""
+
+    header: bytes
+    plane_bytes: int
+    planes: tuple[str, ...]
+
+    def digest(self, path: Path) -> str:
+        """Verify generated sections in the same pass as the worker's receipt."""
+        with path.open("rb") as src:
+            require(
+                src.read(len(self.header)) == self.header,
+                f"staged MRC header changed: {path.name}",
+            )
+            whole = hashlib.sha256(self.header)
+            for index, expected in enumerate(self.planes):
+                remaining = self.plane_bytes
+                section = hashlib.sha256()
+                while remaining:
+                    part = src.read(min(remaining, 1 << 20))
+                    require(part, f"truncated staged MRC: {path.name}")
+                    section.update(part)
+                    whole.update(part)
+                    remaining -= len(part)
+                require(
+                    section.hexdigest() == expected,
+                    f"staged plane {index} changed: {path.name}",
+                )
+            require(not src.read(1), f"trailing staged MRC data: {path.name}")
+        return whole.hexdigest()
+
+
 def write_stack(
     target: Path,
     xy: XY,
@@ -238,6 +284,7 @@ def write_stack(
     volume: bool = False,
     origin_A: tuple[float, float, float] | None = None,
     verify: bool = False,
+    bind: Callable[[Path, GeneratedStack], None] | None = None,
 ) -> tuple[str, ...]:
     """Write a deterministic stack in one pass, including streaming statistics."""
     h = _layout(xy, count, angpix, mode, volume, origin_A)
@@ -276,7 +323,10 @@ def write_stack(
         else:
             out.seek(0)
             out.write(h)
-    return tuple(hashes)
+    result = tuple(hashes)
+    if bind is not None:
+        bind(target, GeneratedStack(bytes(h), math.prod(xy) * dtype.itemsize, result))
+    return result
 
 
 def _end_code(encoded: bytes) -> bytes:

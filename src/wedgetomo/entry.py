@@ -126,13 +126,13 @@ class Image(Record):
 
 class Prepared(Series):
     encoding: Literal["mrc2014-f32"]
-    state: Literal["motion-corrected-unweighted-no-ctf"]
     gain_applied: bool
     preparation: Name
 
 
 class Views(Prepared):
     kind: Literal["views"]
+    state: Literal["motion-corrected-unweighted-no-ctf"]
     images: tuple[Image, ...]
 
     @model_validator(mode="after")
@@ -156,7 +156,7 @@ class Stack(Prepared):
     @model_validator(mode="after")
     def sections(self) -> Self:
         require(
-            tuple(row.view for row in self.planes) == self.ids,
+            tuple(row.view for row in self.planes) in (self.ids, self.selected),
             "stack requires a complete ordered section-to-view mapping",
         )
         return self
@@ -164,6 +164,7 @@ class Stack(Prepared):
 
 class Unaligned(Stack):
     kind: Literal["unaligned"]
+    state: Literal["motion-corrected-unweighted-no-ctf"]
 
 
 class Global(Record):
@@ -173,6 +174,7 @@ class Global(Record):
 
 class Fitted(Stack):
     kind: Literal["fitted"]
+    state: Literal["motion-corrected-unweighted-no-ctf"]
     direction: Literal["source-to-aligned-centered-px"]
     source_sha256: Sha
     target_xy: XY
@@ -194,6 +196,18 @@ class Resampled(Stack):
     kind: Literal["resampled"]
     frame: Literal["aligned-y-axis"]
     producer: Name
+    state: Literal[
+        "motion-corrected-unweighted-no-ctf", "motion-corrected-unweighted-ctf-applied"
+    ]
+    ctf_correction: Name | None = None
+
+    @model_validator(mode="after")
+    def corrections(self) -> Self:
+        require(
+            (self.state.endswith("ctf-applied")) == bool(self.ctf_correction),
+            "aligned correction history requires a matching CTF treatment or explicit no-CTF state",
+        )
+        return self
 
 
 class Volume(Record):
@@ -209,6 +223,7 @@ class Volume(Record):
     producer: Name | None = None
     weighting: Name | None = None
     algorithm: Name | None = None
+    filter: Name | None = None
 
     @model_validator(mode="after")
     def linkage(self) -> Self:
@@ -229,8 +244,32 @@ class Volume(Record):
         return self
 
 
+class Native(Record):
+    """Pinned companions. File order is part of the immutable input document."""
+
+    profile: Literal[
+        "wedge-applied-1",
+        "imod-xf-5.1.12",
+        "imod-patch-5.1.12",
+        "aretomo3-global-2.2.2",
+        "warp-ctf-2.0.0dev41",
+        "warp-motion-2.0.0dev41",
+        "warp-tilts-2.0.0dev41",
+        "relion-aligned-5.1.1-e7823d2",
+        "relion-projections-5.1.1-e7823d2",
+        "relion-serialem-5.1.1-e7823d2",
+    ]
+    files: tuple[Asset, ...] = Field(min_length=1, max_length=256)
+    views: tuple[Name, ...] = Field(min_length=1, max_length=pixelio.MAX_PLANES)
+    source_sha256: Sha | None = None
+
+    def role(self, index: int) -> str:
+        return f"native-{self.profile}-{index:04d}"
+
+
 class Request(Record):
-    format: Literal["wedge.intake/1"]
+    format: Literal["wedge.intake/1", "wedge.intake/2"]
+    native: Native | None = None
     series: Name
     source: Movies | Eer | Views | Unaligned | Fitted | Resampled | Volume = Field(
         discriminator="kind"
@@ -239,4 +278,85 @@ class Request(Record):
     @model_validator(mode="after")
     def portable(self) -> Self:
         s.Setting(name="series", value=self.series)
+        n = self.native
+        require(
+            (self.format == "wedge.intake/2") == bool(n),
+            "version 2 requires native companions, version 1 has none",
+        )
+        if not n:
+            stack = (
+                self.source.projections
+                if isinstance(self.source, Volume)
+                else self.source
+            )
+            if isinstance(stack, Stack):
+                require(
+                    len(stack.planes) == len(stack.views),
+                    "stack requires every original section",
+                )
+        if n:
+            source = self.source
+            if not isinstance(source, Series):
+                raise ValueError("a native entry requires a linked image series")
+            expected = (
+                source.ids
+                if n.profile
+                in (
+                    "imod-xf-5.1.12",
+                    "warp-motion-2.0.0dev41",
+                    "relion-serialem-5.1.1-e7823d2",
+                )
+                else source.selected
+            )
+            if n.profile == "relion-serialem-5.1.1-e7823d2":
+                require(
+                    isinstance(source, Movies | Views)
+                    and n.source_sha256 is None
+                    and len(n.files) in (1, 2)
+                    and n.files[0].path.lower().endswith(".mdoc")
+                    and (
+                        len(n.files) == 1 or n.files[1].path.lower().endswith(".star")
+                    ),
+                    "RELION SerialEM import needs individual movies or images, one original MDOC and optionally a detector MTF STAR",
+                )
+            elif n.profile == "relion-projections-5.1.1-e7823d2":
+                require(
+                    isinstance(source, Views) and n.source_sha256 is None,
+                    "RELION projection tables require individually linked unweighted views before alignment",
+                )
+            elif n.profile in ("warp-ctf-2.0.0dev41", "warp-motion-2.0.0dev41"):
+                require(
+                    isinstance(source, Views) and n.source_sha256 is None,
+                    "Warp frame results need their individual corrected images",
+                )
+            else:
+                if not isinstance(source, Stack):
+                    raise ValueError("supply the exact native stack")
+                require(
+                    n.source_sha256 == source.file.sha256,
+                    "native stack digest mismatch",
+                )
+                if n.profile == "wedge-applied-1":
+                    require(
+                        isinstance(source, Resampled),
+                        "an applied mapping requires aligned pixels",
+                    )
+                elif n.profile.startswith("relion-"):
+                    require(
+                        isinstance(source, Resampled) and source.ctf_correction is None,
+                        "RELION projections need aligned pixels without prior CTF correction",
+                    )
+                else:
+                    require(
+                        isinstance(source, Unaligned),
+                        "alignment requires unapplied source pixels",
+                    )
+                require(
+                    tuple(p.view for p in source.planes) == expected,
+                    "native stack sections must match the profile's exact view order",
+                )
+            require(
+                n.views == expected,
+                "native views disagree with the ordered source sections",
+            )
         return self

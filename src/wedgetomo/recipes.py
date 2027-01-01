@@ -98,6 +98,25 @@ class Transfer(Record):
     trusted_digest: bool
     assets: Name | None
     inventory_sha256: Sha
+    source_format: Literal["wtmd", "json"] = "wtmd"
+    relink: Name | None = None
+    relink_sha256: Sha | None = None
+
+    @model_validator(mode="after")
+    def explicit_links(self) -> Self:
+        from pathlib import Path
+
+        require(
+            (self.relink is None and self.relink_sha256 is None)
+            or (
+                self.relink is not None
+                and self.relink_sha256 is not None
+                and self.assets is not None
+                and Path(self.relink).is_absolute()
+            ),
+            "relink requires an asset root, absolute link path and digest",
+        )
+        return self
 
 
 class Exclude(Record):
@@ -157,9 +176,17 @@ MEASURED = {
 }
 
 
-SCIENTIFIC = frozenset({"process", "science-set"})
+class AnalysisRequest(Record):
+    format: Literal["wedge.sta/1"] = "wedge.sta/1"
+    operation: Role
+    series: Name
+    settings: dict[Name, JsonValue]
+
+
+SCIENTIFIC = frozenset({"process", "science-set", "sta"})
 
 SETTINGS: dict[str, type[Record]] = {
+    "sta": AnalysisRequest,
     "process": Process,
     "science-set": Gather,
     "measured-align": PatchTracking,
@@ -174,6 +201,7 @@ SETTINGS: dict[str, type[Record]] = {
     "link": Link,
 }
 FOLDERS = {
+    "sta": "SubtomogramAveraging",
     "process": "ScientificJobs",
     "science-set": "ScientificSets",
     "measured-align": "AlignTiltSeries",
@@ -193,6 +221,7 @@ SERIES = {"tilt-series", "measured-alignment", "selection"}
 class Recipe(Record):
     format: Literal["wedge.job/1"] = "wedge.job/1"
     kind: Literal[
+        "sta",
         "process",
         "science-set",
         "import",
@@ -216,6 +245,12 @@ class Recipe(Record):
         """The primary lineage hint. Never use this alone for eligibility."""
         if self.kind == "process":
             return next(iter(self.pins.values()), None)
+        if self.kind == "sta":
+            return (
+                self.pins.get("previous")
+                or self.pins.get("particles")
+                or next(iter(self.pins.values()), None)
+            )
         for key in (
             "series",
             "alignment",
@@ -236,12 +271,16 @@ class Recipe(Record):
 
     def roles(self) -> dict[str, set[str]]:
         p = self.effective()
+        if self.kind == "sta":
+            return {key: {"published scientific revision"} for key in self.pins}
         if self.kind == "process":
             return {p["role"]: {"published scientific revision"}}
         if self.kind == "science-set":
             sources = Gather.model_validate(p).pins()
             require(self.pins == sources, "choices and frozen inputs disagree")
             return {key: {"published scientific revision"} for key in sources}
+        if self.kind == "intake" and "previous" in self.pins:
+            return {"previous": {"intake", "metadata-import"}}
         if self.kind in ("intake", "metadata-import"):
             return {}
         if self.kind == "import":

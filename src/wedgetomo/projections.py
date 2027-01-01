@@ -147,7 +147,7 @@ class Stack:
             and set(member.included) <= set(ids),
             "incomplete projection identities",
         )
-        if aligned and member.stack:
+        if aligned and (member.stack or rows[0].transform):
             tr = rows[0].transform
             if not tr:
                 raise ValueError("missing target frame")

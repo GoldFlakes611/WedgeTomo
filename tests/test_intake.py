@@ -5,7 +5,17 @@ import subprocess
 import sys
 
 import pytest
-from entry_fixtures import IDS, INCLUDED, ORDER, PITCH, XY, document, sha, write
+from entry_fixtures import (
+    IDS,
+    INCLUDED,
+    ORDER,
+    PITCH,
+    XY,
+    assert_intake_previews,
+    document,
+    sha,
+    write,
+)
 
 from wedgetomo import intake, metadata, requests, science, services, storage
 
@@ -124,7 +134,7 @@ def test_cli_matches_service(project, tmp_path):
     schema = cli("schema")
     assert len(schema["properties"]["source"]["oneOf"]) == 7
     p = cli("preview", project, file, "--assets", path)
-    assert p == intake.preview(project, file, assets=path)
+    assert_intake_previews(project, p, intake.preview(project, file, assets=path))
     assert (
         cli("execute", project, file, "--assets", path, "--expect", p["receipt"])[
             "state"

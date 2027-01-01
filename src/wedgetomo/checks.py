@@ -8,7 +8,17 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, metadata, profiles, schema, snapshot
+from . import (
+    catalog,
+    job_budget,
+    metadata,
+    native_profiles,
+    preview_cache,
+    profiles,
+    schema,
+    snapshot,
+    storage,
+)
 from .geometry import require
 from .profiles import Profile, Runtime
 from .requests import POSTCHECKS, Assessment, Finding, Preview, Request, Target, receipt
@@ -34,6 +44,7 @@ class Graph:
     hashes: dict[str, str] = field(default_factory=dict)
     bindings: dict[str, str] = field(default_factory=dict)
     checked: dict[tuple[str, str], str] = field(default_factory=dict)
+    query: preview_cache.Query | None = None
 
     def verify(self, revision: str) -> str:
         """Walk immutable project edges, including secondary roles, exactly once."""
@@ -139,6 +150,10 @@ class Graph:
             return "unmanaged"
         key = (asset.path, asset.sha256)
         if key not in self.checked:
+            if self.query is not None:
+                stamp = storage.version(storage.location(root, row))
+                if stamp is not None:
+                    self.query.observed[asset.path] = stamp
             state = availability(root, row)
             self.checked[key] = "verified" if state == "available" else state
         return self.checked[key]
@@ -346,6 +361,20 @@ class Conversion:
         m = self.member
         profile = self.profile
         op = profile.operation
+        if m.models:
+            unsupported = [model.id for model in m.models.items if not model.known]
+            self.add(
+                "UNKNOWN_MODEL_REVISION" if unsupported else "MODEL_NOT_REPRESENTABLE",
+                "unverified" if unsupported else "unsupported",
+                "models",
+                "The selected operation cannot preserve or evaluate the full model set.",
+                "Inspect the named models and use the physical model evaluator for supported revisions.",
+                values={
+                    "models": [model.id for model in m.models.items],
+                    "unknown": unsupported,
+                },
+            )
+            return
         selected_pixels = selected_branches(m, op)
         branches = set(selected_pixels.values())
         applied = applied_to(m, selected_pixels)
@@ -625,9 +654,15 @@ def evaluate(
     build: str | None,
     runtime: Runtime,
     parameters: Record,
+    costs: job_budget.Costs | None = None,
 ) -> Assessment:
     rid = target.pins[profile.role]
     digests = {profile.role: graph.verify(rid)}
+    key = ""
+    if graph.query is not None and costs is not None:
+        key = graph.query.key(target, graph.bindings[rid])
+        if prior := graph.query.lookup(key, costs):
+            return prior
     data = metadata.load(graph.db, rid, target.series)
     member = data.members[target.series]
     test = Conversion(profile, member, data, target)
@@ -674,6 +709,19 @@ def evaluate(
         warp_plan.assess(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
+    if profile.key in native_profiles.KEYS:
+        from . import native_jobs
+
+        try:
+            native_jobs.plan(root, member, profile.key, parameters)
+        except (ValueError, OSError, KeyError) as exc:
+            test.add(
+                "NATIVE_INPUT_MISMATCH",
+                "unsupported",
+                "parameters",
+                str(exc)[:1024] or "Native input or model unavailable.",
+                "Check the source revision, selected views and profile settings.",
+            )
     if profile.key in profiles.GLOBAL_KEYS:
         from . import fit_plan
 
@@ -693,6 +741,8 @@ def evaluate(
             test, root, parameters, all(v == "verified" for v in assets.values())
         )
     status = combine(x.status for x in test.findings)
+    if costs is not None and status == "fully-supported" and runtime.ready:
+        costs.add(graph.db, profile, member, parameters, rid)
     report = dict(
         series=member.series,
         pins=target.pins,
@@ -716,7 +766,10 @@ def evaluate(
             report,
         ]
     )
-    return Assessment.model_validate({**report, "receipt": identity})
+    result = Assessment.model_validate({**report, "receipt": identity})
+    if graph.query is not None and costs is not None and result.eligible:
+        graph.query.remember(key, member, result, costs.rows[member.series])
+    return result
 
 
 def latest(db: sqlite3.Connection, name: str, purpose: str = "selection") -> str | None:
@@ -750,15 +803,35 @@ def targets(
     ]
 
 
-def assess(root: Path, db: sqlite3.Connection, request: Request) -> Preview:
+def assess(
+    root: Path,
+    db: sqlite3.Connection,
+    request: Request,
+    *,
+    selected: list[str] | None = None,
+    routine: bool = False,
+) -> Preview:
     request = Request.model_validate(request.model_dump(warnings=False))
     profile = profiles.get(request.profile)
     runtime = profiles.runtime(profile)
     params = profile.parameters(request.parameters)
     graph = Graph(db)
+    if routine:
+        graph.query = preview_cache.Query.begin(root, request, profile, runtime)
     selection, inputs = targets(graph, request, profile)
+    costs = job_budget.Costs()
+    subset = set(selected) if selected is not None else None
     members = [
-        evaluate(root, graph, t, profile, request.build, runtime, params)
+        evaluate(
+            root,
+            graph,
+            t,
+            profile,
+            request.build,
+            runtime,
+            params,
+            costs if subset is None or t.series in subset else None,
+        )
         for t in inputs
     ]
     require(members, "empty science request")
@@ -773,6 +846,19 @@ def assess(root: Path, db: sqlite3.Connection, request: Request) -> Preview:
             [m.receipt for m in members],
         ]
     )
+    summary = f"{len(eligible)} of {len(members)} eligible for {profile.key}. Scientific verdict {verdict}."
+    if profile.key in native_profiles.ARETOMO:
+        from .aretomo_jobs import explanation
+
+        summary += " " + explanation(profile.key, params)
+    if profile.key in native_profiles.WARP:
+        from .warp_jobs import explanation as warp_explanation
+
+        summary += " " + warp_explanation(profile.key)
+    if profile.key in native_profiles.RELION:
+        from .relion_profiles import explanation as relion_explanation
+
+        summary += " " + relion_explanation(profile.key, params)
     return Preview(
         project=project,
         profile=profile.key,
@@ -782,17 +868,18 @@ def assess(root: Path, db: sqlite3.Connection, request: Request) -> Preview:
         requested=request.parameters,
         effective=params,
         resources={**profile.demand(), "timeout_s": request.timeout_s},
+        storage=costs.report(root),
         runtime=runtime,
         alternatives=list(profile.alternatives),
         members=members,
         status=verdict,
         eligible=eligible,
         receipt=checksum,
-        summary=f"{len(eligible)} of {len(members)} eligible for {profile.key}. Scientific verdict {verdict}.",
+        summary=summary,
     )
 
 
 def preview(root: Path, request: Request) -> Preview:
     root = root.resolve(strict=True)
     with transaction(root, reading=True) as db:
-        return assess(root, db, request)
+        return assess(root, db, request, routine=True)

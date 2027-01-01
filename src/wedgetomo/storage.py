@@ -12,9 +12,10 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import authority, schema
 from .geometry import require
@@ -33,9 +34,37 @@ def encode(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
+digest_reader: ContextVar[Callable[[Path], str] | None] = ContextVar(
+    "digest_reader", default=None
+)
+
+
 def digest(path: Path) -> str:
+    return (digest_reader.get() or file_digest)(path)
+
+
+def file_digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class FileVersion(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+    changed_ns: int
+
+
+def version(path: Path) -> FileVersion | None:
+    """Identity of a readable local file for routine, read-only queries."""
+    try:
+        s = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not (stat.S_ISREG(s.st_mode) and s.st_nlink == 1 and os.access(path, os.R_OK)):
+        return None
+    return FileVersion(s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
 
 def regular(path: Path) -> bool:

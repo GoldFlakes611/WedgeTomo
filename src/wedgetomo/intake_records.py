@@ -6,6 +6,7 @@ from .fields import Detector, Mapping, projection
 from .intake_pixels import MANIFEST, image_name, movie_name
 
 NO_MOVIES = "Original movie frames and motion trajectories unavailable"
+NO_TRANSFORMS = "Resampled projections only, original transforms unavailable"
 HISTORICAL_VOLUME = "Historical corrections and reconstruction settings unverified"
 
 
@@ -45,6 +46,11 @@ def _views(source: entry.Series, frame: Detector) -> tuple[s.Exposure, ...]:
         v.id: i
         for i, v in enumerate(sorted(source.views, key=lambda item: item.tilt_deg))
     }
+    planes = (
+        {row.view: row.sha256 for row in source.planes}
+        if isinstance(source, entry.Stack)
+        else {}
+    )
     rows = []
     for i, item in enumerate(source.views):
         movie = None
@@ -67,7 +73,7 @@ def _views(source: entry.Series, frame: Detector) -> tuple[s.Exposure, ...]:
             plane = source.images[i].plane_sha256
             label = source.images[i].file.path.rsplit("/", 1)[-1]
         if isinstance(source, entry.Stack):
-            plane = source.planes[i].sha256
+            plane = planes.get(item.id)
         if isinstance(source, entry.Fitted):
             transform = Mapping(
                 source=frame,
@@ -204,9 +210,21 @@ def _series(
                 evidence=MANIFEST,
             )
         )
-        gaps.append("Resampled projections only, original transforms unavailable")
+        if source.ctf_correction:
+            history.append(
+                s.Treatment(
+                    operation="ctf",
+                    state="applied",
+                    model=source.ctf_correction,
+                    evidence=MANIFEST,
+                )
+            )
+        gaps.append(NO_TRANSFORMS)
     original = isinstance(source, entry.Unaligned | entry.Fitted)
     aligned = isinstance(source, entry.Resampled)
+    ids = (
+        tuple(p.view for p in source.planes) if isinstance(source, entry.Stack) else ()
+    )
     return s.Member.model_validate(
         {
             **common,
@@ -215,9 +233,9 @@ def _series(
             "fit": fit,
             "gaps": tuple(gaps),
             "stack": "stack.mrc" if original else None,
-            "stack_ids": source.ids if original else (),
+            "stack_ids": ids if original else (),
             "aligned": "aligned.mrc" if aligned else None,
-            "aligned_ids": source.ids if aligned else (),
+            "aligned_ids": ids if aligned else (),
         }
     )
 
@@ -240,7 +258,7 @@ def regular(
         voxel_A=(grid.angpix,) * 3,
         origin_A=grid.origin_A,
         algorithm=source.algorithm,
-        filter=None,
+        filter=source.filter,
         producer=source.producer,
         weighting=source.weighting,
         included=source.included,

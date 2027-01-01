@@ -276,6 +276,10 @@ def _queue(launcher: str, worker: str, count: int, manager: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    # Keep interrupted Warp commands from leaving diagnostic sockets or
+    # debugger FIFOs behind. These settings apply only to this process tree.
+    os.environ["DOTNET_EnableDiagnostics_IPC"] = "0"
+    os.environ["DOTNET_EnableDiagnostics_Debugger"] = "0"
     if len(sys.argv) == 5:
         _, tool, binary, operation, angpix = sys.argv
         tilt_series(tool, binary, operation, angpix)

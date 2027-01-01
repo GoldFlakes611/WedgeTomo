@@ -81,7 +81,7 @@ def _individual(
     m: s.Member,
     outputs: dict[str, s.Resource],
 ) -> tuple[str, Record]:
-    from . import entry_images, profiles, requests
+    from . import entry_images, native_profiles, profiles, requests
 
     token = meta.get("receipt")
     require(
@@ -111,7 +111,7 @@ def _individual(
         "products": list(profile.products),
         "checks": dict.fromkeys(requests.POSTCHECKS, "passed"),
     }
-    if op in entry_images.OPERATIONS:
+    if op in entry_images.OPERATIONS or op in native_profiles.KEYS:
         result["measurements"] = meta.get("measurements")
     elif op in ("wedge.coordinates", "wedge.rigid-table"):
         role = profile.products[0]
@@ -555,7 +555,7 @@ def perpendicular(
 
 def _products(m: s.Member, baseline: s.Member) -> None:
     """Account for all stored images, controls and intermediate products."""
-    from . import entry_exclusions, fit_plan, tilt_job, warp_contract
+    from . import entry_exclusions, fit_plan, native_results, tilt_job, warp_contract
 
     expected: dict[str, tuple[str, str]] = {
         r.role: (r.kind, r.branch) for r in baseline.assets
@@ -563,6 +563,7 @@ def _products(m: s.Member, baseline: s.Member) -> None:
     expected.update(
         (r.role, ("metadata", "unknown")) for r in entry_exclusions.records(m)
     )
+    expected.update(native_results.stored(m))
     expected.update(warp_contract.roles(warp_contract.stored(m, "warp.motion")))
     expected.update(warp_contract.roles(warp_contract.stored(m, "warp.ctf")))
     if (
@@ -630,6 +631,13 @@ def verify(
     from . import warp_contract
 
     _products(m, baseline)
+    from . import native_profiles, native_results
+
+    files = m.resources()
+    for op in native_profiles.KEYS:
+        role, _archive = native_profiles.products(op)
+        if role in files and files[role].path in available:
+            native_results.read(root, m, op)
     history = baseline.history
     if (
         baseline.stage == "movies"

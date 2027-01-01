@@ -73,11 +73,24 @@ def _date(value: str) -> str:
 
 def _blocks(path: Path) -> tuple[dict[str, str], list[str], list[dict[str, str]]]:
     require(path.stat().st_size <= 16_000_000, "oversized MDOC")
+    return parse_blocks(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_blocks(
+    text: str, *, detector: bool = False
+) -> tuple[dict[str, str], list[str], list[dict[str, str]]]:
+    """Decode ZValue structure. The offline reader also keeps newer source fields."""
+    allowed_header = _HEADER | {"Version"} if detector else _HEADER
+    allowed_row = (
+        _SECTION | {"DoseRate", "LowDoseConSet", "NavigatorLabel", "UncroppedSize"}
+        if detector
+        else _SECTION
+    )
     header: dict[str, str] = {}
     titles: list[str] = []
     sections: dict[int, dict[str, str]] = {}
     active = header
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    for line in text.splitlines():
         line = line.strip()
         if not line:
             continue
@@ -97,7 +110,9 @@ def _blocks(path: Path) -> tuple[dict[str, str], list[str], list[dict[str, str]]
         key, sep, value = line.partition("=")
         key = key.strip()
         require(
-            sep and value.strip() and key in (_SECTION if sections else _HEADER),
+            sep
+            and value.strip()
+            and key in (allowed_row if sections else allowed_header),
             f"unsupported MDOC field {key}",
         )
         require(key not in active, f"duplicate MDOC field {key}")

@@ -95,7 +95,7 @@ def run(out):
     invoke(out, "profiles", "discover", model=requests.Discovery)
     invoke(out, "schemas", "schemas", model=None)
     require(
-        (ROOT / "docs/stages/stage-4/matrix.md").read_text() == profiles.matrix(),
+        (ROOT / "docs/stages/stage-7/matrix.md").read_text() == profiles.matrix(),
         "matrix drift",
     )
     before = storage.digest(root / storage.DB)

@@ -867,3 +867,189 @@ Keep the existing catalog and profile contracts. Add [two offline reports](../st
 `wedge.qc-fields/1` describes results by profile, population, retrieval location, field path and selector. Preserve quantities in the units actually reported. Include a separate physical interpretation when a label is misleading. Keep contextual fields, nulls and placeholders distinct from observations. A field definition alone supplies no value or assurance of a good fit. Read observations from the original task, member, fit diagnostics or published native result. Both CLI and Python use the same typed models.
 
 The [coverage generator](../../evidence/stage-6/6F/build_coverage.py) and [quality generator](../../evidence/stage-6/6F/build_quality.py) run against the local measurement records. Package only the resulting indexes, definitions and guides. This keeps raw qualification records and native dependencies outside the release and avoids project reads or native launches during lookup. Each new build needs regeneration. Retrieving a raw control requires access to the research workspace. The [release reader](../../evidence/stage-6/6F/reports.py) checks the join, including availability and restrictions, across the operator and Python interfaces.
+
+## 30 December 2026 · Subtomogram averaging before interoperability
+
+Justin requested subtomogram averaging as Stage 7 after 6F. The [revised roadmap](../stages/ROADMAP.md) supersedes the earlier numbering. Interoperability and its single-use consent procedure move to Stage 8. Comparative QC and production readiness follow in Stage 9. Completed release records retain their original numbering.
+
+### Stage 7 scope revision
+
+Justin requested full RELION subtomogram averaging coverage, working M support and extensive documentation of interoperability in both directions. This supersedes the draft limited to supplied coordinates and one backend. Justin will provide the RELION tutorial data. The tutorial anchors measured validation while the pinned RELION feature inventory defines completeness. Stage 7 owns these specific transfers under the existing refusal policy. Stage 8 generalizes them and introduces consent for reduced derivatives.
+
+## 31 December 2026 · Particle metadata across pickers
+
+WedgeTomo owns particle records, complementary selection merging and duplicate removal. Preserve each native observation so a retained particle can be traced to several pickers. Stage 7 integrates PyTom Match Pick, Warp template matching, native RELION picking and coordinate imports. Justin's proposed WedgeTomo AI picker is a future producer of these records. Its implementation and additional picking packages remain deferred.
+
+### Stage 7 priority
+
+Justin prioritized a direct RELION subtomogram averaging workflow and minimal picking. Keep particle metadata, basic merge and duplicate removal. Supplied particles must suffice for the RELION workflow. Qualify basic PyTom and Warp inputs separately. Defer expanded picking functionality.
+
+### RELION continuation boundary
+
+Justin selected individual job results as the Stage 7 import boundary. Users choose a result and WedgeTomo resolves its required dependencies. Starting the next job and restarting an interrupted job have distinct prerequisites. Automatic discovery and synchronization of entire RELION projects are deferred.
+
+### Stage 7 compute priorities
+
+Justin prioritizes native GPU acceleration wherever RELION supports it. CPU execution satisfies CPU-only jobs. A local build without acceleration leaves supported GPU paths unverified. Assess each job and mode independently.
+
+### Multi-GPU execution
+
+Justin approved multi-GPU support in Stage 7 for applicable RELION jobs. Require working device selection and native dispatch paths with local tests. Physical multi-device validation and scaling remain deferred until suitable hardware is available.
+
+### Particle extraction storage
+
+Justin requires automatic reuse of scientifically valid particle extractions. Jobs reference shared immutable observations and retain their own metadata. A new job or selection alone does not justify duplicating data. Regenerate only affected observations at the smallest safe granularity the native format permits.
+
+### User-controlled intermediate retention
+
+Justin requested a CryoSPARC-style action to reclaim workspace storage on demand. Users choose which unused retained intermediates to remove. Keep shared extraction dependencies, scientific history and benchmark evidence intact. Automatic cleanup continues for disposable scratch and incomplete writes.
+
+### Iteration inspection for the future GUI
+
+Justin wants resolution trends visible after each iteration. Stage 7 supplies incremental iteration history, FSC curves where valid, class information, convergence and access to retained earlier results. Keep compact measurements independently of bulky intermediates. Distinguish native resolution estimates from derived FSC crossings and final post-processing.
+
+### M iteration inspection
+
+Justin requested the same monitoring experience for M and RELION. Share the history interface and retain native definitions, species identity and links between branches. Display FSC and other diagnostics only at the granularity supported by the recorded evidence.
+
+### Reference volumes and masks
+
+Justin confirmed native RELION preparation and external import. WedgeTomo tracks each reusable asset’s geometry, symmetry and transformation history. A job binds a specific revision. Later changes create derivatives and preserve the inputs used for earlier scientific results.
+
+### Project asset library
+
+Justin confirmed that researchers should be able to browse and reuse scientific assets independently of their producing jobs. The project database supplies identity, scientific metadata, lineage and availability to every interface. Stage 7 delivers the services that the future GUI will consume.
+
+### Complete tutorial workflows
+
+Justin requires both the RELION 5 and WarpTools example workflows to run through WedgeTomo. Each starts from the selected raw data in its own project. Native backends perform the calculations and WedgeTomo manages all handoffs and records researcher choices. Individual job continuation remains a separate test.
+
+### Choice of extractor
+
+Justin requires both RELION and Warp particle extraction. A researcher can compare alternative extractions without overwriting results or changing the selection. Document the benefits and limitations of each route with measured costs, scientific evidence and downstream compatibility.
+
+### Workflow-wide comparisons
+
+Justin wants documented alternatives throughout processing. Particle extraction is one example. Trace results backward to actual job choices and test candidate explanations with matched branches before recommending a workflow for a particular specimen and objective.
+
+### Conversion losses in workflow comparisons
+
+Justin requested explicit documentation of information lost during conversions. Trace each limitation to the handoff that introduced it, distinguish retained project data from what the receiving engine can use, and explain the effect on subsequent comparisons. The existing Stage 7 refusal and Stage 8 consent boundaries remain in force.
+
+### Stage 7 scope reduction
+
+This decision supersedes the earlier Stage 7 requirements for a standalone asset browser, continuous iteration history, comparison experiments and detailed conversion loss reports. Prioritize reproducing the RELION 5 and WarpTools tutorials. Extend existing revision, artifact and metadata services with stable particle identities, inherited fields and typed scientific outputs, drawing on the [cryoSPARC design references](../stages/stage-7/STAGE_7_DEVELOPMENT_PLAN.md#extending-project-metadata). Protect in-use files and restart state. Retain final scientific results and benchmark evidence. Defer conversion loss analysis to Stage 8 and live monitoring and comparative analysis to Stage 9.
+
+### Reconstruction metadata before STA adapters
+
+Justin prioritizes recovery of reconstruction metadata from WedgeTomo itself. At 7A verify that the project can supply per-view angles, cumulative exposure, fitted defocus, microscope optics, phase, defocus hand and the actual reconstruction CTF treatment without the original producer project. Generate consumer-specific inputs from this record. Preserve any richer information that a consumer cannot represent. Unknown source values remain explicit.
+
+### Stage 7 validation scope
+
+Justin limited experimental validation to the RELION 5 and WarpTools tutorials. This supersedes the requirement to demonstrate every discovered tomography mode. Keep parameter coverage for implemented operations, share small fixtures across equivalent cases and defer uncommon features when warranted. Revisit deferred operations when future specimens such as whole phages motivate them.
+
+### Functional support outside the tutorials
+
+Justin approved small synthetic tests for additional native STA operations. Prioritize symmetry expansion and masked classification where supported for tomography. A successful native run with verified settings, outputs and scientific relationships establishes functional support within the tested scope. Experimental validation stays with the two tutorials.
+
+## Stage 7 implementation decisions · 31 December 2026
+
+### 7A · Resolve the selected density from its project revision
+
+The Stage 6 native jobs keep their input view member and publish an archive plus a checked WedgeTomo report. The member alone cannot identify the fitted geometry or distinguish which density received CTF correction. Preserve the checked, operation-specific measurements in the member at publication. Bind the archive and report by role. Keep the original files. Resolve legacy results from the existing WedgeTomo report when available, with a specific diagnostic when that report is missing. A producer's software, project and metadata files are unnecessary for a newly published result. Processing still needs pixels.
+
+Use a third version of the series record only when carrying a new result. Omit the new fields on older records so their original checksums and exports remain usable. The same project revision, pin, job, attempt and snapshot services now carry STA results. An explicit correction is a new pinned revision. It retains the original irradiation ledger, fit or optics in the parent and preserves the historical treatment of the images. A CTF estimate cannot establish that an image received CTF correction. Compute dose on the acquisition ledger before filtering by contributor or sorting by tilt.
+
+### 7A · Particle identity, program modes and replay
+
+The series choice represents one revision per series. A particle selection can contain many observations in one series. Keep those concepts distinct. Use source-scoped observation identities independent of row order and a separate particle identity. Record ancestry, retained coordinate and pose source, immutable subsets and changes to individual fields. Native particle names can recur in separate projects and on symmetry copies. Preserve native values and link every derived representation to its source and frame. Store Å-centred coordinates with a signed grid transform. Apply the subtomogram-frame origin shift once.
+
+Keep earlier parameter receipts stable. Extend the backend option record with a mode-specific STA inventory. Serial and MPI programs, new runs and optimiser restarts can have different parsers. Record program availability, parameter coverage, job execution and hardware qualification separately. Record measured runs by content ID independently of disposable arrays so a comparison can identify which inputs, selections, builds and conditions changed.
+
+The 5.1.1 symmetry expansion utility accepts tomography particles. The masked classifier has an actual stack reader. Assign those paths to 7C. The subtraction utility's single-image path lacks a per-visible-frame projection loop. The accelerated multi-body stack branch explicitly reports unsupported input. Defer the separate 3D weight-layout and body-residual qualification for future component or flexible-body work. See the [mode evidence](../stages/stage-7/backend-inventory.md#physical-compatibility-and-validation-allocation).
+
+### 7B · Selections own membership and extraction owns pixels
+
+One observation records its source, frame, reported coordinate, optional pose and optional score. A new selection stores ordered membership, explicit parent per retained particle, changed fields and exclusion reasons. An expanded particle has a distinct identity and shares its physical root. Half-set checks follow that root. An input observation can still be traced to its unchanged source after merging, pose editing, extraction and transfer.
+
+Native managers can change metadata during a job and Warp can write to the processing folder. Give each attempt a private native layout with copies of writable inputs. Preserve original bytes in the project and bind immutable products by role. The authoritative project database indexes extraction signatures and file references in the same transaction as the published result. A second extraction writer resolves reuse after obtaining the project writer lock. Preserve native indexing and write small consumer tables that can name products from more than one revision. Compare effective pixel dependencies separately for each producer and representation. Class, selection order and labels alone cannot change pixels.
+
+Warp's normalized export applies N−1 and the unbinned sampling on each axis. Retain that convention separately from fractions of the full extent. A physical origin shift is applied once when computing the centre. Warp's 2D export also writes a placeholder tilt stack for RELION. Bind it to the refinement tables, keep the actual exposure ledger and corrected projections, and require those measured inputs for re-extraction. Use a separate 3D path for Warp subtomograms and their CTF volumes.
+
+### 7B · Inspection and memory on a shared workstation
+
+On a 7.7 GiB host, reading a complete tilt series quickly for verification can cause memory pressure before a native worker starts. The optional `WEDGE_STA_READ_MIB_S` limit bounds large sequential verification reads. Drop completed pages from those reads when supported. One attempt can share a verified digest through publication while its file version agrees. A later attempt or an independent interactive inspection verifies again. Preserve the pressure stop and count a resource failure even when it preceded worker launch.
+
+Retain a structurally complete, finite but flat detector sum for review. In TS_01 the even product of one −60° exposure was blank. The native CTF fit still returned numbers. Require explicit exclusion of the unusable tilt before alignment and keep its irradiation in the chronological dose calculation. Missing, truncated, non-finite and incorrectly sampled files fail validation before publication.
+
+Keep large native stacks off the Python heap. Stream calibrated float32 motion views one plane at a time in nominal tilt order to the private IMOD batch directory. The pinned RELION manager joins the completed solution with `--only_do_unfinished`. Retain the original transforms and qualify the reported geometry at all four detector corners. This reduced the measured peak of TS_01 alignment preparation from an interrupted 4.49 GiB to 232 MiB. The full-field projection comparison still exceeded 0.001 detector pixel, so the original result could not serve as a projection model.
+
+The CPU tomography reader retains a double stack when making the working float copy. Include both in reconstruction and extraction planning. On this workstation TS_01 at the original motion sampling would exceed the working allowance. Offer an explicit revision after tilt review to sample all selected views and both halves at twice the pitch before fitting. Centre on integer N/2, crop equally to a multiple of four, remove frequencies at and above each new Nyquist line, and decimate by two. Keep the source motion, dose, defocus and CTF evidence unchanged. This is a new reduced input with a separately fitted alignment and a lower spatial frequency limit. No validation thresholds change.
+
+### 7B · Separate Warp virtual and detector frames
+
+WarpTools exports centred particle stacks with a placeholder tilt series. Its virtual projections omit detector translations and use a rounded grid. Keep those files intact as native records. A researcher who chooses RELION extraction on a fitted Warp series needs the motion averages, the tilt fit and the physical particle centres. Provide a separate `warp-relion-views` revision for the rigid, pre-M model. Reduce the detector and specimen grids together by two with a centred Fourier filter to fit the qualified workstation. Exclude disabled views and retain their contribution to the irradiation history. Frame weighting during a movie and accumulated prior exposure over the tilt series are distinct. The CTF and dose treatment of the reconstructed volume applies only to that volume.
+
+For detector planes, RELION 5 adds hand times rotated depth in Å at unit defocus slope. The pinned Warp tilt fit adds rotated depth for noflip, and subtracts it for flip. Compute the detector hand from those equations. Keep the native virtual stack convention separate and check the actual consumer at the handoff.
+
+Native tables are serializations. Replacing high-precision project coordinates with printed values changed the extraction key on six of six measured picks by roundoff alone. Keep the inherited field unless an origin or rotation is actually absorbed. Derive the next centre, orientation and reuse key from the same physical transform. Keep missing poses unknown even when the native table requires numeric placeholders.
+
+### 7B · Release of retained intermediates
+
+An IMOD input stack can be regenerated from the motion records. Treat it separately from required files such as Warp’s placeholder, geometry, masks, checkpoints, images, weights and FSC. An unused intermediate stays with its owner. Carry it into a descendant only if explicitly bound. A new consumer, a change on disk or a live reservation invalidates the removal preview. In particular a queued consumer can select shared images at launch. Use the existing project coordinator and hold off removal while the queue or workers are active. Validate large files outside the project lock, recheck under the lock, commit retention before unlink and report any outstanding path and size for a repeat preview. Cleanup never scans arbitrary directories for files to remove.
+
+### 7B · Local dispatch and limited-dose Warp exports
+
+A saved GPU job must consume capacity even if it moves to another host. Count slots from its request in the local queue and resolve physical IDs again on the worker. The existing private local coordinator has a one-GPU contract. Run a larger supported assignment directly within the allocated devices. Check available memory before the worker creates an attempt directory.
+
+For a limited-dose export, Warp selects by prior exposure then returns to native order before masking visibility. This is a change to the observations. Bind the chosen IDs and physical limit to the extraction, preserving existing full-series reuse. In the pinned 3D source the use flag is indexed by dose rank while the corresponding weight is indexed by tilt. Prevent a disabled view from changing another projection’s contribution by refusing that combination. See the [source references and checks](../../evidence/stage-7/7B/README.md#warp-limited-dose-export-check).
+
+### 7B · Preserve detector treatment separately from tomogram history
+
+A dose-corrected reconstruction may have been made from unweighted detector images. RELION extraction reads the latter and applies a per-tilt dose factor during premultiplication. A free-text history cannot identify the affected array reliably. Require a structured record for previously applied tilt weighting and CTF correction when consuming imported detector images. Record the evidence, including which branch the correction applies to. Leave unknown treatment readable and block dependent extraction until resolved. Preserve within-movie weighting separately.
+
+A relink can preserve width and height while changing the physical field of view. Read the small in-plane detector header on intake and before sampling. Compare both pitches against the calibrated grid. A pseudo-subtomogram can lack visibility metadata even though its pixel key is valid. Evaluate missing visibility from geometry, selected planes, dose and tracked motion before filtering. A change in minimum acceptable views affects membership alone. Share only the surviving groups and keep the original revision intact.
+
+### 7C · Model, checkpoint and fitted particle revisions
+
+A reference has a selected revision and name on a physical XYZ grid. The reference basis is distinct from the specimen frame and the acquisition's defocus hand. Keep the C1 fit from a de novo run distinct from the derivative reoriented into its expected point group. For gradient mini-batches RELION can leave class zero on untouched observations. These retain their prior poses and explicit absence of assignment in the new model. The original labels remain available in the parent. Other fitting modes require valid class numbers.
+
+Keep the optimiser, sampling, linked class or half models, maps, moments, masks, optics and particle observations for the chosen restart. Resolve only required inputs. For a 2D stack the reader uses the first detector header even with image loading disabled. A joined optimiser has no pair of independent models to resume. Its two unfiltered halves and final average are separate usable products. A model FSC records a native optimiser statistic, separate from an explicitly paired post-processing calculation. Terminal results share observation files. Use the stored observation centre with the fitted residual on subsequent model jobs. Recompute sample dependencies separately before changing an extraction.
+
+The pinned Warp stack exporter and RELION reader have opposite signs for the defocus depth in the original rigid pre-M case. A native [reader control](../../evidence/stage-7/7C/reader1.log) found up to 2075 Å signed-defocus discrepancy before correcting that sign and removing the rounded-box origin shift. Keep both the literal and converted STAR. Do not reuse this conversion for arbitrary deformed geometries.
+
+RELION allocates the balance of the device memory on each worker. Distinguish the admission threshold in MiB from the native amount to leave free in decimal MB, which applies to each worker's share. Derive a reserve for automatic dispatch and retain explicit settings, checks and actual worker measurements.
+
+### Detector updates, pose changes and external model building
+
+Reconstruct a new unfiltered half pair when fitting from detector views. Bind each fit to that reconstruction, its matching FSC and an alignment mask. New geometry and motion invalidate the old sampled observations for the next extraction. Keep the prior revision and its pixels. The next run can re-evaluate physical compatibility. A signed contrast scale from a native fit remains signed. Report affected views and preserve the native fit and convergence logs.
+
+Warp volume and stack exports absorb the selected origin in the extraction centre. In a later selection a pose shift is relative to this fixed position. Express the residual in specimen axes and compose the local and alignment rotations once. An already rotated RELION 3D pseudo-volume requires its original local frame. These rules keep measured observations tied to their actual sampling when researchers edit pose priors.
+
+A masked postprocess and its unmasked companion can be exported as a ModelAngelo handoff with a sequence if supplied. Preserve the selected half pair, FSC binding, launcher and dependency state. Keep an external inference distinct from publishing the inputs. See [the averaging guide](../stages/stage-7/averaging.md).
+
+### 7D · M source, particle and reference revisions
+
+MTools binds a source to the name and part of the first raw movie. On Linux a linked movie produced a path-length-dependent key. Copy this one file into private staging, verify its full project identity, and share the original calibrated tilt averages read-only. Keep mutable tilt XML, population, species, maps and correlations independent on each branch. Preserve native version links and GUIDs alongside the project revisions. The MCore task carries the active settings even when the population retains defaults.
+
+Require a complete full-tilt Warp stack fit and the original Warp source. The pinned MTools reader uses unbinned XYZ, so fold the RELION local axes and origin into one physical position and global orientation. Validate the source optics, projection order, full particle visibility, half labels and registered binary mask before import. M has no equivalent of the per-particle RELION omissions and gives disabled tilts a nonzero weight. Do not restore an intentionally excluded observation silently.
+
+Keep the latest M source binding through selection and symmetry copies. A static unchanged import can reuse its stack. New rigid centres and defocus fields flow through a new Warp source revision and fresh extraction. Retain stage adjustments, magnification, aberrations, image warp and weights natively when a static tilt table cannot carry them. Two time samples describe a trajectory at normalized dose. Store both samples and the dose coordinate of each tilt. Keeping the original branch available permits a smaller representable experiment without discarding the richer model.
+
+### 7E · Tutorial replay and qualification
+
+Keep the recorded choices and the ordered job recipes in the distribution. Resolve an asset or a native filename against the current project's pinned revision at the step that needs it. A fixed decision can be unsafe when a different run changes the available views, labels or particle population. Check the inputs against the documented decision before launching. Use the same recipe for Python and CLI preview. On restart, reuse only a successful job with matching parameters and parents. A failed attempt remains attached to the saved job for explicit recovery.
+
+Keep installation evidence separate from the component experiments. Reopening an earlier publication checks compatibility and preserves its scientific value. It cannot demonstrate that the current distribution can recreate that product from raw inputs. Keep the last approved archive available while a release replay is incomplete.
+
+### 7E · Repeated tool checks at preview
+
+An M preview hashed 206,306,722 bytes of unchanged software again when a researcher inspected the same plan. The build check already caches verified digests, but the delegated CUDA worker, profiler and M libraries did separate full reads. The same duplication affected RELION on GPU. Use the bounded native cache for these dependencies during interactive preview. Match resolved path, device, inode, size, modification time and change time. Re-evaluate the device layout and all inputs. Keep the full worker and activity checks for submission and execution. No project pixel digest or GPU telemetry is retained by this change.
+
+[Measurement](../../evidence/stage-7/7E/relocationCheck1.log) on the original revisions found identical settings, bindings and storage estimates. The only command difference between installations was the path of the same Python interpreter. Repeating a preview required no additional binary hashes on either accelerated fit. In the same client the M median fell from [724 ms](../../evidence/stage-7/7E/warppreview1.json) to [615 ms](../../evidence/stage-7/7E/warppreview3.json). A separate CLI process starts cold.
+
+### 7E · Preserving release evidence on a resource stop
+
+The release evidence must identify the archive that ran each job. The [installed replay](../../evidence/stage-7/7E/README.md) on 780d4eb reached TS_01 job 5 and TS_1 job 2. Both stopped after the permitted reduction in read demand. The later build on 44ddd29 can inspect those attempts and reuse the five successes. The user still needs a clean qualification of that build, or its reviewed successor, on suitable hardware. Keep the earlier maps with their actual component studies. Do not import them into the stopped projects to fill the release gaps. [Independent 7E decision](../../evidence/stage-7/7E/round-1/review.md).
+
+The installed Stage 4 service example checks the current profile matrix. A new profile label can change that table even when the earlier commands remain valid. Preserve the frozen Stage 6 table, update the [current table](../stages/stage-7/matrix.md) and [exercise the example](../../tests/test_release.py) through the partial retry in the distribution tests.

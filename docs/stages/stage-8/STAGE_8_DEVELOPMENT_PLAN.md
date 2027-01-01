@@ -1,6 +1,6 @@
 # Stage 8 development plan
 
-## Quality control and production readiness
+## Interoperability and compatibility
 
 **Planned · requires 7E PASS** · [Checklist](STAGE_8_DELIVERABLES.md) · [Implementation prompt](STAGE_8_OVERNIGHT_PROMPT.md)
 
@@ -8,70 +8,53 @@
 
 ## Researcher demonstration
 
-Compare two candidate processing branches, inspect outliers, choose results per series, submit a mixed batch, recover a failed member and move the project while retaining the evidence behind each choice.
+Preview a workflow for a particular series, see exactly what can be reused, and run a supported combination without repeating corrections. Explain a refusal and authorize a specific reduced derivative while retaining the faithful branch.
 
 ## Milestones
 
 The shared acceptance rules apply at every gate. Follow the listed dependencies. The final gate requires all preceding gates, the demonstration above and the shared release checks.
 
-### 8A · QC and comparison reports · requires 7E
+### 8A · Compatibility rules and discovery · requires 7E
 
-Implement the measurement and comparison contract below. Verify reported values independently and exercise missing metrics, incompatible definitions and deliberate outliers.
+Use the recorded Stage 7 tutorial handoffs to build the [conversion loss records](../stage-9/WORKFLOW_COMPARISONS.md#information-loss-at-each-handoff), including Warp-mediated routes. Freeze the directional inventory below. Give each verdict a rule ID, version, explanation, required files, missing prerequisites, evidence and affected downstream operations. Expose valid next steps through Python, CLI and stable JSON.
 
-| Area | Candidate measurements where supported |
-|---|---|
-| Acquisition | Missing views, angle coverage, dose consistency |
-| Motion | Frame shifts, accumulated displacement and local motion |
-| Optics | Defocus trends, astigmatism, fit quality and estimated resolution |
-| Fiducials | Track completeness, rejections, residuals and held-out reprojections |
-| Patches and geometry | Coverage, displacement, residuals, axis stability and magnification |
-| Reconstruction | Intensity statistics, Fourier diagnostics, common physical landmarks |
-| Conversion | Retained fields, dropped components, coordinate discrepancies and loss bounds |
+Treat the compatibility tensor as a query over rules and evidence. Key it by source and target package, build, actual engine, operation, format, model family, frame, sampling, parameters, applied corrections, metadata completeness and intended use. Generate readable slices by package, workflow and data state. A viewing purpose can change the explanation of loss. It cannot waive consent.
 
-Provide per-view, per-series and batch comparisons across branches, packages and settings. Link each figure to input revisions, methods, units, sampling, masks, thresholds, uncertainty where available and limitations. Flag incompatible definitions and missing values. Export machine-readable tables and plots with side-by-side views and a standalone report. Static HTML is a suggested format. Explain flags and any recommendations. Leave final choices to the researcher.
+Treat a profile as a documented set of input and option conditions that use the same scientific representation. Test boundaries and interacting options explicitly. A family of conversions can share evidence only when the implementation and invariant are the same. Include non-default options, negative cases and both directions. Never infer the reverse from the forward result. Test representative end-to-end combinations in addition to individual transfers.
 
-### 8B · Measured scientific qualification · requires 8A
+Report counts by backend and operation, including the denominator, excluded items and reasons. Separate format recognition, native execution, semantic import, downstream export and successful reuse. An unimplemented in-scope feature is a gap. A demonstrated inability of a target to express a model is a valid unsupported conversion. Unknowns remain unverified. Never improve a coverage percentage by reclassifying missing work. Resolve outstanding in-scope gaps or obtain a documented scope decision before declaring parity.
 
-Reuse the smallest qualifying acquisitions. Document coverage by risk and preserve negative results. Validate the complete path from real EER to reconstruction on a small eligible example.
+At 8A test the rule system on representative fixtures. Complete measured coverage across 8B–8D and reconcile at 8E.
 
-Use complementary data selected for distinct risks. Record acquisition conditions, rights, checksums, independent expectations, exclusion rules and what each dataset cannot establish. Reuse one series across categories where it actually provides the evidence. Prefer one series per distinct risk and reuse existing data.
+- Populate all applicable producer-to-consumer entries using the Stage 4 four statuses. Include transitions between versions and native reimports. Test lossless transfer, representable approximation, impossible conversion and unknown build. Verify mixed findings and status precedence against the actual resulting model.
 
-| Evidence | Question to answer |
-|---|---|
-| Asymmetric synthetic phantom and known distortions | Are scale, hand, axis order, deformation, CTF convention and landmark positions correct under each conversion? |
-| EMPIAR-10491 TS_1 documented preparation | Do previous measured results and view identities survive the new format and adapters? |
-| Fiducial-rich acquisition | Are bead identities, missing tracks, residual trends and held-out projections consistent across fits? |
-| Low-contrast fiducial-less cellular or lamella series | Do patch coverage, excluded views, local shifts and reprojections explain differences between global and local models? |
-| Alternative detector or acquisition including real EER | Are event grouping, gain, sampling and dose preserved through reconstruction? |
+Use the Stage 4 status vocabulary and precedence. Explain lossless, partial (lossy), unsupported and unknown (unverified) results. Only verified lossless routes proceed automatically. Block unsupported and unknown routes. A local or downstream change requires fresh evaluation.
 
-Compare native and WedgeTomo runs separately from cross-algorithm comparisons. Record discrepancies, investigate unexplained systematic changes and keep failed cases. Published volumes are independent context. Differences in cropping, filtering, normalization or proprietary processing preclude using pixel correlation as ground truth. Require synthetic controls to catch deliberately wrong but plausible results. Mark missing required data as blocked.
+### 8B · Faithful transfers · requires 8A
 
-### 8C · Researcher selection and service contracts · requires 8B
+Validate representable mappings against independent coordinates, reload in the target, compare consumed pixels or landmarks and test actual downstream reuse. Preserve correction order, view identity, exclusions and dose. Reject double application, stale sidecars and hidden refits.
 
-Exercise mixed preferred branches, alternative reconstructions, progress, cancellation, partial export and selective retry. Preserve siblings and prior selections. Run the operator exercise below.
+### 8C · Loss measurement and consent · requires 8B
 
-- Have an independent reviewer perform discovery, preview, mixed selection, partial export, failed-member diagnosis and retry from the CLI guide alone. Verify JSON schema stability, exit status, actionable errors and identical scientific decisions via Python. Document any breaking change and migration.
+Implement the single-use authorization contract below. Exercise global-only derivatives of local geometry and a viewing export omitting per-tilt CTF. Distinguish omission from the exported file from destruction of the scientific record.
 
-### 8D · Storage and bounded performance · requires 8C
+- For a fixture with nonzero local displacement, evaluate the exact and reduced mappings over the field. Report the dropped component, affected views, spatial distribution and maximum displacement in physical units. Confirm the report bounds observed error. Distinguish irreversible image resampling from dropping descriptive metadata.
 
-Use the workstation rules in the roadmap. Freeze query, memory and storage measurement protocols before tuning. Include at least two competing alignments, mixed selections, shared inputs and repeated attempts.
+Before each lossy conversion show source and target revisions, affected series and views, build, parameters, proposed derivative, retained and dropped fields, error bounds where measurable, irreversible effects, intended use, downstream restrictions and available faithful alternatives. Preserve the richest representable result, original files, full canonical model and links to both branches.
 
-- Measure job snapshot size and duplication across retries and branches, standalone read time and total project storage including all snapshots. Compare compressed and uncompressed arrays for numerical equality.
-- Measure database, model blocks, indexes, retained native evidence and images separately. Report bytes per series, incremental branch cost, peak RAM and VRAM, cold and warm query timings, submission, retry, backup and restore. Compare with the recorded H0 and 8D baselines. Explain growth by branch and retry. Avoid hard-coded project limits.
+Ask “Authorize this conversion? [y/N]” immediately before execution. Only an explicit affirmative authorizes this exact occurrence. Bind the decision to the displayed plan and losses, revalidate and consume once. Require a new decision for each member undergoing loss, each retry, repeat, resumed execution or changed plan. No remembered approval, blanket batch flag or implicit permission from workflow selection. Python clients must obtain the same explicit decision. Without an interactive decision pause or refuse before conversion. Record disclosure, decision, time, identity where available, attempt, provenance and outcome. Verify refusal on empty input, EOF, stale or replayed approval. Check cancellation, concurrent reuse and independent audit replay without renewed execution.
 
-On constrained CPU-only and GPU-capable profiles where applicable, measure status, preview and cancellation latency under load, worker and thread counts, bytes read and validation calls. Compare cold and repeated requests against H0 budgets. An unchanged status poll must never reread the image stack. Change one dependency and prove stale results are rejected without rescanning unrelated series.
+- Prove that a consumer sees only the intended derived data, that the source model remains available for faithful routes and that a later conversion cannot silently restore discarded information. Regenerate matrix documentation and compare it programmatically with service verdicts.
 
-Use one small representative volume across ten references, including branches, selections, QC and retries. Measure actual disk growth separately for metadata, scratch and retained pixels. Require no additional full-volume copies for reference-only actions. Verify that a distinct reconstruction remains separate, a writable backend cannot alter the original and removing one reference leaves other readers working. Compare the preview estimate with observed storage.
+### 8D · Mixed workflows · requires 8C
 
-### 8E · Failure recovery and portability · requires 8D
+Run both required Warp routes below. Compare alternate alignments, choose different branches per series, reconstruct from pinned choices, cancel and retry one member. Include a blocked route and a separately authorized derivative.
 
-Use disposable quotas and fault injection for disk exhaustion, memory pressure and contention. Simulate competing requests without concurrent heavy workloads. Check worker loss, cancellation, interrupted publication, concurrent readers and interrupted restore.
+Require Warp preprocessing → direct IMOD alignment and Warp preprocessing → direct AreTomo3 alignment through WedgeTomo. Validate outputs through a compatible reconstruction for each path. Demonstrate Stage 4 reuse of identical geometry by IMOD and RELION. A coupled fit must be labeled and cannot prove reuse. Test IMOD → AreTomo3 geometry, AreTomo3 → Warp local fits, Warp → RELION optics/geometry, RELION → IMOD geometry and IMOD → Warp fiducial results as directional questions. Require substantiated verdicts without assuming support. Exercise reverse directions where applicable.
 
-Test competing reservations, unexpected native output growth, separate scratch and destination filesystems, low-space refusal and forced termination during writes and publication. Inventory files before and after recovery. Verify the reserve survives, abandoned files are removed, cleanup failures are reported and retried, and live jobs, user files and completed siblings remain intact.
+### 8E · Compatibility release · requires 8D
 
-### 8F · Production readiness release · requires 8E
-
-Reconcile both inventories, test all mandatory workflows and document hardware limits. Deliver measured reports, QC examples, resource guidance, recovery instructions, stable service schemas and a clean operator walkthrough.
+Deliver generated compatibility tables, searchable rules, route recipes, negative examples and a consent guide. Compare published verdicts programmatically with previews and execution checks. Every required transfer needs evidence.
 
 ## Review ledger
 
@@ -79,9 +62,8 @@ Record each started round, candidate, independent reviewer, scope and evidence l
 
 | Gate | Status | Started | Evidence required |
 |---|---|---|---|
-| 8A | Planned | 0/5 | Check metric definitions, physical units, plots, missing values, outliers and export reproducibility. |
-| 8B | Planned | 0/5 | Verify synthetic controls, TS_1, fiducial-rich, fiducial-less and real EER evidence with stated limitations. |
-| 8C | Planned | 0/5 | Verify CLI, JSON and Python agreement, recorded choices, dependency explanations and independent operator use. |
-| 8D | Planned | 0/5 | Report metadata growth, latency, peak resources, snapshot reads and lossless compression on bounded fixtures. |
-| 8E | Planned | 0/5 | Prove no orphan reservations, overwritten products, duplicate dispatch or changed preferences. Restore elsewhere with missing assets. |
-| 8F | Planned | 0/5 | Replay prior recipes, verify both inventories and release the reviewed local package with limitations. |
+| 8A | Planned | 0/5 | Verify rule boundaries, directionality, mixed findings, build changes and unknown combinations. |
+| 8B | Planned | 0/5 | Prove lossless routes by native consumption and reject plausible wrong transformations. |
+| 8C | Planned | 0/5 | Measure lost information and verify refusal, single-use consent, cancellation, retries, changed inputs and immutable originals. |
+| 8D | Planned | 0/5 | Demonstrate both direct routes, mixed selection, downstream reuse, refusal and an audited derivative. |
+| 8E | Planned | 0/5 | Audit coverage, test documentation agreement and replay the required workflows independently. |

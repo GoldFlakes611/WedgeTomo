@@ -1,6 +1,6 @@
 # Stage 8 acceptance checklist
 
-[Quality control and production readiness](STAGE_8_DEVELOPMENT_PLAN.md) · [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
+[Interoperability and compatibility](STAGE_8_DEVELOPMENT_PLAN.md) · [Roadmap and shared acceptance rules](../ROADMAP.md) · [Review boundaries](../SCIENTIFIC_REVIEW_BOUNDARIES.md) · [Development library](../README.md)
 
 Leave this template blank. Complete a copy in STAGE_8_MORNING_REPORT.md with per-criterion verdicts and evidence links. Apply the full plan for each row. Distinguish blocking defects, missing evidence and advisory observations.
 
@@ -13,46 +13,33 @@ Leave this template blank. Complete a copy in STAGE_8_MORNING_REPORT.md with per
 - [ ] Check review counts before starting. Stop the entire run if the fifth review ends without PASS.
 - [ ] Check workstation limits, clean disposable data and record remaining paths and sizes if cleanup fails.
 
-## 8A · QC and comparison reports
+## 8A · Compatibility rules and discovery
 
-- [ ] Check metric definitions, physical units, plots, missing values, outliers and export reproducibility.
+- [ ] Verify rule boundaries, directionality, mixed findings, build changes and unknown combinations.
+- [ ] Test both directions where applicable, including build drift, lossless, partial, unsupported and unknown cases.
 - [ ] Attach per-criterion results for [8A](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
 
-## 8B · Measured scientific qualification
+## 8B · Faithful transfers
 
-- [ ] Verify synthetic controls, TS_1, fiducial-rich, fiducial-less and real EER evidence with stated limitations.
-- [ ] Run independent synthetic controls and TS_1 regression. Confirm plausible wrong transformations fail.
-- [ ] Verify fiducial-rich, fiducial-less and alternative acquisition cases including real EER.
-- [ ] Report residuals, reprojections, structural and CTF diagnostics with limitations. Separate reference comparisons from ground truth.
+- [ ] Prove lossless routes by native consumption and reject plausible wrong transformations.
 - [ ] Attach per-criterion results for [8B](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
 
-## 8C · Researcher selection and service contracts
+## 8C · Loss measurement and consent
 
-- [ ] Verify CLI, JSON and Python agreement, recorded choices, dependency explanations and independent operator use.
-- [ ] Reproduce the CLI workflow independently and verify Python agreement and stable machine-readable results.
+- [ ] Measure lost information and verify refusal, single-use consent, cancellation, retries, changed inputs and immutable originals.
+- [ ] Quantify local-model loss and verify field-level disclosures, downstream consequences and immutable originals.
+- [ ] Test refusal, stale decisions, retries and concurrent replay. Require fresh authorization for every loss.
 - [ ] Attach per-criterion results for [8C](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
 
-## 8D · Storage and bounded performance
+## 8D · Mixed workflows
 
-- [ ] Report metadata growth, latency, peak resources, snapshot reads and lossless compression on bounded fixtures.
-- [ ] Measure job snapshot duplication, read latency and combined storage across branches and retries. Confirm lossless array compression.
-- [ ] Use generated metadata for 5, 30 and 100 series. Treat 500 as optional. Never process hundreds of real series.
-- [ ] Measure storage by category, branch growth, query latency, memory, backup and restore.
+- [ ] Demonstrate both direct routes, mixed selection, downstream reuse, refusal and an audited derivative.
 - [ ] Attach per-criterion results for [8D](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
 
-## 8E · Failure recovery and portability
+## 8E · Compatibility release
 
-- [ ] Prove no orphan reservations, overwritten products, duplicate dispatch or changed preferences. Restore elsewhere with missing assets.
-- [ ] Test pressure, interruption, scheduling contention, selective retry, relocation and missing external assets.
+- [ ] Audit coverage, test documentation agreement and replay the required workflows independently.
 - [ ] Attach per-criterion results for [8E](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
-
-## 8F · Production readiness release
-
-- [ ] Replay prior recipes, verify both inventories and release the reviewed local package with limitations.
-- [ ] Reconcile every native capability and transfer with the frozen inventory, evidence, exceptions and outstanding gaps.
-- [ ] Pass applicable regression and integration checks including Stage 4 recipes. Independently verify checksum, clean installation, migration and recovery.
-- [ ] Deliver the format specification, parameter and compatibility documentation, CLI examples, benchmark and measured reports, limitations and final review.
-- [ ] Attach per-criterion results for [8F](STAGE_8_DEVELOPMENT_PLAN.md), including applicable counterexamples and independent sign-off.
 
 ## Installed package behavior
 
@@ -63,6 +50,6 @@ Leave this template blank. Complete a copy in STAGE_8_MORNING_REPORT.md with per
 
 ## Release
 
-- [ ] Compare two candidate processing branches, inspect outliers, choose results per series, submit a mixed batch, recover a failed member and move the project while retaining the evidence behind each choice.
+- [ ] Preview a workflow for a particular series, see exactly what can be reused, and run a supported combination without repeating corrections. Explain a refusal and authorize a specific reduced derivative while retaining the faithful branch.
 - [ ] Verify the shared release checks, clean replay, previous recipes, upgrade, recovery and separate checksum.
 - [ ] Deliver the stage-specific guides and examples, coverage and limitations, evidence index and handoff.
